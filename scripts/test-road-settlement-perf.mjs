@@ -257,3 +257,55 @@ assert.equal(JSON.stringify(restored.econ.ledger), JSON.stringify(game.econ.ledg
 assert.equal(JSON.stringify(restored.net), JSON.stringify(game.net));
 assert.ok(restored.model.trafficReady());
 console.log('PASS revision 20 save backup, traffic recomputation and unchanged dates, network and accounts on restore');
+
+C.UI = function () {};
+for (const file of ['js/folks.js', 'js/voices.js']) {
+  vm.runInContext(await readFile(new URL(file, root), 'utf8'), scope, { filename: file });
+}
+const legacy = JSON.parse(JSON.stringify(game.serialize()));
+legacy.meta.gameId += '-stories';
+legacy.meta.gameVersion = '3.0.2';
+legacy.rulesRevision = 24;
+delete legacy.tutorial;
+const legacyYm = C.U.ymIndex(legacy.clock.y, legacy.clock.m);
+const home = { x: 12, y: 12, name: '旧城' }, dest = { x: 15, y: 14, name: '市中心' };
+legacy.folks = {
+  v: 1, ym0: legacyYm, seen: legacyYm, seq: 2, netVersion: 0,
+  list: [
+    { id: 'f5', rid: 'office', role: '上班族', nick: '旧城上班族', kind: 'work', since: legacyYm, home, dest,
+      car: true, handle: '@life_1001', hist: [], cur: { ym: legacyYm, mode: 'car', min: 15 }, netV: 0 },
+    { id: 'f6', rid: 'rider', role: '外卖小哥', nick: '旧城外卖小哥', kind: 'courier', since: legacyYm,
+      home, dest, handle: '@life_1002', hist: [], cur: null, netV: 0 },
+  ],
+  log: [{ id: 2, fid: 'f6', ym: legacyYm, text: '我住在旧城，每天走路去市中心一带接单，单程 15 分钟。' }],
+};
+const legacyBody = JSON.stringify(legacy);
+const legacyFile = JSON.stringify({ format: C.CFG.SAVE_FORMAT, version: C.CFG.SAVE_VERSION,
+  gameVersion: '3.0.2', savedAt: Date.now(), body: legacyBody, checksum: C.U.fnv(legacyBody) });
+const legacySlot = await C.Save.importText(legacyFile);
+assert.ok(legacySlot.slotId);
+const legacyStored = storage.get(C.Save.slotInfo(legacySlot.slotId).key);
+assert.ok(JSON.parse(legacyStored).body === legacyBody, 'Import must preserve the legacy payload');
+const legacyData = await C.Save.load(legacySlot.slotId);
+const legacyGame = C.Game.restore(legacyData);
+assert.equal(JSON.stringify(legacyGame.clock), JSON.stringify(legacy.clock));
+assert.equal(legacyGame.econ.funds, legacy.econ.funds);
+assert.equal(JSON.stringify(legacyGame.net), JSON.stringify(legacy.net));
+assert.equal(legacyGame.folks.era, 1);
+assert.equal(C.Folks.byId(legacyGame, 'f6').role, '快递员');
+assert.equal(C.Folks.byId(legacyGame, 'f5').cur.mode, 'car');
+assert.equal(legacyGame.folks.log[0].text, legacy.folks.log[0].text);
+assert.deepEqual(JSON.parse(JSON.stringify(legacyData.folks)), legacy.folks);
+assert.ok(legacyData.__backupSlot);
+assert.ok(storage.get(C.Save.slotInfo(legacyData.__backupSlot).key) === legacyStored, 'The backup must retain the saved bytes');
+assert.ok(legacyGame.startJump(1));
+for (let i = 0; legacyGame.jumping && i < 5000; i++) legacyGame.stepJump();
+assert.equal(legacyGame.settlementError, undefined);
+assert.equal(legacyGame.ym(), legacyYm + 1);
+const savedAgain = await C.Save.save(legacyGame, 'manual');
+assert.ok(savedAgain.ok);
+const loadedAgain = C.Game.restore(await C.Save.load(savedAgain.slotId));
+assert.equal(loadedAgain.ym(), legacyGame.ym());
+assert.equal(loadedAgain.econ.funds, legacyGame.econ.funds);
+assert.equal(loadedAgain.folks.era, 1);
+console.log('PASS v3.0.2 save with a driving citizen and archived posts opens, advances and saves again');

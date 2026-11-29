@@ -1166,10 +1166,11 @@
       if (CM.Traits) CM.Traits.Arch.attach(g);
       if (s.tutorial) g.tutorial = s.tutorial;
       if (s.voices) g.voices = s.voices;
-      if (CM.Folks) CM.Folks.restore(g, s.folks);
-      g.congRef = Game.unpackCong(s.congRef);
+      // 市民故事的年代迁移会读取存档日期，先恢复时钟。
       g.clock = Object.assign({}, s.clock);
       if (CM.applyMoneyEra) CM.applyMoneyEra(g.clock.y, g.clock.m);
+      if (CM.Folks) CM.Folks.restore(g, s.folks);
+      g.congRef = Game.unpackCong(s.congRef);
       g.city = new CM.City();
       yield* g.city.generateGen(g.seed, CFG.START.y, { deferGraphs: true, deferRoads: true });
       yield* g.city.restoreGen(s.city, g.clock.y);
