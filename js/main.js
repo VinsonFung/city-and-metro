@@ -325,7 +325,7 @@
     workerReleaseTimer = setTimeout(releaseIdleWorkers, 500);
   };
 
-  let last = performance.now(), fpsAcc = 0, fpsN = 0, lastJumpPaint = -1e9;
+  let last = performance.now(), fpsAcc = 0, fpsN = 0, lastTimePaint = -1e9;
   let idleN = 0, uiDt = 0, inputAt = 0;
   for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, function () { inputAt = performance.now(); }, { capture: true, passive: true });
   const isStill = function (g, t) {
@@ -348,14 +348,15 @@
       try { CM.Tutorial.tick(dt); } catch (e) { console.error(e); }
       try { tools.tick(dt); } catch (e) { console.error(e); }
     } else return;
-    // 跳月 / 跳年期间画面被推进卡片遮住、列车车辆静止：地图降频重绘，把时间留给结算
-    const overlay = !!(g && CM.NetMap && CM.NetMap.isOpen());
-    const jumpHold = overlay || (g && g.jumping && t - lastJumpPaint < CFG.perf.jumpRenderMs);
+    // 推进或月结时降低地图重绘频率，状态和输入仍走正常的界面循环。
+    const overlay = CM.NetMap && CM.NetMap.isOpen();
+    const paintInterval = g.jumping ? CFG.perf.jumpRenderMs : g.pending ? CFG.perf.settlementRenderMs : 0;
+    const hold = overlay || (paintInterval && t - lastTimePaint < paintInterval);
     // 静止画面降频（v2.5 性能）：暂停、没有操作、没有待补的地图块和动画时每 6 帧才重绘一次，把 CPU 与 GPU 省下来
-    const still = !jumpHold && g && isStill(g, t);
+    const still = !hold && isStill(g, t);
     idleN = still ? idleN + 1 : 0;
-    const paint = !jumpHold && (!still || idleN % 6 === 0);
-    if (paint) { if (g && g.jumping) lastJumpPaint = t; try { R.render(dt, ui); } catch (e) { console.error(e); } }
+    const paint = !hold && (!still || idleN % 6 === 0);
+    if (paint) { lastTimePaint = t; try { R.render(dt, ui); } catch (e) { console.error(e); } }
     // 界面与环境音是低优先级任务：镜头移动时约 20 次/秒，其余时间每帧（dt 累计，不丢时间）
     uiDt += dt;
     if (!R.interacting || uiDt >= 0.05) {
@@ -370,9 +371,18 @@
   // 月结可能跨多帧。阻止修改存档状态的界面操作插入尚未提交的账目。
   for (const ev of ['click', 'input', 'change', 'submit', 'keydown']) {
     document.addEventListener(ev, function (event) {
-      if (!CM.game?.pending || loading) return;
+      const g = CM.game;
+      if (!g?.pending || loading) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (g.speed <= 0) return;
+      // 暂停只影响下一个时钟步，不打断已经开始的结算。
+      const target = event.target;
+      const timeButton = ui.tbtns.pause.contains(target);
+      const keyboardPause = ev === 'keydown' && !event.repeat && !event.isComposing && event.keyCode !== 229 &&
+        (timeButton && (event.key === 'Enter' || event.key === ' ') ||
+          (!target.closest?.('input, textarea, select') && !target.isContentEditable && CM.Keys.match(event) === 'pause'));
+      if ((ev === 'click' && timeButton) || keyboardPause) ui.setSpeed(0);
     }, true);
   }
   window.addEventListener('beforeunload', function () { if (!loading && CM.game && !ui.isSaved()) ui.doAutosave(); });

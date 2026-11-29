@@ -2,6 +2,7 @@
 // 游戏状态与流程：时钟、日/月结算、跳月/跳年、建设草案、预测与存档序列化
 (function (CM) {
   const U = CM.U, CFG = CM.CFG, D = CM.DATA, M = CM.Metro;
+  const DAY_END = 1440 - 1e-6;
 
   function Game() {
     U.Emitter.call(this);
@@ -300,7 +301,8 @@
   Game.prototype.restoreSettlementCheckpoint = function* (lastDay) {
     this.clock = lastDay.clock;
     this.rev = lastDay.rev;
-    this.speed = lastDay.speed;
+    // 只撤销经营失败带来的自动暂停，保留结算期间玩家主动暂停的操作。
+    if (this.econ.failed && lastDay.accounts && !lastDay.accounts.failed) this.speed = lastDay.speed;
     if (!lastDay.city) {
       Object.assign(this.econ, { cur: lastDay.cur, funds: lastDay.funds, lastDay: lastDay.lastDay });
       this.model.setDayType(this.dayType());
@@ -418,22 +420,12 @@
     const P = CFG.perf, moving = !!(CM.R && CM.R.interacting), other = Math.max(0, ((CM.R && CM.R.lastFrameMs) || 0) - (this._solveMs || 0));
     const budget = moving ? P.solverInputMs : U.clamp((P.frameTargetMs || 13) - other, P.solverBudgetMs, P.solverBudgetMaxMs || P.solverBudgetMs);
     if (this.jumping) { this.stepJump(); return; }
-    if (this.pending) {
-      const t0 = performance.now(), slice = moving ? 3 : 6;
-      while (this.pending && performance.now() - t0 < slice) {
-        let r;
-        try { r = this.pending.next(); }
-        catch (error) { this.failSettlement(error); return; }
-        if (r.done) this.pending = null;
-        else if (r.value === CM.SIM_WAIT) break;
-      }
-      return;
-    }
+    if (this.pending) { this.stepPending(); return; }
     if (this._settlementTrafficNeedsRebuild) {
       if (this.speed > 0) this.pending = this.ensureSettlementTraffic();
       return;
     }
-    if (this.speed > 0 && !this.econ.failed && !this.draft?.liveSnap && this.model.trafficReady()) {
+    if (this.speed > 0 && !this.econ.failed && !this.draft?.liveSnap) {
       try { this.advanceClock(dt); }
       catch (error) { this.failSettlement(error); return; }
       if (this.pending) return;
@@ -737,6 +729,27 @@
     ch.port1.onmessage = function () { const f = fn; fn = null; if (f) f(); };
     return function (f) { fn = f; ch.port2.postMessage(0); };
   })();
+  // 普通月结也用短任务主动让出主线程，无需等下一帧才继续。等待工作线程时由帧循环检查。
+  Game.prototype.stepPending = function () {
+    const pending = this.pending;
+    if (!pending || this.model.retired) return;
+    const moving = !!CM.R?.interacting;
+    const start = performance.now(), slice = moving ? 3 : CFG.perf.jumpSliceMs;
+    while (performance.now() - start < slice) {
+      let result;
+      try { result = pending.next(); }
+      catch (error) { this.failSettlement(error); return; }
+      if (result.done) { this.pending = null; return; }
+      if (result.value === CM.SIM_WAIT) return;
+    }
+    if (!moving && this === CM.game && this._queuedPending !== pending) {
+      this._queuedPending = pending;
+      nextTask(() => {
+        if (this._queuedPending === pending) this._queuedPending = null;
+        if (this === CM.game && this.pending === pending && !CM.isLoading()) this.stepPending();
+      });
+    }
+  };
   Game.prototype.stepJump = function () {
     const j = this.jumping, t0 = performance.now();
     if (!j || this.model.retired) return;
@@ -1167,7 +1180,7 @@
       if (s.tutorial) g.tutorial = s.tutorial;
       if (s.voices) g.voices = s.voices;
       // 市民故事的年代迁移会读取存档日期，先恢复时钟。
-      g.clock = Object.assign({}, s.clock);
+      g.clock = { ...s.clock, minute: s.clock.minute ?? CFG.START.minute };
       if (CM.applyMoneyEra) CM.applyMoneyEra(g.clock.y, g.clock.m);
       if (CM.Folks) CM.Folks.restore(g, s.folks);
       g.congRef = Game.unpackCong(s.congRef);
@@ -1343,6 +1356,9 @@
     return this.peakSlowNow() ? 1 : Math.min(CFG.time.speeds[this.speed - 1], CFG.time.visualMaxSpeed);
   };
 
+  Game.prototype.clockWaitingForTraffic = function () {
+    return this.speed > 0 && this.clock.minute >= DAY_END && !this.model.trafficReady();
+  };
   Game.prototype.advanceClock = function (dt) {
     let left = dt;
     for (let guard = 0; guard < 8 && left > 1e-9; guard++) {
@@ -1353,8 +1369,10 @@
       const perSec = rate / CFG.time.secPerHour * 60, need = (edge - m) / perSec;
       if (left < need) { this.clock.minute = m + left * perSec; return; }
       left -= need;
-      this.clock.minute = Math.min(edge, 1440 - 1e-6);
+      this.clock.minute = Math.min(edge, DAY_END);
       if (edge >= 1440) {
+        // 白天可与客流计算并行。只在日终需要新结果才能结算票款与成本。
+        if (!this.model.trafficReady()) return;
         this.pending = this.settleDay(true);
         if (!this.pending.next().done) return;
         this.pending = null;

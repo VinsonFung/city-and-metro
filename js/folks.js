@@ -138,17 +138,18 @@
 
   // 开局（或旧存档第一次打开）时挑选市民
   function migrateEra(g) {
-    const state = g.folks;
-    if (state.era) return state;
+    const state = g.folks, currentYear = g.clock?.y;
+    // 旧载入流程可能先恢复市民，再恢复日期；等日期就绪后再迁移。
+    if (state.era || !Number.isInteger(currentYear)) return state;
     for (const c of state.list) {
-      const base = ROLES[c.rid]?.role, year = Number.isFinite(c.since) ? yearOf(c.since) : g.clock.y;
+      const base = ROLES[c.rid]?.role, year = Number.isFinite(c.since) ? yearOf(c.since) : currentYear;
       const role = eraRoleOf(c.rid, year);
       // 昵称按初次出场时的身份显示，当前身份可能已经随市民成长而变化。
       if (base && role !== base) {
         if (typeof c.nick === 'string' && c.nick.endsWith(base)) c.nick = c.nick.slice(0, -base.length) + role;
         if (c.role === base) c.role = role;
       }
-      if (c.cur?.mode === 'car' && !hasCar(c, g.clock.y)) c.netV = -1;
+      if (c.cur?.mode === 'car' && !hasCar(c, currentYear)) c.netV = -1;
     }
     for (const p of state.log) {
       const c = F.byId(g, p.fid);

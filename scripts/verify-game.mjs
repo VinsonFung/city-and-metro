@@ -18,6 +18,16 @@ export const isDocumentationAsset = (root, file) => documentationAssets.has(path
 const manifestName = 'game-manifest.json';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
+// Give executable entry scripts a new URL whenever their contents change.
+export function deploymentEntry(source, manifest) {
+  const html = source.replace(/<script src="(js\/[^"]+)"([^>]*)>/g, (tag, file, attrs) => {
+    const hash = manifest.hashes[file];
+    if (!hash || attrs.includes('application/city-metro-geo')) return tag;
+    return '<script src="' + file + '?v=' + hash.slice(0, 16) + '"' + attrs + '>';
+  });
+  return { html, manifest: { ...manifest, hashes: { ...manifest.hashes, 'index.html': digest(html) } } };
+}
+
 function localAsset(root, base, reference) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return null;
   const file = path.resolve(base, decodeURIComponent(reference.split(/[?#]/)[0]));
@@ -56,7 +66,7 @@ export async function inspectGame(root = projectRoot) {
     return file;
   }
   const html = files.get(path.join(root, 'index.html')).bytes.toString();
-  const scripts = [...html.matchAll(/<script\s+src=["']([^"']+)["'][^>]*>\s*<\/script>/g)].map(m => m[1]);
+  const scripts = [...html.matchAll(/<script\s+src=["']([^"']+)["'][^>]*>\s*<\/script>/g)].map(m => m[1].split(/[?#]/)[0]);
   if (new Set(scripts).size !== scripts.length) throw new Error('入口重复加载脚本');
   if (scripts.at(-1) !== 'js/main.js') throw new Error('入口必须最后加载主循环');
   if (scripts.some(f => /(?:^|\/)(?:intro|desktop|achievements|view3d|actors3d|models3d|world|world_hd|world_water|worldmap|transitions)\.js$|\/vendor\/three\//i.test(f))) throw new Error('网页版不得加载独立版专属模块');
@@ -127,7 +137,8 @@ export async function writeManifest(root = projectRoot) {
 export async function verifyGame({ dist = false } = {}) {
   const { checkRoadKernel } = await import('./build-road-kernel.mjs');
   await checkRoadKernel();
-  const expected = await inspectGame(projectRoot), folder = dist ? path.join(projectRoot, 'dist') : projectRoot;
+  const source = await inspectGame(projectRoot), folder = dist ? path.join(projectRoot, 'dist') : projectRoot;
+  const expected = dist ? deploymentEntry(await readFile(path.join(projectRoot, 'index.html'), 'utf8'), source).manifest : source;
   const recorded = JSON.parse(await readFile(path.join(folder, manifestName), 'utf8'));
   const actual = dist ? await inspectGame(folder) : expected;
   if (JSON.stringify(recorded) !== JSON.stringify(actual) || JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('资源与发布清单不同，请检查改动后重新构建');

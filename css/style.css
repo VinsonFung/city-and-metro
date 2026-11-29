@@ -212,6 +212,7 @@ kbd { font-family: inherit; font-size: 10px; padding: 0 5px; border-radius: 5px;
 #hudTop.lt1260 .pill.opt3 { display: none; }
 #hudTop.lt1080 .pill.opt4, #hudTop.lt1080 .daypill .k { display: none; }
 #hudTop.lt960 .jumps, #hudTop.lt960 .pill .k { display: none; }
+#hudTop .daypill.busy .k { display: block; overflow: hidden; text-overflow: ellipsis; }
 #hudTop.lt820 .pill.opt5, #hudTop .pill.squeezed { display: none; }
 
 /* ---------- 左侧：视图与图层 ---------- */

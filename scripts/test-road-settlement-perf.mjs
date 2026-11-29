@@ -256,7 +256,13 @@ assert.equal(restored.econ.funds, game.econ.funds);
 assert.equal(JSON.stringify(restored.econ.ledger), JSON.stringify(game.econ.ledger));
 assert.equal(JSON.stringify(restored.net), JSON.stringify(game.net));
 assert.ok(restored.model.trafficReady());
-console.log('PASS revision 20 save backup, traffic recomputation and unchanged dates, network and accounts on restore');
+const missingMinute = JSON.parse(body);
+delete missingMinute.clock.minute;
+const dateOnly = C.Game.restore(missingMinute);
+assert.equal(dateOnly.clock.minute, C.CFG.START.minute);
+assert.equal(dateOnly.clock.d, saved.clock.d);
+assert.equal(dateOnly.econ.funds, saved.econ.funds);
+console.log('PASS revision 20 save backup, traffic recomputation, date-only recovery and unchanged accounts on restore');
 
 C.UI = function () {};
 for (const file of ['js/folks.js', 'js/voices.js']) {
@@ -279,6 +285,16 @@ legacy.folks = {
   ],
   log: [{ id: 2, fid: 'f6', ym: legacyYm, text: '我住在旧城，每天走路去市中心一带接单，单程 15 分钟。' }],
 };
+const deferredStories = { netVersion: 0 };
+// 模拟新版市民模块被旧版读档流程调用：存档日期随后才恢复。
+C.Folks.restore(deferredStories, legacy.folks);
+assert.equal(deferredStories.folks.era, undefined);
+assert.equal(C.Folks.byId(deferredStories, 'f6').role, '外卖小哥');
+deferredStories.clock = legacy.clock;
+assert.equal(C.Folks.ensure(deferredStories).era, 1);
+assert.equal(C.Folks.byId(deferredStories, 'f6').role, '快递员');
+assert.equal(C.Folks.byId(deferredStories, 'f5').netV, 0);
+
 const legacyBody = JSON.stringify(legacy);
 const legacyFile = JSON.stringify({ format: C.CFG.SAVE_FORMAT, version: C.CFG.SAVE_VERSION,
   gameVersion: '3.0.2', savedAt: Date.now(), body: legacyBody, checksum: C.U.fnv(legacyBody) });

@@ -718,7 +718,9 @@
     const per = CFG.periods[g.model.hourPeriod[Math.floor(g.clock.minute / 60) % 24]];
     setH(c.date.v, U.esc(g.clock.y + '年' + g.clock.m + '月' + g.clock.d + '日') + ' <small>' + U.fmtClock(g.clock.minute) + '</small>');
     const slowing = g.peakSlowNow();
-    setT(c.date.k, UI.weekdayName(g.clock) + ' · ' + per.name + (slowing ? ' · 慢放中' : ''));
+    const status = g.pending ? '正在结算' : (g.clockWaitingForTraffic() ? '客流计算中…' : '');
+    c.date.el.classList.toggle('busy', !!status);
+    setT(c.date.k, status || UI.weekdayName(g.clock) + ' · ' + per.name + (slowing ? ' · 慢放中' : ''));
     if (slowing !== this._peakOn) { this._peakOn = slowing; this.tbtns.peak.classList.toggle('active', slowing); }
     c.date.el.setAttribute('data-tip', g.stageName() + ' · 点击查看日期、时段与城市发展');
     const rg = this.dayRing, frac = (g.clock.minute % 1440) / 1440;
@@ -1195,6 +1197,7 @@
     const g = this.g(); if (!g || g.jumping) return;
     if (g.settlementError) { this.showSettlementError(); return; }
     s = U.clamp(s, 0, CFG.time.speeds.length);
+    if (g.pending && s > 0) return;
     if (g.econ.failed && s > 0) { this.toast('经营挑战已失败，请选择后续操作', 'bad'); this.showFailure(g.econ.failed); return; }
     if (s > 0) this.prevSpeed = s;
     if (s !== g.speed) snd(s === 0 ? 'pause' : 'play');
@@ -3049,10 +3052,11 @@
     rd.onerror = function () { self.toast('读取文件失败', 'bad'); };
     rd.readAsText(file);
   };
-  UI.prototype.exportSlot = function (slotId) {
+  UI.prototype.exportSlot = function (slotId, original = false) {
     const self = this;
-    return CM.Save.exportSlot(slotId).then(function (r) {
-      self.toast(r && r.raw ? '已导出原始存档数据，可用于恢复检查；当前载入问题仍需处理' : '已导出存档', r && r.raw ? 'warn' : 'good');
+    return CM.Save.exportSlot(slotId, original).then(function (r) {
+      const unverified = r?.raw && !original;
+      self.toast(unverified ? '已导出原始存档数据，可用于恢复检查；当前载入问题仍需处理' : '已导出存档', unverified ? 'warn' : 'good');
       return r;
     }).catch(function (e) { self.toast('导出失败：' + e.message, 'bad'); return { error: e.message }; });
   };
@@ -3061,16 +3065,20 @@
     this._slotLoadRequest = null; snd('error');
     const message = e && e.message || '存档数据未能在当前版本中恢复。';
     this.openScreen(h('div', { class: 'card' }, this.cardHead('error', 'b-red', '无法载入'), this.callout('bad', 'error', message),
-      h('div', { class: 'note' }, '原存档与当前进度已保留。若旧档持续无法载入，可先导出备份，再选择其他存档或新建游戏。'),
+      h('div', { class: 'note' }, '原存档与当前进度已保留。可以重试载入、导出原存档，或选择其他存档。'),
       h('div', { class: 'modal-actions' },
-        slotId ? h('button', { class: 'btn', onclick: function () { self.exportSlot(slotId); } }, '导出原存档') : null,
-        h('button', { class: 'btn', onclick: function () { self.showSaveManager(!!self.g()); } }, '其他存档'),
-        h('button', { class: 'btn', onclick: function () { self.backToMenu(function () { self.showMapSelect(); }); } }, '新建游戏'),
-        h('button', { class: 'btn primary', onclick: function () { if (self.g()) self.closeScreen(); else self.showStart(); } }, '返回'))));
+        slotId ? h('button', { class: 'btn', onclick: function () { self.exportSlot(slotId, true); } }, '导出原存档') : null,
+        h('button', { class: 'btn', onclick: function () { self.showSaveManager(!!self.g(), CM.Save.slotInfo(slotId)?.map); } }, '其他存档'),
+        h('button', { class: 'btn' + (slotId ? '' : ' primary'), onclick: function () { if (self.g()) self.closeScreen(); else self.showStart(); } }, '返回'),
+        slotId ? h('button', { class: 'btn primary', onclick: function () { self.loadSlot(slotId); } }, '重试载入') : null)));
   };
   UI.prototype.loadSlot = function (slotId) {
     const self = this, g = this.g();
     const load = function () {
+      if (CM.isLoading() || self.g() !== g) return;
+      if (g?.pending || g?.jumping) { self.toast('正在结算，请稍候', 'info'); return; }
+      // 读 IndexedDB 和备份期间先暂停旧进度，避免切图前刚好进入尚未提交的月结。
+      if (g?.speed > 0) g.setSpeed(0);
       const request = self._slotLoadRequest = {};
       self.showLoading('正在读取存档…', 'load', CM.Save.slotInfo(slotId)?.map);
       CM.Save.load(slotId).then(function (data) { if (self._slotLoadRequest === request) { self._loadingSlotId = slotId; CM.loadGame(data); } }, function (e) {

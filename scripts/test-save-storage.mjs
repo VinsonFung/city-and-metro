@@ -10,11 +10,12 @@ const fault = name => Object.assign(new Error(name), { name });
 
 function setup() {
   const data = new Map(), memory = new Map(), connections = [];
-  const state = { opens: 0, transactions: 0, failOpen: 0, failTransaction: null, before: null, after: null, failIndex: false, failLocal: false };
+  const state = { opens: 0, transactions: 0, failOpen: 0, failTransaction: null, before: null, after: null, failIndex: false, failLocal: false, fastTimeouts: false, hangOpen: 0, hangTransaction: 0 };
   const indexedDB = {
     open() {
       state.opens++;
       const request = {};
+      if (state.hangOpen > 0) { state.hangOpen--; return request; }
       queueMicrotask(() => {
         if (state.failOpen) { state.failOpen--; request.error = fault('UnknownError'); request.onerror?.(); return; }
         const connection = {
@@ -28,6 +29,7 @@ function setup() {
             const tx = { error: null };
             const operation = (type, key, value) => {
               const req = {};
+              if (state.hangTransaction > 0) { state.hangTransaction--; return req; }
               queueMicrotask(() => {
                 if (state.failTransaction) { tx.error = fault(state.failTransaction); state.failTransaction = null; }
                 if (tx.error) { tx.onabort?.(); return; }
@@ -60,7 +62,8 @@ function setup() {
     },
     removeItem: k => memory.delete(k),
   };
-  const context = { CM: {}, console, indexedDB, localStorage, setTimeout, clearTimeout, atob, btoa };
+  const context = { CM: {}, console, indexedDB, localStorage, clearTimeout, atob, btoa,
+    setTimeout: (work, ms) => setTimeout(work, state.fastTimeouts && ms >= 5000 ? 10 : ms) };
   context.window = context;
   vm.createContext(context);
   vm.runInContext(config, context, { filename: 'config.js' });
@@ -80,7 +83,7 @@ function setup() {
       };
     },
   };
-  return { S: C.Save, game, data, memory, connections, state };
+  return { C, S: C.Save, game, data, memory, connections, state };
 }
 
 async function save(h, kind = 'manual', opts) {
@@ -187,10 +190,12 @@ for (const indexFailure of [false, true]) {
 {
   const h = setup(), first = await save(h), original = h.memory.get('cm1.index');
   const before = new Map(h.data);
-  h.connections[0].close(); h.state.failOpen = 1;
+  h.connections[0].close(); h.connections[0].onclose(); h.state.failOpen = 2;
   await assert.rejects(h.S.load(first.slotId), /IndexedDB 不可用/);
   assert.equal(h.memory.get('cm1.index'), original); assert.deepEqual(h.data, before);
+  h.state.failOpen = 1;
   await checkLoad(h, first.slotId);
+  assert.equal(h.state.opens, 5, 'A temporary open failure is retried within the same read');
 }
 
 // Queued autosaves still rotate between exactly two slots after reconnecting.
@@ -229,4 +234,160 @@ for (const indexFailure of [false, true]) {
   assert.equal(exported, bytes); assert.equal(h.data.get(key), bytes);
 }
 
-console.log('Save storage recovery: closing/closed connections, abort, read-back, reopen sharing, fallback/recovery, bounded retries, quota/index safety and export passed.');
+// A store that never fires an event must release the UI and subsequent operations.
+{
+  const h = setup();
+  h.state.fastTimeouts = true;
+  h.state.hangOpen = 1;
+  const fallback = await save(h);
+  assert.equal(h.S.slotInfo(fallback.slotId).store, 'ls');
+  h.state.hangTransaction = 1;
+  const recovered = await save(h);
+  assert.equal(h.S.slotInfo(recovered.slotId).store, 'idb');
+  assert.equal(h.state.opens, 3);
+  await checkLoad(h, fallback.slotId);
+  await checkLoad(h, recovered.slotId);
+  h.state.hangTransaction = 2;
+  await assert.rejects(h.S.load(recovered.slotId), /IndexedDB 不可用/);
+  await checkLoad(h, recovered.slotId);
+}
+
+// Another tab can replace a slot after the index read and before the data read.
+{
+  const h = setup(), first = await save(h);
+  const prior = h.S.slotInfo(first.slotId), key = prior.key + '.other-tab';
+  h.game.clock.m = 2;
+  h.state.before = (_db, mode) => {
+    if (mode !== 'readonly') return;
+    h.state.before = null;
+    h.data.set(key, JSON.stringify(h.S.envelope(h.game)));
+    const updated = JSON.parse(h.memory.get('cm1.index'));
+    updated.slots[first.slotId].key = key;
+    h.memory.set('cm1.index', JSON.stringify(updated));
+    h.data.delete(prior.key);
+  };
+  await checkLoad(h, first.slotId);
+}
+
+// A writer must also keep a replacement that another tab has already committed.
+{
+  const h = setup(), first = await save(h), prior = h.S.slotInfo(first.slotId), key = prior.key + '.other-tab';
+  h.game.clock.m = 2;
+  const otherTab = JSON.stringify(h.S.envelope(h.game));
+  h.game.clock.m = 3;
+  h.state.after = (_db, _mode, operation) => {
+    if (operation !== 'put') return;
+    h.state.after = null;
+    h.data.set(key, otherTab);
+    const updated = JSON.parse(h.memory.get('cm1.index'));
+    updated.slots[first.slotId].key = key;
+    h.memory.set('cm1.index', JSON.stringify(updated));
+    h.data.delete(prior.key);
+  };
+  const attempt = await h.S.save(h.game, 'manual', { slotId: first.slotId });
+  assert.equal(attempt.ok, false);
+  assert.equal(h.S.slotInfo(first.slotId).key, key);
+  assert.equal((await h.S.load(first.slotId)).clock.m, 2);
+}
+
+// An invalid date cannot displace a readable save or become a new import.
+{
+  const h = setup(), first = await save(h);
+  const good = h.S.envelope(h.game);
+  h.game.clock.m = 2;
+  h.game.clock.d = 31;
+  const result = await h.S.save(h.game, 'manual', { slotId: first.slotId });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /存档日期无效/);
+  const body = JSON.stringify(h.game.serialize());
+  await assert.rejects(h.S.importText(JSON.stringify({ ...good, body, checksum: h.C.U.fnv(body) })), /存档日期无效/);
+  h.game.clock.d = 1;
+  h.C.MAPS.test.cfg.W = 2;
+  const wrongMap = await h.S.save(h.game, 'manual', { slotId: first.slotId });
+  assert.equal(wrongMap.ok, false);
+  assert.match(wrongMap.error, /尺寸不符/);
+  h.C.MAPS.test.cfg.W = 1;
+  assert.equal((await h.S.load(first.slotId)).clock.d, 1);
+  assert.equal(h.S.list()[0].slots.length, 1);
+}
+
+// An imported payload is only listed after a byte-for-byte read-back.
+{
+  const h = setup(), first = await save(h);
+  const index = h.memory.get('cm1.index'), bytes = new Map(h.data);
+  const raw = JSON.stringify(h.S.envelope(h.game));
+  h.state.after = (_db, _mode, operation) => {
+    if (operation !== 'put') return;
+    h.state.after = null;
+    const key = [...h.data.keys()].find(k => !bytes.has(k));
+    h.data.set(key, '{truncated');
+  };
+  await assert.rejects(h.S.importText(raw), /写入后校验失败/);
+  assert.equal(h.memory.get('cm1.index'), index);
+  await checkLoad(h, first.slotId);
+  assert.deepEqual(h.data, bytes);
+  const imported = await h.S.importText(raw);
+  assert.equal((await h.S.load(imported.slotId)).clock.y, h.game.clock.y);
+}
+
+// Cache hash or database failure must leave the primary save readable.
+{
+  const h = setup();
+  h.state.fastTimeouts = true;
+  let discarded = false, savedBody;
+  const algorithms = {
+    capture: () => ({}),
+    keyFor: body => { savedBody = body; return new Promise(() => {}); },
+    put: () => assert.fail('A cache write must have a hash'),
+    discard: () => { discarded = true; },
+  };
+  h.C.TrafficCache = algorithms;
+  const committed = await save(h);
+  await checkLoad(h, committed.slotId);
+  assert.ok(discarded);
+  const original = JSON.parse(h.data.get(h.S.slotInfo(committed.slotId).key));
+  assert.equal(savedBody, original.body);
+  algorithms.keyFor = body => { assert.equal(body, original.body); return Promise.resolve('valid-key'); };
+  algorithms.get = () => { throw Error('Optional secondary database interrupted'); };
+  h.S.rename(h.game.id, '改名后的进度');
+  const loaded = await h.S.load(committed.slotId);
+  assert.equal(loaded.meta.name, '改名后的进度');
+  assert.equal(loaded.clock.y, 2000);
+  algorithms.capture = () => { throw Error('Optional work unavailable'); };
+  await save(h);
+}
+
+// Load/backup can migrate a renamed old map; both regular exports and
+// rescue exports preserve its original map revision for future migration.
+{
+  const h = setup(), first = await save(h);
+  const original = h.data.get(h.S.slotInfo(first.slotId).key);
+  h.C.MAPS.test.mapVersion = 2;
+  let migrations = 0;
+  h.C.MAPS.test.migrate = payload => { migrations++; payload.mapUpgrade = { from: 1, to: 2 }; };
+  h.S.rename(h.game.id, '改名后的旧档');
+  const upgraded = await h.S.load(first.slotId);
+  assert.equal(migrations, 1);
+  assert.equal(upgraded.meta.mapVersion, 2);
+  assert.ok(upgraded.__backupSlot);
+  assert.equal(h.data.get(h.S.slotInfo(upgraded.__backupSlot).key), original);
+  let exported;
+  h.S.download = text => { exported = text; };
+  await h.S.exportSlot(first.slotId);
+  const renamed = JSON.parse(JSON.parse(exported).body);
+  assert.equal(renamed.meta.name, upgraded.meta.name);
+  assert.equal(renamed.meta.mapVersion, 1);
+  assert.equal(renamed.mapUpgrade, undefined);
+  assert.equal(migrations, 1);
+  await h.S.exportSlot(first.slotId, true);
+  assert.equal(exported, original);
+  h.state.failIndex = true;
+  const backup = h.S.slotInfo(upgraded.__backupSlot);
+  h.data.delete(backup.key);
+  const loaded = await h.S.load(first.slotId);
+  assert.ok(loaded.__backupFailed && !loaded.__backupSlot);
+  assert.equal(h.data.get(h.S.slotInfo(first.slotId).key), original);
+  assert.equal(loaded.meta.mapVersion, 2);
+}
+
+console.log('PASS save storage: reconnects, timeouts, verified writes, concurrent reads, isolated cache faults, and unmodified legacy backups');
