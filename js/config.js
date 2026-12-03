@@ -2,9 +2,9 @@
 // 全局参数。PRD 中标注"待确认"的数值在此给出可调整的默认值（DEFAULT），评审确认后只需修改本文件。
 (function (CM) {
   CM.CFG = {
-    GAME_VERSION: '3.0.5',
-    TRAFFIC_MODEL: 6,      // 背景交通与共用区段采用新模型，旧可重建缓存作废。
-    RULES_REVISION: 25,    // 开局城区与地图边角的建设规则，载入旧档前保留原存档备份。
+    GAME_VERSION: '3.1.0',
+    TRAFFIC_MODEL: 7,      // 背景交通与共用区段采用新模型，旧可重建缓存作废。
+    RULES_REVISION: 27,    // 客流分摊、站厅站台、换乘通道与广佛运营升级。
     SAVE_FORMAT: 'city-metro-save',
     SAVE_VERSION: 2,
     SAVE_MIN_VERSION: 2,   // 1.1 起地图改为真实地理，旧版存档的城市数据与之不兼容
@@ -80,10 +80,21 @@
     walk: {
       mPerMin: 75,              // 步行速度
       maxAccessM: 1125,         // 进出站最大步行距离（15 分钟）DEFAULT
-      transferMaxM: 500,        // 站外换乘最大步行距离 DEFAULT
+      transferMaxM: 500,        // 原自动站外换乘的最大步行距离：v3.7 起只用于旧档迁移时识别原来的站外换乘；玩家自建的换乘通道不限长度 DEFAULT
       cellExtraM: 60,           // 街道到建筑的平均附加距离
     },
+    // 换乘通道（v3.7，玩家自建）：两座车站之间付费区内的步行通道。std 标准、wide 加宽（带自动步道）。
+    // speed 步行速度（米/分钟），cap 每小时能力（人次），base 换乘的基础分钟（找通道、上下楼），ops 日运营费（万元，按物价折算）DEFAULT
+    link: {
+      speed: { std: 75, wide: 110 }, cap: { std: 30000, wide: 60000 }, base: 1, levelMin: 1.5,
+      // 造价按本城单价折算（各地货币不同）：每公里为地下轨道单价的 trackK 倍，两端楼扶梯各为小型地下站造价的 endK 倍（两端不同层时 ×levelK），加宽 ×wideK；
+      // 运营费为小型车站日运营费的 opsK 倍（加宽 ×wideK）DEFAULT
+      trackK: 0.33, endK: 0.08, levelK: 2, wideK: 1.4, opsK: 0.15,
+    },
 
+    // 双制式（v3.6）：地图数据写了才启用（如轻轨与重型地铁），见 metro.js 的 M.sysOf。
+    // { list: [制式…], def: 默认制式, <制式>: { name, short, tip, carsBySize, carCap, vmaxK, dwell, maxKmh, track: { 建设方式: 倍数 }, station, stationOps } }
+    systems: null,
     metro: {
       vmax: { underground: 22, surface: 19, elevated: 22 },  // m/s
       accel: 0.9, dwell: 30, turnaround: 150,
@@ -93,8 +104,16 @@
       fMin: [8, 6, 8, 4],       // 各时段最低发车频率（列/小时）DEFAULT
       fMax: 30,                 // 最小间隔 2 分钟
       targetLF: 0.85,
-      stationCap: { S: 15000, M: 35000, L: 70000, XL: 140000 }, // 车站每小时进出站+换乘能力 DEFAULT
-      minSpacingM: 100,         // 独立车站最小间距；站外换乘仍按实际步行路径上限判断
+      stationCap: { S: 15000, M: 35000, L: 70000, XL: 140000 }, // 站厅规模决定的每小时进出站能力 DEFAULT（v2.4 玩家反馈由 9000 / 20000 / 40000 上调；v2.7 超大型站；v3.7 起换乘与站台另算）
+      xferCap: { S: 15000, M: 35000, L: 70000, XL: 140000 },    // 站内换乘能力（随站厅规模；同台换乘 ×1.5，天地换乘 ×0.8）DEFAULT（v3.7）
+      platCapPerCar: 6200,      // 站台能力（v3.7）：每条线每小时上下车人次 = 站台长度可停的节数 × 该值 × 站台形式系数 DEFAULT
+      // 站台形式（v3.7）：岛式、侧式、一岛两侧。cap 站台能力系数，dwell 停站时间系数，cost 车站造价系数（侧式在地下站不便宜）DEFAULT
+      platForm: { island: { cap: 1, dwell: 1, cost: 1 }, side: { cap: 1, dwell: 1, cost: 0.95, costUnder: 1 }, spanish: { cap: 1.5, dwell: 0.7, cost: 1.3 } },
+      platShare: 0.4, platOpsShare: 0.3,   // 车站造价、运营费里站台部分的比例（站台长度与站厅规模分开计价，v3.7）DEFAULT
+      // 排队与限流（v3.7）：能力利用率 r 超过 free 后开始排队，r = 1 时约 at1 分钟，之后每超出 100% 加 slope 分钟，最多 max 分钟（严重时限流）DEFAULT
+      queue: { free: 0.8, at1: 2, slope: 20, max: 30 },
+      deny: 0.8,                // 列车满载上不去：超载比例 × 发车间隔 × 该系数，计入路线选择 DEFAULT（v3.7）
+      minSpacingM: 100,         // 独立车站最小间距（米）
       // 线形约束（参考城市轨道交通设计规范的量级，DEFAULT）
       minRadiusM: 250,          // 正线最小曲线半径：低于此值不允许
       warnRadiusM: 400,         // 低于此值需限速通过
@@ -104,6 +123,9 @@
         { kmh: 80, minR: 250, warnR: 400, ops: 1, track: 0 },
         { kmh: 100, minR: 400, warnR: 650, ops: 1.12, track: 0.15 },
         { kmh: 120, minR: 600, warnR: 1000, ops: 1.25, track: 0.3 },
+        // 140、160 km/h（v3.7）：只给明确写了 maxKmh ≥ 该速度的制式用（天津市域快轨），其他线路与地图看不到这两档（见 fleet.js speedOpen）
+        { kmh: 140, minR: 900, warnR: 1400, ops: 1.38, track: 0.45 },
+        { kmh: 160, minR: 1200, warnR: 1800, ops: 1.5, track: 0.6 },
       ],
       maxTurnAtStationDeg: 60,  // 车站前后线路方向最大偏转（站台为直线段）
       maxTurnArcDeg: 120,       // 圆弧线形（v2.6.1）的上限：弯道都在站台之外，能否通过由半径决定
@@ -167,6 +189,9 @@
       // 地铁站内换乘的基础惩罚（v2.9）：同台换乘只计这一项；节点换乘两侧站台各多走 0.5 分钟通道（步行权重计后约合原来的 4 分钟），
       // 天地换乘再加垂直通道（见 metro.levelXferMin、Metro.xferKind）。站外换乘沿用原来的总惩罚。
       xferBase: 2.4,
+      // 客流分摊（v3.7）：选站按住处（离哪座站近）与方便程度分摊，stTheta 为方便程度的灵敏度（1/分钟），stPrior 为不在最近的站也愿意去的底数，stGap 为比最优多出多少分钟以后不再考虑；
+      // 路线按各种走法的快慢分摊（rtTheta、rtGap 同理）DEFAULT
+      stTheta: 0.2, stPrior: 0.3, stGap: 12, rtTheta: 0.3, rtGap: 12,
       carAccess: 4,             // 停车与取车附加分钟
       // 枢纽接驳（v2.9 玩家反馈：主要火车站客流太少）：往返火车站、机场的旅客带着行李、多不开自家车、打车要排队，
       // 同样的地铁条件下比一般出行更愿意乘地铁，相当于地铁一侧少算这么多分钟

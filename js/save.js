@@ -70,7 +70,7 @@
       }).catch(function (e) {
         // 关闭中的连接不能再创建事务；异常关闭也可能先中止事务，再派发 close。
         // 本层只有按键 put/get/delete，重新执行同一次操作不会重复创建存档槽位。
-        if (!e || !['InvalidStateError', 'AbortError', 'TimeoutError'].includes(e.name)) throw e;
+        if (!e || (!['InvalidStateError', 'AbortError', 'TimeoutError'].includes(e.name) && !(mode === 'readonly' && e.name === 'UnknownError'))) throw e;
         closeDB(d);
         if (retry) return idbOp(mode, fn, false);
         throw unavailableDB();
@@ -149,8 +149,13 @@
   };
   Save.envelope = function (game) {
     const payload = game.serialize();
-    validatePayload(payload);
-    validateCityDimensions(payload, saveMap(payload));
+    for (const state of saveStates(payload)) {
+      const map = saveMap(state);
+      supportedMapVersion(state, map);
+      validateCityDimensions(state, map);
+      if (!Number.isFinite(state.econ.funds)) throw new Error('存档账户余额无效');
+      if (missingLedgerDate(state.econ)) throw new Error('存档当月账本日期不完整');
+    }
     const body = JSON.stringify(payload);
     return { format: CFG.SAVE_FORMAT, version: CFG.SAVE_VERSION, gameVersion: CFG.GAME_VERSION, savedAt: Date.now(), checksum: U.fnv(body), body: body };
   };
@@ -229,7 +234,7 @@
     const idx = readIndex();
     const grouped = new Map();
     for (const slot of Object.values(idx.slots)) { let a = grouped.get(slot.gameId); if (!a) grouped.set(slot.gameId, a = []); a.push(slot); }
-    const games = Object.values(idx.games).filter(function (g) { return !mapId || (g.map || 'gz') === mapId; }).map(function (g) {
+    const games = Object.values(idx.games).filter(function (g) { return !mapId || (g.map || 'gz') === mapId || (mapId === 'gz' && ['fs','gf'].includes(g.map)) || (mapId === 'fs' && (!g.map || g.map === 'gz')); }).map(function (g) {
       const slots = (grouped.get(g.gameId) || []).sort(function (a, b) { return b.savedAt - a.savedAt; });
       return Object.assign({}, g, { slots: slots, latest: slots[0] ? slots[0].savedAt : 0 });
     }).filter(function (g) { return g.slots.length; });
@@ -243,15 +248,43 @@
   Save.slotInfo = function (slotId) {
     return readIndex().slots[slotId] || null;
   };
+  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const validMonth = (y, m) => Number.isSafeInteger(y) && Number.isSafeInteger(m) && m >= 1 && m <= 12;
+  const validDate = (y, m, d) => validMonth(y, m) && Number.isSafeInteger(d) && d >= 1 && d <= U.daysInMonth(y, m);
+  const missingLedgerDate = econ => econ.cur == null || econ.cur.y == null || econ.cur.m == null;
+
   function validatePayload(payload) {
-    if (!payload || !['meta', 'clock', 'city', 'net', 'econ', 'tasks'].every(function (name) {
-      const value = payload[name]; return value && typeof value === 'object' && !Array.isArray(value);
-    })) throw new Error('存档缺少必要数据');
-    const { y, m, d, minute } = payload.clock;
-    if (![y, m, d].every(Number.isSafeInteger) || m < 1 || m > 12 || d < 1 || !(d <= U.daysInMonth(y, m)) ||
-        (minute != null && (!Number.isFinite(minute) || minute < 0 || minute > 1440))) throw new Error('存档日期无效');
+    if (!payload || !['meta', 'city', 'net', 'econ', 'tasks'].every(name => record(payload[name]))) throw new Error('存档缺少必要数据');
+    if (payload.rulesRevision != null && (!Number.isSafeInteger(payload.rulesRevision) || payload.rulesRevision < 0 || payload.rulesRevision > (CFG.RULES_REVISION || 0))) throw new Error('存档使用了当前游戏尚不支持的经营与建设规则，请使用对应版本载入');
+    const clock = payload.clock;
+    if (!record(clock) || !validDate(clock.y, clock.m, clock.d) ||
+        (clock.minute != null && (!Number.isFinite(clock.minute) || clock.minute < 0 || clock.minute > 1440))) throw new Error('存档日期无效');
+    const cur = payload.econ.cur;
+    if (cur != null && (!record(cur) || (cur.y != null && !Number.isSafeInteger(cur.y)) ||
+        (cur.m != null && (!Number.isSafeInteger(cur.m) || cur.m < 1 || cur.m > 12)))) throw new Error('存档当月账本日期无效');
   }
-  function readEnvelope(text) {
+
+  function saveStates(payload) {
+    validatePayload(payload);
+    if (payload.twin == null) return [payload];
+    const partner = saveMap(payload).twin?.map, other = payload.twin.state;
+    if (!partner || payload.twin.map !== partner || other?.meta?.map !== partner || other.twin != null) throw new Error('双城存档中的邻城数据无效');
+    validatePayload(other);
+    return [payload, other];
+  }
+
+  // 存档索引与正文在同一次写入中使用同一个日期。只补齐缺项，保留正文中已确认的日期。
+  function recoverIndexedDate(payload, env, slot) {
+    if (!slot || !Array.isArray(slot.date) || !Number.isSafeInteger(slot.savedAt) || typeof slot.gameId !== 'string' || !payload?.meta || slot.savedAt !== env.savedAt ||
+        slot.gameId !== payload.meta.gameId || (slot.map || 'gz') !== (payload.meta.map || 'gz')) return false;
+    const [y, m, d] = slot.date, clock = payload.clock;
+    if (!validDate(y, m, d) || (clock != null && !record(clock)) || (clock?.y != null && clock?.m != null && clock?.d != null)) return false;
+    if ([['y', y], ['m', m], ['d', d]].some(([key, value]) => clock?.[key] != null && clock[key] !== value)) return false;
+    payload.clock = { ...clock, y, m, d };
+    return true;
+  }
+
+  function readEnvelope(text, slot) {
     let env;
     try { env = JSON.parse(text); } catch (e) { throw new Error('文件不是有效的存档（JSON 解析失败）'); }
     if (!env || env.format !== CFG.SAVE_FORMAT) throw new Error('文件格式不正确：不是《城市与地铁》存档');
@@ -261,38 +294,54 @@
     if (typeof env.body !== 'string' || U.fnv(env.body) !== env.checksum) throw new Error('存档校验失败：文件可能已损坏或被修改');
     let payload;
     try { payload = JSON.parse(env.body); } catch (e) { throw new Error('存档内容损坏'); }
-    if (payload && payload.rulesRevision != null && (!Number.isSafeInteger(payload.rulesRevision) || payload.rulesRevision < 0 || payload.rulesRevision > (CFG.RULES_REVISION || 0))) throw new Error('存档使用了当前游戏尚不支持的经营与建设规则，请使用对应版本载入');
+    const clockRecovered = recoverIndexedDate(payload, env, slot);
     validatePayload(payload);
-    return { env: env, payload: payload };
+    return { env, payload, clockRecovered };
   }
-  Save.parseEnvelope = function (text) {
-    const { env, payload } = readEnvelope(text);
-    // 存档所属地图（1.4 版之前的存档都是广州）：迁移后按该地图的网格尺寸校验。
+  Save.parseEnvelope = function (text, slot) {
+    const { env, payload, clockRecovered } = readEnvelope(text, slot);
+    const states = saveStates(payload);
+    for (const state of states) migrateCity(state);
+    const repair = { clock: clockRecovered, ledger: missingLedgerDate(payload.econ), partnerLedger: states.length === 2 && missingLedgerDate(states[1].econ) };
+    if (repair.clock || repair.ledger || repair.partnerLedger) Object.defineProperty(payload, '__saveRepair', { value: repair });
+    return { env, payload };
+  }
+
+  function migrateCity(payload) {
     const mp = saveMap(payload);
     // 地图数据版本：缺省为 1（1.4 版及更早的广州 / 青湾存档）。存档版本高于当前地图数据时拒绝载入；
     // 低于当前版本时按地图登记的迁移函数处理（迁移只作用于解析出的副本，失败时原存档不受影响）
-    const mv = payload.meta.mapVersion || 1;
-    if (mv > mp.mapVersion) throw new Error('存档使用的「' + mp.name + '」地图数据为第 ' + mv + ' 版，当前游戏使用第 ' + mp.mapVersion + ' 版，暂不兼容。请使用支持第 ' + mv + ' 版地图的游戏载入，或导出原存档进行兼容检查；刷新当前游戏不能保证解决。');
-    if (mv < (mp.minVersion || 1)) throw new Error('存档的「' + mp.name + '」地图数据版本（第 ' + mv + ' 版）过旧，当前版本无法兼容');
+    const mv = supportedMapVersion(payload, mp);
     if (mv < mp.mapVersion) {
       if (!mp.migrate) throw new Error('「' + mp.name + '」地图数据已从第 ' + mv + ' 版更新到第 ' + mp.mapVersion + ' 版，且没有可用的迁移方法');
       try { mp.migrate(payload, mv); payload.meta.mapVersion = mp.mapVersion; } catch (e) { throw new Error('存档迁移失败（' + (e && e.message || e) + '），原存档未改动'); }
       payload.__mapMigratedFrom = mv;   // 载入时先为原存档建立「升级前备份」（见 Save.load）
     }
     validateCityDimensions(payload, mp);
-    return { env: env, payload: payload };
-  };
+  }
+  function supportedMapVersion(payload, mp) {
+    const mv = payload.meta.mapVersion ?? 1;
+    if (!Number.isSafeInteger(mv) || mv < 1) throw new Error('存档的地图数据版本无效');
+    if (mv > mp.mapVersion) throw new Error('存档使用的「' + mp.name + '」地图数据为第 ' + mv + ' 版，当前游戏使用第 ' + mp.mapVersion + ' 版，暂不兼容。请使用支持第 ' + mv + ' 版地图的游戏载入，或导出原存档进行兼容检查；刷新当前游戏不能保证解决。');
+    if (mv < (mp.minVersion || 1)) throw new Error('存档的「' + mp.name + '」地图数据版本（第 ' + mv + ' 版）过旧，当前版本无法兼容');
+    return mv;
+  }
   function saveMap(payload) {
     const id = payload.meta.map || 'gz';
     if (!CM.MAPS || !Object.hasOwn(CM.MAPS, id)) throw new Error('存档使用的地图「' + id + '」在当前版本中不存在');
     return CM.MAPS[id];
   }
+  const cityArrays = ['pop', 'jobs', 'bh', 'taken', 'lu', 'street', 'urbanYear'];
+  const packedWidths = new Map([['f32', 4], ['i32', 4], ['u16', 2], ['i16', 2], ['u8', 1]]);
   function validateCityDimensions(payload, map) {
     const cells = map.cfg.W * map.cfg.H;
-    for (const k of ['pop', 'jobs', 'bh', 'taken', 'lu', 'street', 'urbanYear']) {
-      const a = payload.city[k];
-      if (!a || typeof a.b !== 'string' || !a.b || a.n !== cells) throw new Error('城市数据不完整或尺寸不符');
-    }
+    const verify = name => {
+      const a = payload.city[name], size = packedWidths.get(a?.t), bytes = cells * size, pad = (3 - bytes % 3) % 3;
+      if (!size || a.n !== cells || typeof a.b !== 'string' || a.b.length !== 4 * Math.ceil(bytes / 3) ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(a.b) || (a.b.endsWith('==') ? 2 : a.b.endsWith('=') ? 1 : 0) !== pad) throw new Error('城市数据不完整或尺寸不符（' + name + '）');
+    };
+    for (const key of cityArrays) verify(key);
+    if (payload.city.fillNew != null) verify('fillNew');
   }
   async function readSlotText(slotId, retry = true) {
     const meta = readIndex(true).slots[slotId];
@@ -311,7 +360,7 @@
     if (!meta) return Promise.reject(new Error('存档不存在'));
     if (previews.has(meta.key)) return Promise.resolve(previews.get(meta.key));
     return readSlotText(slotId).then(function (r) {
-      const pl = Save.parseEnvelope(r.text).payload, net = pl.net, q = function (v) { return Math.round(v * 10) / 10; };
+      const pl = Save.parseEnvelope(r.text, r.meta).payload, net = pl.net, q = function (v) { return Math.round(v * 10) / 10; };
       const out = { segs: [], st: [], lines: Object.keys(net.lines || {}).length, stations: 0, clock: pl.clock ? [pl.clock.y, pl.clock.m] : null };
       for (const id in net.segments) {
         const s = net.segments[id], a = net.stations[s.a], b = net.stations[s.b], L = net.lines[s.line]; if (!a || !b) continue;
@@ -335,7 +384,7 @@
   // （只建一次，不计入手动存档上限），备份失败时仍可载入，但不自动保存升级后的进度（见 main.js），原存档不受影响
   Save.load = function (slotId) {
     return readSlotText(slotId).then(function (r) {
-      const { env, payload: p } = Save.parseEnvelope(r.text);
+      const { env, payload: p } = Save.parseEnvelope(r.text, r.meta);
       applySlotName(p, r.meta);
       const tv = (p.traffic && p.traffic.v) || 1;
       const mp = CM.MAPS[p.meta.map || 'gz'];
@@ -343,7 +392,8 @@
       const scenicUpgrade = (p.city.scenicRevision || 1) < (mp.data.scenicRevision || 1);
       const displayUpgrade = (p.city.displayRevision || 1) < (mp.data.displayRevision || 1);
       const rulesUpgrade = (p.rulesRevision || 0) < (CFG.RULES_REVISION || 0);
-      if (tv >= (CFG.TRAFFIC_MODEL || 1) && !rulesUpgrade && !p.__mapMigratedFrom && !terrainUpgrade && !scenicUpgrade && !displayUpgrade) {
+      const twinJoin = !!(mp.twin && !p.tutorial && !p.twin);
+      if (tv >= (CFG.TRAFFIC_MODEL || 1) && !rulesUpgrade && !twinJoin && !p.__saveRepair && !p.twin?.state.__mapMigratedFrom && !p.__mapMigratedFrom && !terrainUpgrade && !scenicUpgrade && !displayUpgrade) {
         if (!CM.TrafficCache) return p;
         const cache = CM.TrafficCache;
         return optionalTrafficCache(async function () {
@@ -370,7 +420,7 @@
       const old = idx.slots[slotId];
       if (old && old.kind === 'backup' && old.gameId === meta.gameId && old.key !== meta.key) {
         try {
-          const cached = readEnvelope(await store.get(old.key, old.store));
+          const cached = readEnvelope(await store.get(old.key, old.store), old);
           // 索引存在不代表备份有效；确认格式、校验和及原始快照一致后，才允许跳过备份。
           if (cached.env.body === env.body) return { ok: true, slotId: slotId, existed: true };
         } catch (e) { /* 损坏或丢失的备份从已校验的原存档重建 */ }
@@ -432,8 +482,8 @@
       // 救援入口逐字导出。常规导出只应用进度名称，保留地图版本和所有原始数据。
       if (!raw) {
         try {
-          const { env, payload } = readEnvelope(text);
-          if (typeof r.meta.name === 'string' && payload.meta.name !== r.meta.name) {
+          const { env, payload, clockRecovered } = readEnvelope(text, r.meta);
+          if (clockRecovered || (typeof r.meta.name === 'string' && payload.meta.name !== r.meta.name)) {
             applySlotName(payload, r.meta);
             env.body = JSON.stringify(payload); env.checksum = U.fnv(env.body);
             text = JSON.stringify(env);
@@ -467,12 +517,13 @@
       return putVerified(key, str).then(function (where) {
         let idx2; try { idx2 = readIndex(true); } catch (e) { store.del(key, where); throw e; }
         idx2.games[gameId] = { gameId: gameId, name: name, mode: p.meta.mode, map: p.meta.map || 'gz', createdAt: p.meta.createdAt, updatedAt: env.savedAt };
-        idx2.slots[slotId] = { slotId: slotId, key: key, store: where, gameId: gameId, kind: 'manual', label: '导入的存档', date: [p.clock.y, p.clock.m, p.clock.d], savedAt: env.savedAt, size: str.length, mode: p.meta.mode, map: p.meta.map || 'gz', name: name, stations: Object.keys(p.net.stations || {}).length, funds: p.econ.mode === 'free' ? null : p.econ.funds };
+        idx2.slots[slotId] = { slotId: slotId, key: key, store: where, gameId: gameId, kind: 'manual', label: '导入的存档', date: [p.clock.y, p.clock.m, p.clock.d], savedAt: env.savedAt, size: str.length, mode: p.meta.mode, map: p.meta.map || 'gz', name: name, stations: Object.values(p.net.stations || {}).filter(st => st && !st.v).length, funds: p.econ.mode === 'free' ? null : p.econ.funds };
         try { writeIndex(idx2); } catch (e) { store.del(key, where); throw new Error(errMsg(e)); }
         return { slotId: slotId, gameId: gameId, name: name, map: p.meta.map || 'gz' };
       }, function (e) { throw new Error(errMsg(e)); });
     });
   };
+
   Save.usage = function () {
     let n = 0;
     for (const s of Object.values(readIndex().slots)) n += s.size || 0;

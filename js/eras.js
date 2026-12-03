@@ -115,6 +115,12 @@
       out.rate = lnr.map(Math.exp); out.decayHW = Math.exp(lhw); out.decayHO = Math.exp(lho); out.hub = Math.exp(lhub);
       pairs.forEach(function (v, key) { const ab = key.split('|'); if (Math.abs(v) > 1e-4) out.corr.push({ a: ab[0], b: ab[1], f: Math.exp(v) }); });
     }
+    // 产业集群（v3.2，traits.js 的 cluster）：兴起的专业镇，镇内通勤与购物的去向倍数在约 ramp 年内逐步达到 local（片区自身的走廊）
+    for (const q of D.clusters || []) {
+      const k = Math.min(1, Math.max(0, (t - q.from) / (q.ramp || 3))); if (!(k > 0)) continue;
+      const f = Math.pow(q.local, k), same = out.corr.find(function (c) { return c.a === q.region && c.b === q.region; });
+      if (same) same.f *= f; else out.corr.push({ a: q.region, b: q.region, f: f });
+    }
     for (const x of evFx(t, 'demand')) {
       PK.forEach(function (p, q) { if (x.f[p]) out.rate[q] *= Math.pow(x.f[p], x.lv); });
       if (x.f.hub) out.hub *= Math.pow(x.f.hub, x.lv);

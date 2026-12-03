@@ -267,7 +267,7 @@
     // 与玩家既有车站的关系：不合并，步行范围内自动换乘
     for (const S of res.stations) {
       if (S.id) continue;
-      for (const id in net.stations) { const o = net.stations[id]; if (o.v || o.tk === R.id) continue; const d = U.dist(o.x, o.y, S.x, S.y) * CFG.CELL_M; if (d <= (CFG.walk.transferMaxM || 300)) { res.notes.push(S.name + '：旁边约 ' + Math.round(d / 10) * 10 + ' m 有你的「' + o.name + '」站，两站分开设站，按步行换乘'); break; } }
+      for (const id in net.stations) { const o = net.stations[id]; if (o.v || o.tk === R.id) continue; const d = U.dist(o.x, o.y, S.x, S.y) * CFG.CELL_M; if (d <= (CFG.walk.transferMaxM || 300)) { res.notes.push(S.name + '：旁边约 ' + Math.round(d / 10) * 10 + ' m 有你的「' + o.name + '」站，两站分开设站，要换乘可以修换乘通道'); break; } }   // v3.7：不再自动步行换乘
     }
     // 可以并入的既有线路：这段的边界站已在同一条铁路接管来的线路上（轨道真实连通）。接在端点是延长，接在中间站是支线（如落马洲支线）；
     // 环线不能再接支线，并入后线路形态无效的在确认前就报出来
@@ -341,15 +341,15 @@
     const span = A0.name + '—' + (P.a === P.b ? A0.name + '（整圈）' : Z0.name);
     g.econ.spendBuild({ construction: P.total }, '既有铁路接管与现代化改造：' + R.name + ' ' + span, { y: g.clock.y, m: g.clock.m, d: g.clock.d });
     const before = g.compiled, netBefore = g.net;
-    g.net = B.net; g.netVersion++; g.rev++;
+    g.net = B.net; g.netVersion++; g.opsVersion = (g.opsVersion || 0) + 1; g.rev++;
     g.compiled = MM.compile(g.net, g.city);
     if (CM.Fleet && g.fleet) { CM.Fleet.applyAdd(g, P.fleetAdd); CM.Fleet.sync(g); g.fleet.ver++; }
     if (CM.OpsAlerts) { try { CM.OpsAlerts.restructure(g, netBefore); } catch (e) { console.error(e); } }
     g.model.cancelPredict();
     g.model.setNetwork(g.compiled);
     const lines = B.lid ? [B.lid] : [];
-    g._impactPlan = { before: before, version: g.netVersion, lines: lines, cost: P.total, summary: '接管 ' + R.short + ' ' + span };
-    g.impactReport = { status: 'waiting', version: g.netVersion, at: [g.clock.y, g.clock.m] };
+    g._impactPlan = { before: before, version: g.opsVersion, lines: lines, cost: P.total, summary: '接管 ' + R.short + ' ' + span };
+    g.impactReport = { status: 'waiting', version: g.opsVersion, at: [g.clock.y, g.clock.m] };
     const L = B.lid && g.net.lines[B.lid];
     g.logEvent({ tag: '建设', title: '接管' + R.short + '：' + span, desc: U.fmtNum(P.km, 1) + ' km、' + P.stations.length + ' 座车站' + (P.nKeep ? '（沿用 ' + P.nKeep + ' 座已接管车站）' : '') + '，完成现代化改造后' + (P.join ? '并入' : '作为') + (L ? L.name : '新线路') + '投入运营，费用 ' + money(P.total) + '。' });
     if (CM.Milestones) CM.Milestones.onNetwork(g);

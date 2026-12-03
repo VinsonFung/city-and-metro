@@ -49,7 +49,7 @@
   }
 
   // ① 等比缩放（v3.1 玩家反馈：陆地和水系不能被拉扯变形）：地形只做整体缩放，比例与地理线网相同——站距中位数约为一个标准站距。
-  //    车站在这个位置附近排八方向，江河湖海保持真实形状，只在车站旁随排版的小幅挪动贴合（见 netmap.js residualWarp）。
+  //    车站在这个位置附近排八方向，江河湖海保持真实形状，不随车站的挪动变形（v3.7）。
   //    返回 map(x, y) → 版面坐标，以及版面边框大小
   function scaleMap(edges, unit, W, H) {
     const lens = edges.map(function (e) { return e.geo; }).filter(function (v) { return v > 1e-6; }).sort(function (a, b) { return a - b; });
@@ -139,9 +139,18 @@
       for (const c of cs) push(N0 + c.v, c.t);
       push(e.b, 1);
     });
-    // 每段站间连线的目标长度：实际长度（车站留在真实位置附近，地形不用跟着变形），太近的站不小于下限
+    // 每段站间连线的目标长度：实际长度（车站留在真实位置附近，地形不用跟着变形），太近的站不小于下限。
+    // 下限按这段所属线路自己的典型站距（v3.7 玩家反馈：轻轨、有轨电车站距只有地铁的三分之一左右，按地铁的下限排会被拉长一两倍，
+    // 跑出真实位置、和地铁线的相对位置不对，江海底图也跟着被拉扯）：线路站距中位数不到全网的 75% 时，下限按比例缩小（不小于原下限的三成）；
+    // 站距与全网相当的普通线路下限不变
     const LMIN = unit * 0.75;
-    const lt = eLen.map(function (L) { return Math.max(L, LMIN); });
+    const lineMed = new Map();
+    { const byLine = new Map();
+      for (const e of lay.edges) for (const l of e.lines) { let a = byLine.get(l.lid); if (!a) byLine.set(l.lid, a = []); a.push(e.geo); }
+      const gmed = Math.max(1e-6, geoLens[geoLens.length >> 1] || 1);
+      byLine.forEach(function (a, lid) { a.sort(function (p, q) { return p - q; }); lineMed.set(lid, Math.min(1, Math.max(0.3, a[a.length >> 1] / gmed / 0.75))); }); }
+    const eMin = lay.edges.map(function (e) { let k = 0.3; for (const l of e.lines) k = Math.max(k, lineMed.get(l.lid) || 1); return LMIN * k; });
+    const lt = eLen.map(function (L, ei) { return Math.max(L, eMin[ei]); });
 
     // 控制点：度数不是 2、两侧线路不同、交叉点；没有控制点的纯环线取上下左右四个端点
     const isKey = new Uint8Array(NX);
@@ -179,7 +188,7 @@
     { const groups = new Map();
       chains.forEach(function (c, ci) { const a = c.seq[0], b = c.seq[c.seq.length - 1]; if (a === b) mustBend[ci] = 1; const k = a < b ? a + '|' + b : b + '|' + a; let l = groups.get(k); if (!l) groups.set(k, l = []); l.push(ci); });
       groups.forEach(function (l) { if (l.length < 2) return; l.sort(function (a, b) { return chains[a].seq.length - chains[b].seq.length || a - b; }); for (let k = 1; k < l.length; k++) mustBend[l[k]] = 1; }); }
-    const linkLen = function (li) { const L = links[li], f = Math.abs(L.t1 - L.t0); return { lt: lt[L.e] * f, lmin: Math.max(unit * 0.18, LMIN * f) }; };
+    const linkLen = function (li) { const L = links[li], f = Math.abs(L.t1 - L.t0); return { lt: lt[L.e] * f, lmin: Math.max(unit * 0.18 * eMin[L.e] / LMIN, eMin[L.e] * f) }; };
     const TOL = unit * 0.3;
 
     // ② 按参考位置 (rx, ry) 定方向：出口方向 → 走廊方向（动态规划）→ 带方向的小段（subs）、直线段（runs）与段内折点（bends）
@@ -397,6 +406,19 @@
         let acc = 0;
         for (let k = 0; k < r0.subs.length - 1; k++) { acc += r0.subs[k].lt; const v = r0.nodes[k + 1], t = acc / tot; px[v] = px[a] + (px[c] - px[a]) * t; py[v] = py[a] + (py[c] - py[a]) * t; }
       }
+    }
+    // 整体放大回真实比例（v3.7 玩家反馈：线路图里车站和水面对不上）：斜线拆成横竖与 45° 的几段后，整张线网比真实地理小一圈（实测约一成多），
+    // 江海底图按真实比例画（不变形），越往外的车站离真实岸线越远。按最小二乘求一个等比缩放加平移，把全部排版点（车站、交叉点、折点）
+    // 整体放大、对齐到真实位置；只是等比缩放，横竖与 45° 的走向、站距比例都不变
+    if (N0 >= 3) {
+      let ax = 0, ay = 0, bx = 0, by = 0;
+      for (let i = 0; i < N0; i++) { ax += qx[i]; ay += qy[i]; bx += px[i]; by += py[i]; }
+      ax /= N0; ay /= N0; bx /= N0; by /= N0;
+      let num = 0, den = 0;
+      for (let i = 0; i < N0; i++) { const ux = px[i] - bx, uy = py[i] - by; num += ux * (qx[i] - ax) + uy * (qy[i] - ay); den += ux * ux + uy * uy; }
+      const k = den > 1e-9 && num > 0 ? Math.min(2, Math.max(0.5, num / den)) : 1;
+      for (let v = 0; v < NN; v++) { px[v] = ax + (px[v] - bx) * k; py[v] = ay + (py[v] - by) * k; }
+      out.fit = k;
     }
     for (let i = 0; i < N0; i++) out.set(st[i], [px[i], py[i]]);
     // 站间连线依次经过的交叉点和折点：画线时站间路线要经过它们（netmap.js diagramRoute），江海底图也把它们当控制点

@@ -4,11 +4,11 @@
 (function (CM) {
   const CFG = CM.CFG, U = CM.U;
   // 随地图切换的配置项：格网、起始日期、人口增长、货币与价格基年、建设与运营成本、票价、财政、城市经济、出行选择与道路参数
-  const CFG_KEYS = ['W', 'H', 'ZONE', 'START', 'growth', 'money', 'econBase', 'cost', 'ops', 'fareDefault', 'fareRange', 'economy', 'macro', 'choice', 'road', 'workWeek'];
+  const CFG_KEYS = ['W', 'H', 'ZONE', 'START', 'growth', 'money', 'econBase', 'cost', 'ops', 'fareDefault', 'fareRange', 'economy', 'macro', 'choice', 'road', 'workWeek', 'systems'];   // systems：双制式（v3.6）
   const GZ_CFG = {}; for (const k of CFG_KEYS) GZ_CFG[k] = k === 'START' ? Object.assign({}, CFG.START) : CFG[k];
   // 广州图内人口与岗位按独立版校准；其他地图与青湾使用各自的增长曲线。
   GZ_CFG.growth = Object.assign({}, GZ_CFG.growth, {
-    popCurve: [[1990, 4.53e6], [1995, 5.43e6], [2000, 7.39e6], [2005, 9.14e6], [2010, 11.38e6], [2015, 13.49e6], [2020, 16.02e6], [2030, 17.81e6], [2045, 18.96e6], [2070, 19.65e6], [2300, 20.12e6]],
+    popCurve: [[1990, 4.47e6], [1995, 5.37e6], [2000, 7.31e6], [2005, 9.07e6], [2010, 11.27e6], [2015, 13.36e6], [2020, 15.86e6], [2030, 17.63e6], [2045, 18.77e6], [2070, 19.45e6], [2300, 19.92e6]],
     jobsRatio: [[1990, 0.5], [2000, 0.55], [2010, 0.59], [2020, 0.62], [2030, 0.63]],
   });
   // 出行选择参数按「发展阶段对应年份」平移并按本城货币缩放：devOffset 为广州曲线年份减本城年份，money 为本城货币相对广州曲线的倍数
@@ -30,6 +30,7 @@
       // 第 3 版（v2.9）：向北扩大 80 格到新白云机场与花都城区，向东扩大 32 格到知识城、永和与新塘西缘，向南扩大 4 格。旧存档载入时依次迁移（见 extentMigration）
       // 第 4 版：完整矩形图幅向西延伸 92 格、向南延伸 76 格，旧坐标向东平移 92 格。
       modes: ['challenge', 'free'], kind: 'real', mapVersion: 4, scenario: 'gz-1990',
+      twin: { map: 'fs', name: '佛山', title: '广佛', ox: -16, oy: 0, region: 'foshan' },
       extent: [{ from: 1, dx: 0, dy: 16, oldW: 120, oldH: 96, newW: 120, newH: 144, note: '地图向北扩大到同和、京溪，向南扩大到市桥与广州南站',
         oldRegionIds: ['bys', 'hls', 'airport', 'oldcity', 'cbd', 'tianhe_w', 'sanyuanli', 'fangcun', 'haizhu_n', 'huangpu', 'changzhou', 'kaifaqu', 'tianhe_e', 'haizhu_s', 'tianhe_n', 'baiyun_n', 'baiyun_w', 'tonghe', 'panyu_n', 'pazhou', 'guanzhou', 'longdong', 'tianhe_ne', 'unicity', 'luogang', 'foshan', 'panyu_e', 'outer'],
         oldLandmarkIds: ['zsjnt', 'zhl', 'cjc', 'gxs', 'lrs', 'hss', 'wxg', 'sssx', 'sm', 'nyw', 'njs', 'lsly', 'hhg', 'yxst', 'hpjx', 'sysu', 'scut', 'jnu', 'thty', 'gzzhan', 'gzdz', 'tcity', 'citic', 'xhyyt', 'gdmsg', 'pzhz', 'bycc', 'gzt', 'ifc', 'opera', 'gdmus', 'gzlib', 'ctf'] },
@@ -210,6 +211,7 @@
       p.mapUpgrade = { from: from0, to: m.mapVersion, at: [p.clock.y, p.clock.m, p.clock.d], note: (prevNote ? prevNote + '；' : '') + (spec.note || '') };
     }
   }
+
   // 地图平移与小区细分共用存档里的小区引用。细分不移动格坐标或按坐标记录的冷却。
   function migrateZoneRefs(p, zmap, move = () => {}, shiftCool = key => key) {
     const taskKey = key => key.replace(/^(cong|cov):(\d+)$/, (_, kind, z) => kind + ':' + zmap(+z));
@@ -286,12 +288,28 @@
   }
   CM.MAPS = MAPS;
   // 选择列表由易到难；同难度保留既有城市顺序，新地图按登记顺序接在同档末尾。
-  const mapOrder = ['tutorial', 'gz', 'hz', 'hk', 'tp', 'tk'];
+  const mapOrder = ['tutorial', 'gz', 'fs', 'gf', 'hz', 'hk', 'tp', 'tk'];
   for (const id of Object.keys(MAPS)) if (mapOrder.indexOf(id) < 0) mapOrder.push(id);
   const mapRank = new Map(mapOrder.map(function (id, i) { return [id, i]; }));
   CM.MAP_ORDER = mapOrder.filter(function (id) { return MAPS[id]; }).sort(function (a, b) {
     return (MAPS[a].difficulty || 2) - (MAPS[b].difficulty || 2) || mapRank.get(a) - mapRank.get(b);
   });
+  // 双城组合（v3.2 玩家建议：选择地图与世界地图里合并成一张「广州-佛山」）：互为 twin 的两张地图在选择列表里只列排在前面的一张，
+  // 名称、缩略图（两图按真实相对位置拼在一起）与说明按组合显示；开局、存档仍按各自的地图。key 为缩略图的组合编号（'gz+fs'）
+  CM.mapGroup = function (id) {
+    const m = MAPS[id], T = m && m.twin, o = T && MAPS[T.map]; if (!o || !o.twin || o.twin.map !== id) return null;
+    const a = CM.MAP_ORDER.indexOf(id) <= CM.MAP_ORDER.indexOf(T.map) ? id : T.map, b = a === id ? T.map : id, Ta = MAPS[a].twin;
+    // 范围（主图格坐标）：主图加上对方地图（对方格坐标 + (ox, oy) = 主图格坐标）
+    const box = [Math.min(0, Ta.ox), Math.min(0, Ta.oy), Math.max(MAPS[a].cfg.W, Ta.ox + MAPS[b].cfg.W), Math.max(MAPS[a].cfg.H, Ta.oy + MAPS[b].cfg.H)];
+    // parts：两张图各自在并集范围里的位置（0–1），世界地图按它只画有地图的部分
+    const BW = box[2] - box[0], BH = box[3] - box[1], fr = function (x0, y0, w, h) { return [(x0 - box[0]) / BW, (y0 - box[1]) / BH, (x0 + w - box[0]) / BW, (y0 + h - box[1]) / BH]; };
+    const parts = [fr(0, 0, MAPS[a].cfg.W, MAPS[a].cfg.H), fr(Ta.ox, Ta.oy, MAPS[b].cfg.W, MAPS[b].cfg.H)];
+    return { key: a + '+' + b, ids: [a, b], primary: a, other: b, name: MAPS[a].name + '-' + MAPS[b].name, box: box, parts: parts };
+  };
+  CM.MAP_LIST = CM.MAP_ORDER.filter(function (id) { const gp = CM.mapGroup(id); return !gp || gp.primary === id; });
+  CM.MAP_LIST = CM.MAP_LIST.filter(id => id !== 'gf');
+  CM.mapSelectionId = id => id === 'gf' ? 'gz' : CM.mapGroup(id)?.primary || id;
+  CM.mapDisplayName = id => id === 'gf' ? '广州–佛山（旧版连续地图）' : CM.mapGroup(id)?.name || MAPS[id]?.name || id;
   // ---------------- 地理数据按需载入（v2.7.1 内存） ----------------
   // 开始界面背景（广州）的地理数据随页面载入；其他地图启动时只有索引（js/geo-index.js：投影、地名、名称表、要素数量），
   // 水系、道路、铁路、绿地等完整数据在进入该地图（开局、读档）或画缩略图时由 loadGeo 载入，补进同一个对象（各处持有的引用不变）。
@@ -363,14 +381,14 @@
   CM.unholdGeo = function (id) { geoHold[id] = Math.max(0, (geoHold[id] || 0) - 1); CM.releaseGeo(id); };
   CM.releaseGeo = function (id) {
     const m = MAPS[id], G = m && m.geo;
-    if (!G || !G.file || !G.water || id === CM.mapId || geoHold[id] > 0 || (CM.game && CM.game.mapId === id)) return;
+    if (!G || !G.file || !G.water || id === CM.mapId || geoHold[id] > 0 || (CM.game && (CM.game.mapId === id || CM.game.twin?.map === id))) return;
     for (const k of GEO_HEAVY) delete G[k];
     if (CM.Geo && CM.Geo.forget) CM.Geo.forget(G);   // 已解码的几何同样释放
   };
   // 进入新进度、回到主菜单时释放其余地图（main.js）
   CM.releaseGeos = function () { for (const id in MAPS) CM.releaseGeo(id); };
   CM.mapId = 'gz';
-  CM.useMap = function (id) {
+  CM.useMap = function (id, preserveMetroCache) {
     const m = MAPS[id] || MAPS.gz;
     if (CM.mapId === m.id && CM.GEO === m.geo) return m;
     if (!CM.geoReady(m.id)) throw new Error('地图数据尚未载入：' + m.name);
@@ -380,7 +398,7 @@
     CM.GEO = m.geo;
     for (const k of CFG_KEYS) CFG[k] = k === 'START' ? Object.assign({}, m.cfg.START) : m.cfg[k];
     if (CM.Geo) CM.Geo.init();
-    if (CM.Metro && CM.Metro.clearCaches) CM.Metro.clearCaches();
+    if (!preserveMetroCache && CM.Metro && CM.Metro.clearCaches) CM.Metro.clearCaches();
     return m;
   };
   CM.curMap = function () { return MAPS[CM.mapId] || MAPS.gz; };

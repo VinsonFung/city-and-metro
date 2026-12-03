@@ -78,8 +78,8 @@ function setup() {
       return {
         meta: { gameId: this.id, name: this.name, mode: this.mode, map: 'test', mapVersion: 1, createdAt: 1 },
         clock: { ...this.clock }, rulesRevision: C.CFG.RULES_REVISION, traffic: { v: C.CFG.TRAFFIC_MODEL },
-        city: Object.fromEntries(['pop', 'jobs', 'bh', 'taken', 'lu', 'street', 'urbanYear'].map(k => [k, { b: 'AA==', n: 1 }])),
-        net: { stations: {} }, econ: { mode: 'free' }, tasks: {},
+        city: Object.fromEntries(Object.entries({ pop: 'f32', jobs: 'f32', bh: 'f32', taken: 'f32', lu: 'u8', street: 'u8', urbanYear: 'u16' }).map(([k, type]) => [k, C.U.packTyped([0], type)])),
+        net: { stations: {} }, econ: { mode: 'free', funds: 0, cur: { y: this.clock.y, m: this.clock.m } }, tasks: {},
       };
     },
   };
@@ -388,6 +388,68 @@ for (const indexFailure of [false, true]) {
   assert.ok(loaded.__backupFailed && !loaded.__backupSlot);
   assert.equal(h.data.get(h.S.slotInfo(first.slotId).key), original);
   assert.equal(loaded.meta.mapVersion, 2);
+}
+
+// A transient read failure recovers by reopening and reading the same key.
+{
+  const h = setup(), committed = await save(h);
+  const opens = h.state.opens;
+  h.state.failTransaction = 'UnknownError';
+  await checkLoad(h, committed.slotId);
+  assert.equal(h.state.opens, opens + 1);
+}
+
+// A local save with a missing date can recover from the matching committed index.
+{
+  const h = setup();
+  h.game.clock = { y: 2004, m: 2, d: 29, minute: 720 };
+  const committed = await save(h), slot = h.S.slotInfo(committed.slotId);
+  const original = JSON.parse(h.data.get(slot.key)), body = JSON.parse(original.body);
+  delete body.clock.y;
+  const raw = JSON.stringify({ ...original, body: JSON.stringify(body), checksum: h.C.U.fnv(JSON.stringify(body)) });
+  h.data.set(slot.key, raw);
+  const loaded = await h.S.load(slot.slotId);
+  assert.equal(loaded.clock.y, 2004);
+  assert.equal(loaded.clock.d, 29);
+  assert.equal(loaded.clock.minute, 720);
+  assert.ok(loaded.__saveRepair.clock && loaded.__backupSlot);
+  assert.equal(h.data.get(h.S.slotInfo(loaded.__backupSlot).key), raw);
+  assert.equal(h.data.get(slot.key), raw);
+  let exported;
+  h.S.download = text => { exported = text; };
+  await h.S.exportSlot(slot.slotId);
+  assert.equal(h.S.parseEnvelope(exported).payload.clock.y, 2004);
+  await h.S.exportSlot(slot.slotId, true);
+  assert.equal(exported, raw);
+  const index = JSON.parse(h.memory.get('cm1.index'));
+  index.slots[slot.slotId].date[2] = 28;
+  h.memory.set('cm1.index', JSON.stringify(index));
+  await assert.rejects(h.S.load(slot.slotId), /存档日期无效/);
+}
+
+// Full city buffers and the dormant twin must be checked before an overwrite commits.
+{
+  const h = setup();
+  h.C.MAPS.test.twin = { map: 'partner' };
+  h.C.MAPS.partner = { ...h.C.MAPS.test, twin: { map: 'test' } };
+  const serialize = h.game.serialize.bind(h.game);
+  const peer = serialize();
+  peer.meta.map = 'partner';
+  h.game.serialize = () => ({ ...serialize(), twin: { map: 'partner', state: peer } });
+  const committed = await save(h), slot = h.S.slotInfo(committed.slotId);
+  const raw = h.data.get(slot.key);
+  peer.city.urbanYear.b = 'AA==';
+  const badGrid = await h.S.save(h.game, 'manual', { slotId: slot.slotId });
+  assert.equal(badGrid.ok, false);
+  assert.match(badGrid.error, /城市数据不完整或尺寸不符/);
+  peer.city.urbanYear.b = 'AAA=';
+  peer.rulesRevision++;
+  const unsupported = await h.S.save(h.game, 'manual', { slotId: slot.slotId });
+  assert.equal(unsupported.ok, false);
+  assert.match(unsupported.error, /尚不支持/);
+  assert.equal(h.S.slotInfo(slot.slotId).key, slot.key);
+  assert.equal(h.data.get(slot.key), raw);
+  assert.equal((await h.S.load(slot.slotId)).twin.state.meta.map, 'partner');
 }
 
 console.log('PASS save storage: reconnects, timeouts, verified writes, concurrent reads, isolated cache faults, and unmodified legacy backups');

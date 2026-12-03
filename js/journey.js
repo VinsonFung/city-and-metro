@@ -1,7 +1,7 @@
 'use strict';
 // 出行查询（v3.4）：地铁圈的「导航」与「市民故事」共用。给定两个地点，按交通模型已发布的结果（工作日各时段的发车频率、
 // 车厢拥挤、车站延误、道路拥堵）列出居民会怎么走：沿步行路网走到车站（与覆盖、接驳同一棵步行树）、候车（半个发车间隔加车站延误）、
-// 乘车、换乘（站内通道或站外步行）、出站步行；并与开车（拥堵后的道路行程加停车取车）、公交（背景交通，路面公交按拥堵时间 × 慢行系数加候车）、
+// 乘车、换乘（站内、付费区通道或口岸）、出站步行；并与开车（拥堵后的道路行程加停车取车）、公交（背景交通，路面公交按拥堵时间 × 慢行系数加候车）、
 // 步行对比。地铁一侧的路径按方式选择模型同一套广义费用（步行与候车权重、换乘惩罚、拥挤）在地铁网络上找最短路，坐地铁的比例也用同一个 Logit 公式。
 // 只读取模拟结果，不改变规则，也不参与求解。另附一个可平移缩放的小地图（总览底图 + 线网 + 路线），导航与市民主页共用。
 (function (CM) {
@@ -19,7 +19,7 @@
     if (!g?.model?.trafficReady() || g._settlementTrafficNeedsRebuild) return null;
     const m = g && g.model; if (!m || !m.net || !m.results || !m.ctxs || !m.ctxs.wd) return null;
     const P = m.ctxs.wd.per[k || 0], net = m.net;
-    if (!P || !P.freq || P.freq.length !== net.R || !P.crowd || P.crowd.length !== net.nE || !P.stDelay || P.stDelay.length !== net.N || !P.skimLay) return null;
+    if (!P || !P.freq || P.freq.length !== net.R || !P.crowd || P.crowd.length !== net.nE || P.dG?.length !== net.N || P.dX?.length !== net.N || P.dP?.length !== net.N || P.dL?.length !== net.nL || !P.skimLay) return null;
     return P;
   };
   J.ready = function (g) { return !!J.period(g, 0); };
@@ -57,30 +57,7 @@
     let c = costCache.get(net);
     if (c && c.P === P && c.it === (P.iters || 0)) return c;
     const Model = CM.Model, prm = m.params(), nE = net.nE, N = net.N, cost = new Float64Array(nE), tAct = new Float32Array(nE), open = new Uint8Array(N);
-    for (let r = 0; r < net.R; r++) if (Model.boardFreq(P, net, r) > 0) for (const s of net.C.routes[r].stIdx) open[s] = 1;
-    for (let e = 0; e < nE; e++) {
-      const ty = net.eType[e], r = net.eRoute[e];
-      if (ty === 0) {
-        let fr = Model.boardFreq(P, net, r);
-        if (fr > 0) {
-          const shareL = net.boardShare ? net.boardShare.get(e) : null;
-          if (shareL) for (const o of shareL) fr += Model.boardFreq(P, net, o);
-          const w = 60 / (2 * Math.max(0.5, fr));
-          cost[e] = prm.waitW * w + prm.xpen + P.stDelay[net.eSt[e]]; tAct[e] = w + P.stDelay[net.eSt[e]] * 0.5;
-          if (net.eT0[e] > 0) { cost[e] += prm.walkW * net.eT0[e]; tAct[e] += net.eT0[e]; }
-        } else cost[e] = INF;
-      } else if (ty === 1) {
-        if (!(Model.boardFreq(P, net, r) > 0)) cost[e] = INF;
-        else if (net.eT0[e] > 0) { cost[e] = prm.walkW * net.eT0[e]; tAct[e] = net.eT0[e]; }
-      } else if (ty === 2) {
-        if (Model.dirFreq(P, net, r, net.eDir[e]) > 0) { cost[e] = net.eT0[e] * P.crowd[e]; tAct[e] = net.eT0[e]; } else cost[e] = INF;
-      } else if (ty === 3) {
-        const from = net.eFrom[e];
-        if ((from >= N || open[from]) && open[net.eTo[e]]) { cost[e] = prm.walkW * net.eT0[e] + prm.opn + (prm.tpen - prm.xpen); tAct[e] = net.eT0[e]; } else cost[e] = INF;
-      } else if (ty === 4) {
-        if (Model.boardFreq(P, net, r) > 0) { cost[e] = prm.walkW * net.eT0[e]; tAct[e] = net.eT0[e]; } else cost[e] = INF;
-      }
-    }
+    Model.fillMetroCosts(net, P, prm, cost, tAct, open);
     c = { P: P, it: P.iters || 0, cost: cost, tAct: tAct, prm: prm };
     costCache.set(net, c);
     return c;
@@ -134,9 +111,12 @@
       } else if (ty === 4) {
         if (ride) { legs.push(ride); ride = null; lastSt = net.eSt[e]; legs.push({ k: 'xfer', min: t, inSt: true, st: name(net.eSt[e]) }); }
         else pre += t;   // 进站时去另一层站台的竖向通道
-      } else if (ty === 3) {
+      } else if (ty === 3 || ty === 6) {
+        if (ride) { legs.push(ride); ride = null; }
+        const L = ty === 6 ? C.links[net.eAux[e]] : null;
         const b = net.eSt[e];
-        legs.push({ k: 'xfer', min: t, inSt: false, st: name(lastSt), to: name(b), m: net.eWm[e], pts: [xy(lastSt), xy(b)] });
+        if (L) lastSt = L.a === b ? L.b : L.a;
+        legs.push({ k: 'xfer', min: t, inSt: false, passage: ty === 6, st: name(lastSt), to: name(b), m: net.eWm[e], pts: [xy(lastSt), xy(b)] });
         lastSt = b;
       }
     }

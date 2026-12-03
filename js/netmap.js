@@ -7,17 +7,18 @@
   let ui = null, root = null, view = null, focus = null, useDraft = false, openedGameId = null;
   function game() { return CM.game; }
 
-  // 站外换乘：两座不同线路的运营车站之间可步行换乘（来自交通模型，只在正式网络上有）
-  function walkTransfers(g, net) {
-    const out = [], mnet = g.model && g.model.net;
-    if (!mnet || !mnet.acc) return out;
-    const C = mnet.C, seen = new Set();
-    for (const t of mnet.acc.transfers) {
-      const a = C.stations[t.a].id, b = C.stations[t.b].id, key = a < b ? a + '|' + b : b + '|' + a;
-      if (seen.has(key) || !net.stations[a] || !net.stations[b]) continue;
+  // 换乘通道（v3.7，玩家自建；取代自动的站外换乘）：两端都有线路、线路不完全相同的通道，画成换乘连接
+  function differentLines(a, b) {
+    return a && b && a.length && b.length && (a.length !== b.length || a.some(function (id) { return !b.includes(id); }));
+  }
+  function walkTransfers(net) {
+    const out = [];
+    for (const id in net.links || {}) {
+      const L = net.links[id], a = L.a, b = L.b;
+      if (!net.stations[a] || !net.stations[b]) continue;
       const la = M.stationLines(net, a), lb = M.stationLines(net, b);
-      if (!la.length || !lb.length || la.some(function (l) { return lb.indexOf(l) >= 0; })) continue;
-      seen.add(key); out.push({ a: a, b: b, m: t.m });
+      if (!differentLines(la, lb)) continue;
+      out.push({ a: a, b: b, m: M.linkLenM(net, L) });
     }
     return out;
   }
@@ -273,13 +274,13 @@
   }
 
   // ---------------- 线路图的江河湖海底图（v2.7） ----------------
-  // 参照港铁路线图：线路图里车站挪了位置，水系跟着一起变形，线路过江、过海的位置与实际一致；底图不影响站位。
+  // 底图不影响站位。
   // ① 水面轮廓：城市水域栅格里的湖海、江面和尚未填海的海域（不含按线画的河）按格算水面比例，描 0.5 等值线，
   //    得到互不重叠的整体轮廓（数据里的填海区是一条条细带，逐块画会变成梳齿，几块重叠的水面还会互相抠空）；
   //    太小的水塘、小岛不画，再在地理坐标里简化、切角、加密。按线画的河只取最长的十来条有名河流，画成水带。
-  //    结果按城市、地形年份和站距缓存；回放各帧用同一组顶点、只是变形不同，可以逐点过渡。
-  // ② 变形：车站（地理坐标 → 图上坐标）连成三角网，三角形内按仿射插值；网外每隔约三个站距铺一个格点，按附近车站的挪动量平移。
-  //    两站之间的江面仍在两站之间，站周围的陆地仍在站周围，远处的水面跟着最近的车站一起挪。
+  //    结果按城市、地形年份和站距缓存；回放各帧用同一组顶点、只是比例不同，可以逐点过渡。
+  // ② 不变形（v3.1 玩家反馈陆地和水系不要被拉扯；v3.7 再次反馈后完全不变形）：与车站同一个等比缩放（netlayout.js scaleMap），
+  //    水面、河流保持真实形状，不随八方向排版对车站的挪动做任何局部贴合。
   let wOutline = null, wShapes = null;
   function waterOutline(city) {
     const key = (CM.DATA.city || '') + '|' + city.W + 'x' + city.H + '|' + city.terrainYear;
@@ -394,153 +395,20 @@
     wShapes = { key: key, polys: polys, rivers: rivers, named: named, edge: flat(edge) };
     return wShapes;
   }
-  // Delaunay 三角网（Bowyer–Watson，带邻接）：按蛇形顺序插点，从上一个三角形沿边走到插入点所在三角形，再向外找外接圆含该点的三角形，
-  // 换成以插入点为顶点的扇形。几千个点也只要几十毫秒（回放每个版面都要算一次）。返回 [a, b, c, …]（同一转向）
-  function delaunay(X, Y) {
-    const n = X.length; if (n < 3) return [];
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < n; i++) { x0 = Math.min(x0, X[i]); x1 = Math.max(x1, X[i]); y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i]); }
-    const span = Math.max(x1 - x0, y1 - y0, 1), dd = span * 40, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-    const PX = new Float64Array(n + 3), PY = new Float64Array(n + 3);
-    PX.set(X); PY.set(Y); PX[n] = mx - dd; PY[n] = my - dd; PX[n + 1] = mx + dd; PY[n + 1] = my - dd; PX[n + 2] = mx; PY[n + 2] = my + dd;
-    const V = [], Nb = [], CX = [], CY = [], R2 = [], st = [];   // st：0 有效，1 已删，2 本次插入要删
-    const orient = function (a, b, c) { return (PX[b] - PX[a]) * (PY[c] - PY[a]) - (PY[b] - PY[a]) * (PX[c] - PX[a]); };
-    const add = function (a, b, c) {
-      const t = st.length; V.push(a, b, c); Nb.push(-1, -1, -1); st.push(0);
-      const ax = PX[a], ay = PY[a], bx = PX[b], by = PY[b], cx = PX[c], cy = PY[c], d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-      if (Math.abs(d) < 1e-12) { CX.push((ax + bx + cx) / 3); CY.push((ay + by + cy) / 3); R2.push(Infinity); return t; }
-      const a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy, ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d, uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
-      CX.push(ux); CY.push(uy); R2.push((ax - ux) * (ax - ux) + (ay - uy) * (ay - uy)); return t;
-    };
-    const inTri = function (t, i) { return orient(V[3 * t], V[3 * t + 1], i) >= 0 && orient(V[3 * t + 1], V[3 * t + 2], i) >= 0 && orient(V[3 * t + 2], V[3 * t], i) >= 0; };
-    add(n, n + 1, n + 2);
-    const rows = Math.max(1, Math.round(Math.sqrt(n) / 2)), ch = span / rows + 1e-9, order = [];
-    for (let i = 0; i < n; i++) order.push(i);
-    const row = function (i) { return Math.floor((Y[i] - y0) / ch); };
-    order.sort(function (a, b) { const ra = row(a), rb = row(b); return ra - rb || (ra % 2 ? X[b] - X[a] : X[a] - X[b]); });
-    let last = 0;
-    for (const i of order) {
-      const px = PX[i], py = PY[i];
-      let t = last, steps = 0, limit = st.length + 50;
-      for (;;) {
-        if (++steps > limit) { t = -1; break; }
-        let moved = false;
-        for (let e = 0; e < 3; e++) { if (orient(V[3 * t + e], V[3 * t + (e + 1) % 3], i) < 0) { const nb = Nb[3 * t + e]; if (nb >= 0) { t = nb; moved = true; break; } } }
-        if (!moved) break;
-      }
-      if (t < 0) { for (let k = 0; k < st.length; k++) if (!st[k] && inTri(k, i)) { t = k; break; } if (t < 0) continue; }
-      const bad = [t], edges = []; st[t] = 2;
-      for (let q = 0; q < bad.length; q++) {
-        const u = bad[q];
-        for (let e = 0; e < 3; e++) {
-          const nb = Nb[3 * u + e];
-          if (nb >= 0 && st[nb] === 2) continue;   // 两个要删的三角形之间的边
-          if (nb >= 0 && st[nb] === 0) { const dx = px - CX[nb], dy = py - CY[nb]; if (dx * dx + dy * dy < R2[nb]) { st[nb] = 2; bad.push(nb); continue; } }
-          edges.push(V[3 * u + e], V[3 * u + (e + 1) % 3], nb);
-        }
-      }
-      for (const u of bad) st[u] = 1;
-      const startAt = new Map(), made = [];
-      for (let k = 0; k < edges.length; k += 3) {
-        const a = edges[k], b = edges[k + 1], nb = edges[k + 2], nt = add(a, b, i);
-        Nb[3 * nt] = nb;
-        if (nb >= 0) for (let e = 0; e < 3; e++) if (V[3 * nb + e] === b && V[3 * nb + (e + 1) % 3] === a) { Nb[3 * nb + e] = nt; break; }
-        startAt.set(a, nt); made.push(nt);
-      }
-      for (const nt of made) { const t2 = startAt.get(V[3 * nt + 1]); if (t2 !== undefined) { Nb[3 * nt + 1] = t2; Nb[3 * t2 + 2] = nt; } }
-      if (made.length) last = made[made.length - 1];
-    }
-    const out = [];
-    for (let t = 0; t < st.length; t++) if (!st[t] && V[3 * t] < n && V[3 * t + 1] < n && V[3 * t + 2] < n) out.push(V[3 * t], V[3 * t + 1], V[3 * t + 2]);
-    return out;
-  }
-  // 变形函数：G、P 为车站的地理坐标、图上坐标（[x, y]，顺序一致）。
-  // （试过把真实轨道和图上路线逐段对齐，水面会被线路拖着走，线路图把相邻两条线左右排反时反而把江面拖过另一条线，七城核对更差，没有采用）
-  function waterWarp(G, P, med) {
-    const N = G.length, W = CM.CFG.W, H = CM.CFG.H;
-    let gx0 = 0, gy0 = 0, qx0 = 0, qy0 = 0, num = 0, den = 0;
+  // 水面只做整体变换（v3.7 玩家要求：水面不要变形）：没有排版用的等比缩放时，按车站的地理、图上位置求一个最小二乘的等比缩放加平移（不旋转、不局部变形）
+  function rigidFit(G, P) {
+    const N = G.length; let gx0 = 0, gy0 = 0, qx0 = 0, qy0 = 0, num = 0, den = 0;
     for (let i = 0; i < N; i++) { gx0 += G[i][0]; gy0 += G[i][1]; qx0 += P[i][0]; qy0 += P[i][1]; }
     gx0 /= N; gy0 /= N; qx0 /= N; qy0 /= N;
     for (let i = 0; i < N; i++) { const ax = G[i][0] - gx0, ay = G[i][1] - gy0; num += ax * (P[i][0] - qx0) + ay * (P[i][1] - qy0); den += ax * ax + ay * ay; }
     const sc = den > 1e-9 && num > 0 ? num / den : 1, tx = qx0 - sc * gx0, ty = qy0 - sc * gy0;
-    const X = [], Y = [], TX = [], TY = [], L = Math.max(med * 3, Math.max(W, H) / 28), seen = new Map(), bk = function (x, y) { return Math.floor(x / L) * 100003 + Math.floor(y / L); };
-    for (let i = 0; i < N; i++) {
-      const k = bk(G[i][0], G[i][1]); let l = seen.get(k); if (!l) seen.set(k, l = []);
-      if (l.some(function (j) { return Math.abs(X[j] - G[i][0]) < 1e-4 && Math.abs(Y[j] - G[i][1]) < 1e-4; })) continue;   // 重合的点只取一个
-      l.push(X.length); X.push(G[i][0]); Y.push(G[i][1]); TX.push(P[i][0]); TY.push(P[i][1]);
-    }
-    const ns = X.length;
-    // 车站被排版挪动的距离（换回地理单位）：固定点离车站不到挪动量的两倍时不放，三角网不会翻折
-    const disp = []; for (let s = 0; s < ns; s++) disp.push(Math.hypot(TX[s] - (sc * X[s] + tx), TY[s] - (sc * Y[s] + ty)) / (sc || 1));
-    const foldRisk = function (px, py) { for (let s = 0; s < ns; s++) if (disp[s] > 0 && Math.hypot(X[s] - px, Y[s] - py) < disp[s] * 2) return true; return false; };
-    const nearSt = function (px, py, rr) { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = seen.get(bk(px + i * L, py + j * L)); if (l) for (const s of l) if (Math.hypot(X[s] - px, Y[s] - py) < rr) return true; } return false; };
-    // 地图边框（v3.0 玩家反馈：线路图和回放的边缘扭曲）：边框上每半格放一个固定点，框外格点也固定，只做整体缩放平移，边框保持矩形；
-    // 框内远离车站的格点挪动量随离边框越近越小（三格内渐变到 0），水面在边框附近平顺过渡。离车站不到 1.5 个站距的边框点不放，避免折叠
-    for (const b of [[0, 0, W, 0], [W, 0, W, H], [W, H, 0, H], [0, H, 0, 0]]) {
-      const len = Math.hypot(b[2] - b[0], b[3] - b[1]), n = Math.max(1, Math.ceil(len / (L / 2)));
-      for (let k = 0; k < n; k++) { const px = b[0] + (b[2] - b[0]) * k / n, py = b[1] + (b[3] - b[1]) * k / n; if (nearSt(px, py, med * 1.5) || foldRisk(px, py)) continue; X.push(px); Y.push(py); TX.push(sc * px + tx); TY.push(sc * py + ty); }
-    }
-    // 网外格点：离控制点 1.5 个站距以外；挪动量按控制点挪动量加权平均（越近权重越大），格点略微错开，避免四点共圆
-    let r = 12345; const rnd = function () { r = (r * 16807) % 2147483647; return r / 2147483647 - 0.5; };
-    for (let y = -L; y <= H + L + 1e-6; y += L) for (let x = -L; x <= W + L + 1e-6; x += L) {
-      const px = x + rnd() * L * 0.02, py = y + rnd() * L * 0.02;
-      if (nearSt(px, py, med * 1.5)) continue;
-      const inside = Math.min(px, py, W - px, H - py), risky = foldRisk(px, py);   // 到边框的距离（框外为负）
-      if (inside <= L * 0.25 && !risky) { X.push(px); Y.push(py); TX.push(sc * px + tx); TY.push(sc * py + ty); continue; }   // 贴边或框外：固定
-      let sw = 0, sx = 0, sy = 0;
-      for (let s = 0; s < ns; s++) { const d2 = (X[s] - px) * (X[s] - px) + (Y[s] - py) * (Y[s] - py) + 1e-6, w = 1 / (d2 * d2); sw += w; sx += w * (TX[s] - (sc * X[s] + tx)); sy += w * (TY[s] - (sc * Y[s] + ty)); }
-      const fall = risky ? 1 : Math.min(1, inside / (L * 3));
-      X.push(px); Y.push(py); TX.push(sc * px + tx + fall * sx / sw); TY.push(sc * py + ty + fall * sy / sw);
-    }
-    // 三角形按外接框放进格子，变形时按格子找所在三角形
-    const tri = delaunay(X, Y), cell = Math.max(med * 2, Math.max(W, H) / 50), grid = new Map(), gk = function (i, j) { return i * 100003 + j; };
-    for (let k = 0; k < tri.length; k += 3) {
-      const a = tri[k], b = tri[k + 1], c = tri[k + 2], ax = X[a], ay = Y[a], e1x = X[b] - ax, e1y = Y[b] - ay, e2x = X[c] - ax, e2y = Y[c] - ay, det = e1x * e2y - e1y * e2x;
-      if (Math.abs(det) < 1e-9) continue;
-      const o = { ax: ax, ay: ay, e1x: e1x, e1y: e1y, e2x: e2x, e2y: e2y, det: det, qa: [TX[a], TY[a]], q1: [TX[b] - TX[a], TY[b] - TY[a]], q2: [TX[c] - TX[a], TY[c] - TY[a]] };
-      const bx0 = Math.floor(Math.min(ax, X[b], X[c]) / cell), bx1 = Math.floor(Math.max(ax, X[b], X[c]) / cell), by0 = Math.floor(Math.min(ay, Y[b], Y[c]) / cell), by1 = Math.floor(Math.max(ay, Y[b], Y[c]) / cell);
-      for (let i = bx0; i <= bx1; i++) for (let j = by0; j <= by1; j++) { const key = gk(i, j); let l = grid.get(key); if (!l) grid.set(key, l = []); l.push(o); }
-    }
-    return function (x, y) {
-      const l = grid.get(gk(Math.floor(x / cell), Math.floor(y / cell)));
-      if (l) for (const o of l) {
-        const dx = x - o.ax, dy = y - o.ay, u = (dx * o.e2y - dy * o.e2x) / o.det, w = (o.e1x * dy - o.e1y * dx) / o.det;
-        if (u >= -1e-7 && w >= -1e-7 && u + w <= 1 + 1e-7) return [o.qa[0] + u * o.q1[0] + w * o.q2[0], o.qa[1] + u * o.q1[1] + w * o.q2[1]];
-      }
-      return [sc * x + tx, sc * y + ty];
-    };
+    return function (x, y) { return [sc * x + tx, sc * y + ty]; };
   }
-  // 按站位变形后的水面（线路图和成长回放的每一帧都用它）：polys / rivers / edge 为扁平坐标数组。G、P：车站的地理、图上坐标
-  // 排版的小幅挪动（v3.1）：A 为车站、交叉点、折点按等比缩放的真实位置，P 为排好的位置，挪动量 P − A 用高斯核平滑插值
-  // （反复修正系数，在这些点上正好等于挪动量），离开它们约两个站距、靠近地图边框时渐变为 0。比三角网分片插值平顺，岸线不出折角
-  function residualWarp(A, P, unit, frame) {
-    const n = A.length, sig = unit * 0.75, cut = sig * 3.2, w0 = Math.exp(-Math.pow(unit * 2, 2) / (2 * sig * sig)), cell = cut, grid = new Map(), key = function (i, j) { return i * 100003 + j; };
-    const dx = new Float64Array(n), dy = new Float64Array(n), cx = new Float64Array(n), cy = new Float64Array(n);
-    for (let i = 0; i < n; i++) { dx[i] = P[i][0] - A[i][0]; dy[i] = P[i][1] - A[i][1]; cx[i] = dx[i]; cy[i] = dy[i]; const k = key(Math.floor(A[i][0] / cell), Math.floor(A[i][1] / cell)); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(i); }
-    const fall = function (x, y) { const d = Math.min(x - frame[0], y - frame[1], frame[2] - x, frame[3] - y); return Math.max(0, Math.min(1, d / (unit * 1.5))); };
-    const raw = function (x, y, out) {
-      const ci = Math.floor(x / cell), cj = Math.floor(y / cell); let sw = w0, sx = 0, sy = 0;
-      for (let a = ci - 1; a <= ci + 1; a++) for (let b = cj - 1; b <= cj + 1; b++) {
-        const l = grid.get(key(a, b)); if (!l) continue;
-        for (const i of l) { const ex = A[i][0] - x, ey = A[i][1] - y, d2 = ex * ex + ey * ey; if (d2 > cut * cut) continue; const w = Math.exp(-d2 / (2 * sig * sig)); sw += w; sx += w * cx[i]; sy += w * cy[i]; }
-      }
-      out[0] = sx / sw; out[1] = sy / sw;
-    };
-    const tmp = [0, 0];
-    for (let it = 0; it < 40; it++) {
-      let worst = 0;
-      for (let i = 0; i < n; i++) { raw(A[i][0], A[i][1], tmp); const ex = dx[i] - tmp[0], ey = dy[i] - tmp[1]; cx[i] += ex * 0.9; cy[i] += ey * 0.9; worst = Math.max(worst, Math.abs(ex), Math.abs(ey)); }
-      if (worst < 0.2) break;
-    }
-    return function (x, y) { raw(x, y, tmp); const f = fall(x, y); return [x + tmp[0] * f, y + tmp[1] * f]; };
-  }
-  // mag：排版用的等比缩放（地理 → 图上，带 frame、unit；见 netlayout.js scaleMap）。给了它时水面与车站同一比例，再补排版的小幅挪动
+  // mag：排版用的等比缩放（地理 → 图上；见 netlayout.js scaleMap）。水面只按它整体缩放平移，不做任何局部变形
   function waterLayer(city, G, P, med, mag) {
     if (!CM.Geo || !CM.Geo.view('water') || !city || !city.wmask || G.length < 2) return null;
     const S = waterShapes(city, med);
-    let warp;
-    if (mag) { const res = residualWarp(G.map(function (p) { return mag(p[0], p[1]); }), P, mag.unit, mag.frame); warp = function (x, y) { const q = mag(x, y); return res(q[0], q[1]); }; }
-    else warp = waterWarp(G, P, med);
+    const warp = mag || rigidFit(G, P);
     const map = function (f) { const o = new Float32Array(f.length); for (let k = 0; k + 1 < f.length; k += 2) { const q = warp(f[k], f[k + 1]); o[k] = q[0]; o[k + 1] = q[1]; } return o; };
     return { polys: S.polys.map(map), rivers: S.rivers.map(function (r) { return { p: map(r.p), w: r.w }; }), named: S.named.map(function (n) { return { name: n.name, q: warp(n.x, n.y), size: n.size }; }), edge: map(S.edge) };
   }
@@ -836,7 +704,7 @@
   function build(g, spacing, attempt) {
     spacing = spacing || 1; attempt = attempt || 0; lastSpacing = spacing;
     const net = useDraft && g.draft ? g.draft.net : g.net;
-    const xfers = walkTransfers(g, net);
+    const xfers = walkTransfers(net);
     const R = computeRoutes(g, net, xfers, spacing), lay = R.lay, N = R.N;
     if (!N) { const archived = !useDraft && hasHistory(g) ? historyCanvas(g, spacing) : null; return archived || h('div', { class: 'nm-empty' }, CM.icon('network', 40), h('div', null, useDraft ? '草案中还没有轨道。' : '还没有运营线路。'), h('div', { class: 'tiny muted' }, '用「绘线」工具连接两座以上的车站，确认建设后会显示在这里。')); }
     const base = R.base, tracks = R.tracks, stationAnchors = R.stationAnchors, positions = R.positions, W = R.W, H = R.H;
@@ -868,9 +736,9 @@
     const origin = base(0, 0);
     const axes = ' data-projection="' + (geographic ? 'geographic' : 'octilinear') + '" data-axis-x="' + JSON.stringify(base.ax.knots.map(function (k) { return [k[0], base(k[0], 0)[0]]; })) + '" data-axis-y="' + JSON.stringify(base.ay.knots.map(function (k) { return [k[0], base(0, k[0])[1]]; })) + '"';
     let svg = '<svg class="nm-svg" data-mode="' + (geographic ? 'geographic' : 'schematic') + '" data-spacing="' + spacing + '"' + axes + ' data-scale="' + base.scale + '" data-origin-x="' + origin[0] + '" data-origin-y="' + origin[1] + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W.toFixed(0) + ' ' + H.toFixed(0) + '">';
-    // 站外换乘连线（虚线）
+    // 换乘通道（v3.7）：深边白芯的换乘连接，像常见地铁图上两座换乘站之间的连线
     svg += '<g class="nm-walk">';
-    for (const e of lay.xEdges) svg += '<path data-lines="' + Array.from(new Set(linesOf[e.a].concat(linesOf[e.b]))).join(' ') + '" d="M' + px(e.a).toFixed(1) + ' ' + py(e.a).toFixed(1) + 'L' + px(e.b).toFixed(1) + ' ' + py(e.b).toFixed(1) + '"/>';
+    for (const e of lay.xEdges) { const dl = Array.from(new Set(linesOf[e.a].concat(linesOf[e.b]))).join(' '), d = 'M' + px(e.a).toFixed(1) + ' ' + py(e.a).toFixed(1) + 'L' + px(e.b).toFixed(1) + ' ' + py(e.b).toFixed(1); svg += '<path class="o" data-lines="' + dl + '" d="' + d + '"/><path class="i" data-lines="' + dl + '" d="' + d + '"/>'; }
     svg += '</g>';
     // 简洁图共用走廊并排，地理图沿用真实中心线及同心色带，不平移实际位置。
     let casing = '', routes = '';
@@ -971,7 +839,7 @@
       }
       if (best.ov > 30 || best.dist > r + 30) needsRoom = true;
       const crowded = !geographic && attempt >= 1 && best.ov > 90 && !xfer && !walk && !leaves.has(s.id);   // 实在放不下的普通站名不写，不让文字叠在一起（点击车站可看名称）
-      const tip = s.name + (xfer ? '（站内换乘：' + linesOf[i].map(function (l) { return net.lines[l].name; }).join('、') + '）' : '') + (walk ? '（可步行换乘）' : '') + ' · ' + (s.lv ? M.levelsText(M.stationLevels(net, s.id)) + '（天地换乘）' : TYPE_NAME[s.type] + '站') + ' · 点击在地图上定位';
+      const tip = s.name + (xfer ? '（站内换乘：' + linesOf[i].map(function (l) { return net.lines[l].name; }).join('、') + '）' : '') + (walk ? '（有换乘通道）' : '') + ' · ' + (s.lv ? M.levelsText(M.stationLevels(net, s.id)) + '（天地换乘）' : TYPE_NAME[s.type] + '站') + ' · 点击在地图上定位';
       dots += stationMark(s, x, y, linesOf[i], net, xfer || walk, tip, stationAnchors.get(s.id), s.lv ? M.stationLevels(net, s.id) : null);
       if (crowded) continue;
       index.add(best.b, 8); expand(best.b);
@@ -1163,7 +1031,7 @@
       h('span', { html: sw('underground') }), '地下', h('span', { html: sw('elevated') }), '高架', h('span', { html: sw('surface') }), '地面',
       h('span', { class: 'nm-lg-gap' }),
       h('span', { html: mini(24, 24, '-17 -17 34 34', lgMark('换乘站')) }), '换乘站',
-      h('span', { html: mini(50, 24, '-17 -17 70 34', '<path d="M0 0H36" class="nm-walk-p"/>' + lgMark('换乘站') + '<g transform="translate(36 0)">' + lgMark('换乘站') + '</g>') }), '站外步行换乘');
+      h('span', { html: mini(50, 24, '-17 -17 70 34', '<path d="M0 0H36" class="nm-walk-p"/><path d="M0 0H36" class="nm-walk-pi"/>' + lgMark('换乘站') + '<g transform="translate(36 0)">' + lgMark('换乘站') + '</g>') }), '换乘通道');
   }
   // 图例里的换乘站标志（两条线路）与天地换乘站（地下 + 高架）
   const LG_NET = { lines: { a: { color: '#f3d03e' }, b: { color: '#00629b' } } };
@@ -1190,7 +1058,7 @@
     const P = palette(), S = '.nm-svg ', font = mapFont();
     return S + 'text{font-family:' + font + '}' +
       S + '.nm-elev{fill:none;stroke:' + P.elev + ';stroke-width:2.2}' + S + '.nm-surf{fill:none;stroke:' + P.elev + ';stroke-opacity:.95;stroke-width:3;stroke-dasharray:2 5;stroke-linecap:butt}' +
-      S + '.nm-walk path,' + S + '.nm-walk-p{fill:none;stroke:' + P.walk + ';stroke-width:2.4;stroke-dasharray:2 5;stroke-linecap:round;opacity:.6}' +
+      S + '.nm-walk path.o,' + S + '.nm-walk-p{fill:none;stroke:' + P.ring + ';stroke-width:9;stroke-linecap:round}' + S + '.nm-walk path.i,' + S + '.nm-walk-pi{fill:none;stroke:' + P.disc + ';stroke-width:5;stroke-linecap:round}' +
       S + '.nm-st{fill:#fff;stroke-width:' + P.stW + '}' + S + '.nm-casing{stroke:' + P.casing + '}' +
       S + '.nm-xo{fill:none;stroke:' + P.ring + ';stroke-linecap:round}' + S + '.nm-xf{fill:none;stroke:' + P.disc + ';stroke-linecap:round}' + S + '.nm-xg{fill:none;stroke:' + P.arrow + ';stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}' +
       S + '.nm-label{font-size:' + LABEL_SIZE + 'px;font-weight:500;fill:' + P.text + ';paint-order:stroke;stroke:' + P.paper + ';stroke-width:4px;stroke-linejoin:round}' + S + '.nm-label.x{font-weight:700}' +
@@ -1338,7 +1206,7 @@
     root: function () { return root; }, canvas: function () { return root && root.querySelector('.nm-canvas'); }, svg: function () { return root && root.querySelector('.nm-svg'); },
     // 回放跟镜头时直接按新视野重画（回放中大部分图层隐藏，重画很轻）
     view: function () { return view; }, setView: function (lazy) { setView(!lazy, true); }, fitView: fitView, geographic: function () { return geographic; }, spacing: function () { return lastSpacing; },
-    computeRoutes: computeRoutes, hubGeom: hubGeom, palette: palette, medianSpacing: medianSpacing,
+    computeRoutes: computeRoutes, walkTransfers, differentLines, hubGeom: hubGeom, palette: palette, medianSpacing: medianSpacing,
     waterLayer: function (G, P, med, magnify) { return showTerrain ? waterLayer(game() && game().city, G, P, med, magnify) : null; }, mapFont: mapFont, ui: function () { return ui; },
     setBusy: function (on) { const b = root && root.querySelector('.nm-export'); if (b) b.disabled = on || exporting || !canExport(); },
   };

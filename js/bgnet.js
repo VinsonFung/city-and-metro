@@ -11,6 +11,10 @@
   CM.BgNet = BgNet;
   const yof = function (v) { return Array.isArray(v) ? v[0] + ((v[1] || 1) - 1) / 12 : v; };
   BgNet.yearOf = yof;
+  // 客运索道（v3.8，kind 'cable'）：跨江、跨谷的架空索道，站点之间直线行驶、上下车费时；在图层里和渡轮同属「渡轮与索道」一页（过江方式），
+  // 票价按渡轮（DATA.bg.fares.ferry），出行比例计入过江方式。pageOf：线路属于图层的哪一页（rail / ferry）
+  const pageOf = BgNet.pageOf = function (k) { return k === 'cable' ? 'ferry' : k; };
+  const crossing = function (L) { return L.kind === 'ferry' || L.kind === 'cable'; };
   // 线路来源（v2.9 通用机制）：写了 DATA.bg.lines 的地图用真实线路；没写 DATA.bg 的地图把地图上标注的铁路车站和码头串成线路（autoLines），同样进入方式选择，只是班次、速度用通用值；
   // 写了 DATA.bg.share 全市比重的地图不分线路，比重在全城平均分走客流，这时返回 null，图层只显示线路、车站和接驳关系
   BgNet.lines = function () { const D = CM.DATA; if (!D) return null; const B = D.bg; if (B && B.lines && B.lines.length) return B.lines; return B ? null : autoLines(D); };
@@ -30,7 +34,7 @@
       for (const s of L.stops) {
         let k = -1; for (let i = 0; i < hubs.length; i++) if (hubs[i].name === s[0] && U.dist(hubs[i].x, hubs[i].y, s[1], s[2]) < 2.4) { k = i; break; }
         if (k < 0) { k = hubs.length; hubs.push({ name: s[0], x: s[1], y: s[2], lines: [], kinds: 0 }); }
-        const h = hubs[k]; if (h.lines.indexOf(L) < 0) h.lines.push(L); h.kinds |= L.kind === 'ferry' ? 2 : 1;
+        const h = hubs[k]; if (h.lines.indexOf(L) < 0) h.lines.push(L); h.kinds |= crossing(L) ? 2 : 1;
         ids.push(k);
       }
       lineStops.push(ids);
@@ -64,7 +68,7 @@
   const segKm = function (G, L, j) {
     const a = L.stops[j], b = L.stops[j + 1], cell = CM.CFG.CELL_M / 1000;
     if (G.along) { const d = Math.abs(G.along[j + 1] - G.along[j]); if (d > 0.05) return d * cell; }
-    return U.dist(a[1], a[2], b[1], b[2]) * cell * (L.kind === 'ferry' ? 1.2 : 1.15);
+    return U.dist(a[1], a[2], b[1], b[2]) * cell * (L.kind === 'cable' ? 1 : L.kind === 'ferry' ? 1.2 : 1.15);
   };
 
   // 构建：t 年运营中的线路组成的网络，站到站的广义时间（含首次候车与票价）、实际时间、渡轮占乘车时间的比例、乘车里程与路径（供日汇总回溯）
@@ -76,16 +80,16 @@
     const act = ls.map(function (L) { return BgNet.active(L, t); });
     ls.forEach(function (L, li) { lineBase.push(nodeLine.length); if (!act[li]) return; H.lineStops[li].forEach(function (k, j) { nodeLine.push(li); nodeStop.push(j); nodeHub.push(k); }); });
     const nn = nodeLine.length, adj = []; for (let v = 0; v < nn; v++) adj.push([]);
-    const waitCap = B.waitCap || 12, dwell = { rail: 0.5, ferry: 1 };
+    const waitCap = B.waitCap || 12, dwell = { rail: 0.5, ferry: 1, cable: 1.5 };
     ls.forEach(function (L, li) {
       if (!act[li]) return;
       // 候车：班次密时按半个班次；班次稀疏时乘客按时刻表到站，取 3 分钟 + 班次的两成（最多 waitCap）
-      const hd = headAt(L, t), base = lineBase[li], ids = H.lineStops[li], G = H.lineGeo[li], w = Math.min(hd / 2, 3 + hd * 0.2, waitCap), v = L.speed || (L.kind === 'ferry' ? 18 : 40);
+      const hd = headAt(L, t), base = lineBase[li], ids = H.lineStops[li], G = H.lineGeo[li], w = Math.min(hd / 2, 3 + hd * 0.2, waitCap), v = L.speed || (L.kind === 'ferry' ? 18 : L.kind === 'cable' ? 16 : 40);
       for (let j = 0; j < ids.length; j++) {
         adj[ids[j]].push([base + j, prm.waitW * w + prm.tpen, w, 0, 0, 0]);   // 上车：候车 + 换乘惩罚（第一次上车的惩罚在最后扣回）
         adj[base + j].push([ids[j], 0, 0, 0, 0, 0]);                          // 下车
         if (j + 1 < ids.length) {
-          const km = segKm(G, L, j), m = km / v * 60 + (dwell[L.kind] || 0.5), ferry = L.kind === 'ferry' ? m : 0;
+          const km = segKm(G, L, j), m = km / v * 60 + (dwell[L.kind] || 0.5), ferry = crossing(L) ? m : 0;
           adj[base + j].push([base + j + 1, m, m, ferry, km, m]); adj[base + j + 1].push([base + j, m, m, ferry, km, m]);
         }
       }
@@ -224,7 +228,7 @@
   // 车站只取地图上有标注和模型的（铁路设施、铁路地标）；渡轮只有两端都标注了码头才算（DATA.bgViz.ferries 的 piers，或真实线路的车站）。新地图写好地面数据就自动适用
   const AUTO_BG = { maxShare: 0.5, waitCap: 12 };
   // 铁路画成地图上通用的黑白相间线、车站画方块，渡轮是蓝色虚线、码头画菱形，和地铁的彩色实线、圆形车站一眼分开（线路之间不再分色）
-  const RAIL_INK = '#4b5563', RAIL_INK_N = '#aab6c6', HSR_INK = '#9b3a32', HSR_INK_N = '#d98a80', FERRY_INK = '#2f8fbf', LINK_GREEN = '#1f9d63';
+  const RAIL_INK = '#4b5563', RAIL_INK_N = '#aab6c6', HSR_INK = '#9b3a32', HSR_INK_N = '#d98a80', FERRY_INK = '#2f8fbf', CABLE_INK = BgNet.CABLE_INK = '#d0794d', LINK_GREEN = '#1f9d63';
   BgNet.railCss = function (hsr) { const c = hsr ? HSR_INK : RAIL_INK; return { background: 'repeating-linear-gradient(90deg,' + c + ' 0 4px,#ffffff 4px 8px)', boxShadow: 'inset 0 0 0 1px ' + c }; };
   function railStroke(ctx, w, hsr, night, halo) {
     ctx.lineCap = 'butt'; ctx.setLineDash([]);
@@ -323,6 +327,11 @@
     const year = visual ? Math.floor(t) : t;
     return ((D.bgViz && D.bgViz.ferries) || []).filter(function (f) { return f.piers && (f.from == null || year >= f.from) && (f.to == null || year <= f.to); }).map(function (f) { const p0 = f.pts[0], p1 = f.pts[f.pts.length - 1]; return { name: f.name, color: f.color && f.color !== '#f4f1e8' && f.color !== '#f2ede0' && f.color !== '#e8eef4' ? f.color : '#2f8fbf', pts: snapped.get(f.name) || f.pts, piers: [[f.piers[0], p0[0], p0[1]], [f.piers[1], p1[0], p1[1]]] }; });
   };
+  // 某年运营的客运索道（v3.8）：站点为两端的索道站（三维画面画塔架、钢索与往返的轿厢，见 bgtransit.js）
+  BgNet.cables = function (t) {
+    const ls = BgNet.lines(); if (!ls || ls.auto) return [];
+    return ls.filter(function (L) { return L.kind === 'cable' && BgNet.active(L, t); }).map(function (L) { return { name: L.name, color: L.color, stops: L.stops.map(function (s) { return [s[0], s[1], s[2]]; }), L: L }; });
+  };
   // 码头标签和地铁换乘取当年的岸上位置，船停在近旁水面。
   const shoreline = new WeakMap();
   BgNet.shore = function (city, x, y) {
@@ -358,6 +367,12 @@
       seen.push({ name, x, y });
       const [px, py] = BgNet.shore(city, x, y).land;
       out.push({ name, x: px, y: py });
+    }
+    for (const c of BgNet.cables(t)) for (const [name, x, y] of c.stops) {
+      if (!seen.some(p => p.name === name && U.dist(p.x, p.y, x, y) < 2.4)) {
+        seen.push({ name, x, y });
+        out.push({ name, x, y, cable: true });
+      }
     }
     return out;
   };
@@ -477,16 +492,17 @@
     };
     if (!ls || ls.auto) { drawAuto(ctx, R, kind, P, halo, night); drawStops(ctx, R, kind, P, halo, night); ctx.restore(); return; }
     const H = BgNet.hubs(ls), st = BgNet.lineStats(g, R.layerOpt.bgDt || 'avg') || [];
-    let mx = 1; for (const s of st) if (s.L.kind === kind && s.maxSeg > mx) mx = s.maxSeg;
+    let mx = 1; for (const s of st) if (pageOf(s.L.kind) === kind && s.maxSeg > mx) mx = s.maxSeg;
     const zw = U.clamp(R.z * 0.05, 1, 3.2);
     // 停运、未开通的线路画淡色虚线，运营中的按断面客流画粗细
     for (const s of st) {
-      if (s.L.kind !== kind) continue;
-      const G = H.lineGeo[s.i];
-      if (!s.on) { poly(G.pts, 1.6 * zw, kind === 'ferry' ? FERRY_INK : (night ? RAIL_INK_N : RAIL_INK), [5, 5], 0.4); continue; }
+      if (pageOf(s.L.kind) !== kind) continue;
+      const G = H.lineGeo[s.i], cable = s.L.kind === 'cable';
+      if (!s.on) { poly(G.pts, 1.6 * zw, cable ? CABLE_INK : kind === 'ferry' ? FERRY_INK : (night ? RAIL_INK_N : RAIL_INK), cable ? [2, 4] : [5, 5], 0.4); continue; }
       const segs = BgNet.segPts(H, s.i);
       for (let j = 0; j < segs.length; j++) {
         const v = s.maxSeg > 0 && g.model.bgDaily ? (g.model.bgDaily[R.layerOpt.bgDt || 'avg'].seg[s.i][j] || 0) : 0, w = Math.min(9, (2 + 7 * Math.sqrt(v / mx)) * zw / 1.6);
+        if (cable) { poly(segs[j], w, CABLE_INK, [2, Math.max(4, w)], 0.95); continue; }
         if (kind === 'ferry') {
           const pair = G.along && G.along[j] > G.along[j + 1] ? [s.L.stops[j + 1], s.L.stops[j]] : [s.L.stops[j], s.L.stops[j + 1]];
           const [a, b] = pair.map(p => BgNet.shore(g.city, p[1], p[2]).dock);

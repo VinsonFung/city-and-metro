@@ -775,8 +775,7 @@ table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
 /* 线路示意图 1.4：线型、换乘标示、图例 */
 .nm-elev { fill: none; stroke: #fff; stroke-width: 2.2; }
 .nm-surf { fill: none; stroke: rgba(255, 255, 255, 0.95); stroke-width: 3; stroke-dasharray: 2 5; stroke-linecap: butt; }
-.nm-walk path, .nm-walk-p { fill: none; stroke: var(--nm-xfer); stroke-width: 3; stroke-dasharray: 2 4; stroke-linecap: round; opacity: .8; }
-.nm-walk path { stroke-width: 2; opacity: .55; }
+.nm-walk path, .nm-walk-p, .nm-walk-pi { fill: none; stroke-linecap: round; }
 .nm-st { fill: var(--surface-solid); stroke-width: 3.2; cursor: pointer; }
 .nm-st.x { stroke: var(--nm-xfer); stroke-width: 3.4; }
 .nm-st.w { stroke: var(--nm-xfer); stroke-width: 2.6; stroke-dasharray: 3.2 2.2; }
@@ -1468,6 +1467,7 @@ td .tag { margin-left: 4px; padding: 0 6px; font-size: 10px; }
 :root[data-theme="dark"] .pp-stamp.blue { color: #a2bcff; }
 .pp-sign { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-top: 8px; margin-top: 10px; border-top: 1px dashed var(--paper-ink); color: var(--paper-ink); font-size: 11.5px; }
 .ms2-flag.link { background: rgba(167, 55, 10, .94); }
+.ms2-flag.twin { background: rgba(37, 99, 235, .92); }
 
 .tk-top { display: flex; gap: 10px; align-items: center; }
 .tk-top .badge { width: 34px; height: 34px; border-radius: 11px; }
@@ -4467,3 +4467,18 @@ input[type=range][disabled]::-webkit-slider-thumb { transform: none; box-shadow:
   .jr-scroll .jr-row { grid-template-columns: minmax(0, 1fr) auto; }
   .jr-row .jr-chg { grid-column: 2; justify-self: end; }
 }
+/* 双城切换时保留地图画面，用顶部进度提示暂时不可操作。 */
+#screen.twin-load-screen {
+  background: transparent;
+  backdrop-filter: none;
+  align-items: flex-start;
+  padding-top: max(52px, calc(env(safe-area-inset-top) + 42px));
+}
+.twin-load {
+  display: grid;
+  gap: 6px;
+  width: min(320px, calc(100vw - 32px));
+  min-height: 0;
+  padding: 12px 16px;
+}
+.twin-load progress { width: 100%; height: 6px; accent-color: var(--x-blue); }

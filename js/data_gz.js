@@ -2,11 +2,11 @@
 // 广州场景数据。坐标单位为"格"（250 m），原点在地图左上角（东经 113.20°、北纬 23.215°）。
 // 河流、道路、铁路、公园、行政区界与地名来自 OpenStreetMap（见 geo_gz.js）；
 // 本文件补充游戏规则：区域开放年份、道路通车年份、地标、人口中心、历史事件与任务。人口与就业为估算，2020 年之后为模拟。
-(function (CM) {
+window.CM.makeGuangzhouData = function (GEO) {
   // 以真实地名定位（OSM 地名表），找不到时用备用坐标
   const PL = {};
-  for (const p of (CM.GEO && CM.GEO.places) || []) PL[p[0]] = p;
-  const GP = (CM.GEO && CM.GEO.proj) || { lon0: 113.2, lat0: 23.215, kx: 409.6, ky: 443 };
+  for (const p of (GEO && GEO.places) || []) PL[p[0]] = p;
+  const GP = (GEO && GEO.proj) || { lon0: 113.2, lat0: 23.215, kx: 409.6, ky: 443 };
   // 本文件中直接写出的格坐标（地标、模拟规划道路、少数锚点与备用坐标）以扩大前的格网（北界 23.215°N）为准；
   // v2.1 地图向北扩大 16 格，载入时统一加上 OY（地理数据未扩大时为 0）
   const OY = Math.round((GP.lat0 - 23.215) * GP.ky);
@@ -20,7 +20,7 @@
   const OLD_YUEXIU = ['东山街道', '人民街道', '光塔街道', '六榕街道', '农林街道', '北京街道', '华乐街道', '大东街道', '大塘街道', '建设街道', '梅花村街道', '洪桥街道', '流花街道', '珠光街道', '登峰街道', '白云街道', '矿泉街道', '黄花岗街道'];
   const OLD_LIWAN = ['沙面街道', '多宝街道', '龙津街道', '金花街道', '彩虹街道', '西村街道', '华林街道', '岭南街道', '逢源街道', '昌华街道', '南源街道', '站前街道', '桥中街道'];
 
-  CM.DATA = {
+  const data = {
     // 城市特色（traits.js，规则见《地图设计与城市特色机制.md》）。新条目加在末尾，已触发事件按序号记录
     traits: [
       { use: 'foresight', level: 'mid', star: true, icon: 'building', label: '珠江新城提前布局', text: '金融中心动工前就通地铁，能得到开发商出资，片区也长得更快',
@@ -152,7 +152,7 @@
       { id: 'tianhe_ne', name: '天河东北（棠下·珠村·新塘）', streets: ['棠下街道', '凤凰街道', '新塘街道', '珠吉街道'], open: 2003, plan: 'mix', growK: [1.8, 1.2], pop: 7.75e6 },
       { id: 'unicity', name: '广州大学城（小谷围岛）', streets: ['小谷围街道'], open: 2004, plan: 'campus', pop: 8.85e6, note: '2004 年大学城启用（史实）' },
       { id: 'luogang', name: '萝岗·科学城', streets: ['联和街道', '萝岗街道', '长岭街道'], open: 2005, plan: 'ind', pop: 8.45e6 },
-      { id: 'foshan', name: '佛山（南海·顺德）', streets: ['大沥镇', '桂城街道', '里水镇', '陈村镇'], district: ['南海区', '顺德区'], open: 2010, plan: 'res', pop: 9.95e6, note: '2010 年广佛线开通，广佛同城（史实）' },
+      { id: 'foshan', name: '佛山（南海·顺德·禅城·三水）', streets: ['大沥镇', '桂城街道', '里水镇', '陈村镇'], district: ['南海区', '顺德区', '禅城区', '三水区'], open: null, empty: true, passOnly: true, lockNote: '佛山市（同一存档）：画面里直接建设，镜头移过去自动切换到佛山', note: '2010 年广佛线开通，广佛同城（史实）' },
       { id: 'panyu_e', name: '番禺东（新造·化龙）', streets: ['新造镇', '化龙镇', '石楼镇', '石碁镇'], open: 2010, plan: 'res', growK: [0.7, 1], pop: 9.95e6 },
       // v2.9 地图向北、向东扩大：新片区只用完全落在新增范围内的街道；跨接缝的太和、江高、龙归、大源等仍按白云区归入白云北，原有范围内每一格的归属不变
       { id: 'newair', name: '新白云机场', poly: [[23.4317, 113.2690], [23.4317, 113.3230], [23.3930, 113.3330], [23.3500, 113.3250], [23.3500, 113.3050], [23.3700, 113.2780], [23.3760, 113.2690]].map(function (p) { return ll(p[0], p[1]); }), open: null, hub: true, empty: true, lockNote: '民用机场照常运营，用地不开发', note: '2004 年 8 月启用（史实）；重要交通枢纽：范围内可以地下设站与地下穿越' },
@@ -162,14 +162,14 @@
       { id: 'zskc', name: '中新广州知识城', streets: ['九佛街道', '龙湖街道'], open: 2010, plan: 'newtown', pop: 9.95e6, note: '2010 年 6 月知识城起步区奠基（史实）' },
       { id: 'yonghe', name: '永和·新龙', streets: ['永和街道', '新龙镇'], open: 2000, plan: 'ind', pop: 6.55e6 },
       { id: 'zengcheng', name: '增城西（新塘·永宁）', streets: ['新塘镇', '永宁街道', '中新镇'], open: 2014, plan: 'resind', growK: [3, 2], pop: 11.3e6, note: '2014 年增城撤市设区（史实）' },
-      { id: 'dongguan', name: '东莞（麻涌·沙田）', streets: ['麻涌镇', '沙田镇'], open: null, empty: true, passOnly: true, lockNote: '东莞市，不在本图开放范围：线路可以穿过，不能设站' },
+      { id: 'dongguan', name: '东莞（麻涌·沙田）', streets: ['麻涌镇', '沙田镇'], open: null, empty: true, passOnly: true, foreign: true, lockNote: '东莞市，不在本图开放范围：线路可以穿过，不能设站' },
       // 广州图向南扩大 76 格、向西扩大 92 格，新增南沙北部、番禺南部与花都西部。
       // 沙湾、桥南仍按番禺区归入番禺，石楼、石碁仍归番禺东
       { id: 'nansha', name: '南沙（黄阁·南沙街·横沥）', streets: ['南沙街道', '黄阁镇', '横沥镇', '珠江街道', '港湾街道'], open: 2005, plan: 'newtown', pop: 8.9e6, note: '1993 年设南沙经济技术开发区，2005 年 4 月设南沙区，2012 年国务院批复南沙新区（史实）' },
       { id: 'dongchong', name: '东涌·大岗·榄核', streets: ['东涌镇', '大岗镇', '榄核镇'], open: 2012, plan: 'res', pop: 11.0e6, note: '原属番禺，2012 年划归南沙区（史实）' },
       { id: 'huadu_w', name: '花都西部（炭步·赤坭·狮岭·秀全）', streets: ['炭步镇', '赤坭镇', '狮岭镇', '秀全街道'], open: 2000, plan: 'resind', pop: 6.55e6, note: '2000 年花都撤市设区（史实）；狮岭的皮具、炭步与赤坭的工业园是花都西部的就业中心' },
-      { id: 'zhongshan', name: '中山（黄圃·东凤）', streets: ['黄圃镇', '东凤镇'], open: null, empty: true, passOnly: true, lockNote: '中山市，不在本图开放范围：线路可以穿过，不能设站' },
-      { id: 'jiangmen', name: '江门（鹤山·蓬江）', district: ['鹤山市', '蓬江区'], open: null, empty: true, passOnly: true, lockNote: '江门市，不在本图开放范围：线路可以穿过，不能设站' },
+      { id: 'zhongshan', name: '中山（黄圃·东凤）', streets: ['黄圃镇', '东凤镇'], open: null, empty: true, passOnly: true, foreign: true, lockNote: '中山市，不在本图开放范围：线路可以穿过，不能设站' },
+      { id: 'jiangmen', name: '江门（鹤山·蓬江）', district: ['鹤山市', '蓬江区'], open: null, empty: true, passOnly: true, foreign: true, lockNote: '江门市，不在本图开放范围：线路可以穿过，不能设站' },
     ],
     defaultRegion: { id: 'outer', name: '外围地区', open: 2015, plan: 'res', pop: 12.25e6 },
     // 片区设施（商业中心、区域医院、文体公园）出现门槛的人口基准：保持扩图前 2020 年的全图人口，原有片区不因 v2.9 扩图推迟出现（见 facility.js）；
@@ -365,7 +365,7 @@
       ['荔湾', OLD_LIWAN], ['海珠', ['瑞宝街道', '南洲街道', '凤阳街道', '江海街道']], ['天河', ['天河南街道', '林和街道', '石牌街道', '员村街道', '天园街道']],
       ['白云', ['三元里街道', '棠景街道', '景泰街道', '同德街道', '黄石街道']], ['黄埔', ['黄埔街道', '鱼珠街道', '红山街道', '文冲街道', '大沙街道']],
       ['芳村', ['石围塘街道', '东漖街道', '茶滘街道', '海龙街道', '花地街道', '冲口街道']], ['番禺', ['大石街道', '钟村街道', '南村镇', '石壁街道']],
-      ['萝岗', ['萝岗街道', '联和街道']], ['大学城', ['小谷围街道']], ['佛山', ['大沥镇', '桂城街道']],
+      ['萝岗', ['萝岗街道', '联和街道']], ['大学城', ['小谷围街道']],
     ],
 
     // 城市发展事件（tag：史实 / 估算 / 模拟）
@@ -442,16 +442,20 @@
       '#8e8c13', '#81312f', '#d9822b', '#4fa0a6', '#b36a9e', '#0047ba', '#9c8b6e', '#2c9f7a', '#201747', '#cd5a13'],
   };
   // 地名：OSM 地铁站、火车站与街区名（车站命名参考）
-  CM.DATA.places = ((CM.GEO && CM.GEO.places) || []).map(function (p) { return [p[0], p[1], p[2], p[3]]; });
+  data.places = ((GEO && GEO.places) || []).map(function (p) { return [p[0], p[1], p[2], p[3]]; });
   // 直接写出格坐标的地标与模拟规划道路：换算到扩大后的格网（见 OY）
   if (OX || OY) {
-    for (const lm of CM.DATA.landmarks) { lm.x += OX; lm.y += OY; }
-    for (const sr of CM.DATA.simRoads) sr.p = sr.p.map(function (q) { return [q[0] + OX, q[1] + OY]; });
+    for (const lm of data.landmarks) { lm.x += OX; lm.y += OY; }
+    for (const sr of data.simRoads) sr.p = sr.p.map(function (q) { return [q[0] + OX, q[1] + OY]; });
   }
   // v3.5 地图向南扩大到南沙、向西扩大到花都西部：全图人口曲线按新增范围的份额抬高（约 7%–13%），提前开放的人口门槛同比放大，原有片区的开放时机不变
   // （南沙、东涌·大岗·榄核与花都西部的门槛也按扩图前的口径填写）
-  for (const rg of CM.DATA.regions.concat([CM.DATA.defaultRegion])) if (rg.pop) rg.pop = Math.round(rg.pop * 1.09 / 1e4) * 1e4;
+  for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) rg.pop = Math.round(rg.pop * 1.09 / 1e4) * 1e4;
 
+  return data;
+};
+(function (CM) {
+  CM.DATA = CM.makeGuangzhouData(CM.GEO);
   // 城市经济（macro.js）：地图范围 GDP、生产率趋势、价格、地方财政、产业结构与历史经济事件。
   // gdp0 为开局年地图范围 GDP（万元，估算：1990 年广州全市 GDP 约 320 亿元，地图覆盖其主要城区与番禺北部，约 262 亿元；v2.9 加上花都城区与白云、黄埔北部后按全图岗位增加的比例（约 7%）上调，v3.5 加上南沙、番禺南部与花都西部后再上调约 4%，人均产出不变）；
   // prod 为扣除就业增长后的劳动生产率实际增速（模型校准值）；revRatio 为地方财政可支配收入占 GDP 比重（估算）；

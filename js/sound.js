@@ -172,6 +172,32 @@
       [N.A4, N.Cs5, N.E5].forEach(function (f, i) { mallet(f, 0.3, 0.06, 0.2 + i * 0.09); });
       glass(N.A5, 0.9, 0.065, 0.47); glass(N.E6, 0.9, 0.034, 0.5);
     },
+    // 按制式的建设音效（v3.6，fleet.js sfxOf 按线路车辆的型式选）：同一组音色与调式，换成各自的施工质感。
+    // 有轨电车：轻，路面施工与钢轨扣件的清脆敲击；轻轨：居中的落轨声；胶轮导轨：混凝土梁落位的闷响、气动与电机上扬。地铁类沿用 place／lay／build
+    place_tram: function () { tick(2600, 0.05); noise(0.12, 'bandpass', 900, 0.8, 0.03, 0, 600); mallet(vary(N.Cs5, 0.015), 0.16, 0.05); mallet(vary(N.A5, 0.015), 0.12, 0.03, 0.05); },
+    place_lrv: function () { thump(vary(170, 0.05), 0.14); tick(1900, 0.05); mallet(vary(N.Cs5, 0.015), 0.18, 0.055); },
+    place_apm: function () { thump(vary(140, 0.05), 0.16); noise(0.16, 'lowpass', 700, 0.7, 0.06, 0, 250); mallet(vary(N.A4, 0.015), 0.16, 0.05); glass(N.E6, 0.3, 0.026, 0.05); },
+    lay_tram: function () { tick(3400, 0.07); tick(3800, 0.05, 0.05); mallet(vary(N.A5, 0.015), 0.12, 0.045, 0.01); mallet(vary(N.Cs6, 0.015), 0.12, 0.03, 0.07); },
+    lay_lrv: function () { tick(2200, 0.08); tick(2600, 0.06, 0.07); mallet(vary(N.E5, 0.015), 0.12, 0.05, 0.01); mallet(vary(N.A5, 0.015), 0.14, 0.04, 0.08); },
+    lay_apm: function () { noise(0.14, 'lowpass', 700, 0.7, 0.08, 0, 250); thump(vary(130, 0.05), 0.12); air(0.12, 2400, 1000, 0.02, 0.05); mallet(vary(N.Cs6, 0.015), 0.14, 0.04, 0.06); },
+    build_tram: function () {
+      thump(170, 0.14); noise(0.3, 'bandpass', 900, 0.8, 0.03, 0.02, 500);   // 路面
+      [0, 0.07, 0.14].forEach(function (d, i) { tick(3200 + i * 300, 0.07, d); });   // 钢轨扣件
+      [N.Cs5, N.E5, N.A5].forEach(function (f, i) { mallet(f, 0.24, 0.055, 0.18 + i * 0.07); });
+      glass(N.Cs6, 0.7, 0.05, 0.4);
+    },
+    build_lrv: function () {
+      thump(140, 0.2); [0, 0.1].forEach(function (d) { tick(2600, 0.08, d); noise(0.05, 'bandpass', 1800, 1.8, 0.07, d); });
+      [N.A4, N.E5, N.A5].forEach(function (f, i) { mallet(f, 0.28, 0.06, 0.2 + i * 0.08); });
+      glass(N.E6, 0.8, 0.05, 0.44);
+    },
+    build_apm: function () {
+      thump(100, 0.24); noise(0.35, 'lowpass', 600, 0.7, 0.1, 0, 180);   // 混凝土梁落位
+      air(0.3, 2600, 900, 0.035, 0.12);   // 气动
+      tone(220, 0.6, 'sine', 0.03, 0.15, 660, 0.12); tone(440, 0.6, 'sine', 0.01, 0.15, 1320, 0.12);   // 电机上扬
+      [N.E5, N.A5, N.Cs6].forEach(function (f, i) { mallet(f, 0.24, 0.05, 0.3 + i * 0.07); });
+      glass(N.A6, 0.7, 0.03, 0.52);
+    },
     undo: function () { tick(2000, 0.03); mallet(N.Cs6, 0.06, 0.028); mallet(N.A5, 0.08, 0.028, 0.04); },
     redo: function () { tick(2000, 0.03); mallet(N.A5, 0.06, 0.028); mallet(N.Cs6, 0.08, 0.028, 0.04); },
     discard: function () { air(0.24, 1800, 340, 0.04); wood(N.E4, 0.16, 0.05); wood(N.A3, 0.22, 0.05, 0.08); },
@@ -214,7 +240,7 @@
     whoosh: function () { air(0.55, 300, 3200, 0.085); tone(N.A2, 0.55, 'triangle', 0.04, 0, N.A3, 0.14); },
   };
   // 专门的操作音效响过后，同一次操作的提示（气泡的通用提示音）不再叠加
-  const SPECIFIC = new Set(['build', 'demolish', 'discard', 'trainBuy', 'trainMove', 'trainSell', 'speedUp', 'speedDown', 'service', 'serviceDel', 'develop', 'decor', 'contract', 'opsFix', 'opsAlert']);
+  const SPECIFIC = new Set(['build', 'build_tram', 'build_lrv', 'build_apm', 'demolish', 'discard', 'trainBuy', 'trainMove', 'trainSell', 'speedUp', 'speedDown', 'service', 'serviceDel', 'develop', 'decor', 'contract', 'opsFix', 'opsAlert']);
   const GENERIC = new Set(['good', 'notify', 'warn']);
 
   // 动态声音用的短音（列车总线或环境总线，可带声像）

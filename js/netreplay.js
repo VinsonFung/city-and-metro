@@ -50,7 +50,8 @@
     for (const id in gone.segments) if (!net.segments[id]) add(gone.segments[id], timeOf(gone.segments[id].gone, Infinity));
     for (const id in net.segments) add(net.segments[id], Infinity);
     // 本月也要完整播放；否则本月新建的区段要到进度 100% 才开始生长。
-    return { stations: stations, segs: segs, lines: lines, T0: T0, now: T1, T1: T1 + 1 / 12 };
+    const links = Object.values(net.links || {}).concat(Object.values(gone.links || {})).filter(L => stations[L.a] && stations[L.b]);
+    return { stations: stations, segs: segs, lines: lines, links: links, T0: T0, now: T1, T1: T1 + 1 / 12 };
   }
   // 某一时刻的线网（只读，用来排版）
   function subnet(H, t) {
@@ -60,6 +61,7 @@
       return s.virtualAfter && timeOf(s.gone, Infinity) <= t + 1e-6 ? s.virtualAfter : s;
     };
     for (const x of H.segs) if (x.t0 <= t + 1e-6 && t < x.t1) { n.segments[x.id] = x.s; n.stations[x.a] = at(x.a); n.stations[x.b] = at(x.b); n.lines[x.line] = H.lines[x.line]; }
+    n.links = H.links.filter(L => timeOf(L.replayFrom || L.built, H.now) <= t + 1e-6 && t < timeOf(L.gone, Infinity));
     return n;
   }
   function resample(pts) {
@@ -80,8 +82,8 @@
     const net = subnet(H, t), F = { t: t, pos: new Map(), hub: new Map(), route: new Map(), n: Object.keys(net.segments).length, real: [], virt: [] };
     if (!F.n) return F;
     M.withSegIndex([net], function () {
-      const R = A.computeRoutes(g, net, [], A.spacing());
-      F.real = R.lay.st.slice();   // 这一帧真正排了版的车站（江海底图按它们和线路交叉点变形）
+      const R = A.computeRoutes(g, net, A.walkTransfers(net), A.spacing());
+      F.real = R.lay.st.slice();
       F.virt = (R.base.virt || []).map(function (v) { return { g: v.g, p: [v.p[0] + R.base.ox, v.p[1] + R.base.oy] }; });
       F.magnify = R.base.warp || null;
       R.lay.st.forEach(function (sid, i) { const p = R.positions[i], anch = R.stationAnchors.get(sid), G = A.hubGeom(p[0], p[1], anch); F.pos.set(sid, [p[0], p[1]]); F.hub.set(sid, G); });
@@ -282,7 +284,7 @@
     let F;
     if (A.geographic()) {
       // 地理线网：位置不变，只有一帧（已拆除的区段也算出位置）
-      const base = M.withSegIndex([g.net, all], function () { const current = A.computeRoutes(g, g.net, [], A.spacing()); return current.N ? current : A.computeRoutes(g, all, [], A.spacing()); });
+      const base = M.withSegIndex([g.net, all], function () { const current = A.computeRoutes(g, g.net, A.walkTransfers(g.net), A.spacing()); return current.N ? current : A.computeRoutes(g, all, [], A.spacing()); });
       if (!base.N) return null;
       F = { t: H.T1, pos: new Map(), hub: new Map(), route: new Map(), n: H.segs.length };
       for (const sid in H.stations) { const s = H.stations[sid], p = base.base(s.x, s.y); F.pos.set(sid, p); F.hub.set(sid, A.hubGeom(p[0], p[1], null)); }
@@ -431,6 +433,15 @@
       }
       c.globalAlpha = 1;
     }
+    const linked = new Set();
+    for (const L of H.links) {
+      if (T + 1e-6 < timeOf(L.replayFrom || L.built, H.now) || T + 1e-6 >= timeOf(L.gone, Infinity) || !A.differentLines(stLines.get(L.a), stLines.get(L.b))) continue;
+      const a = stationPos(L.a), b = stationPos(L.b); if (!a || !b) continue;
+      linked.add(L.a); linked.add(L.b);
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineCap = 'round';
+      c.strokeStyle = P.text; c.lineWidth = Math.max(4, 7 * kz); c.stroke();
+      c.strokeStyle = P.paper; c.lineWidth *= 0.48; c.stroke();
+    }
     // 站标
     const labels = [];
     stLines.forEach(function (ls, sid) {
@@ -438,7 +449,7 @@
       if (!info || p < info.p0 || (former.virtualAfter && p >= D.W.t2p(timeOf(former.gone, Infinity)))) return;
       const q = stationPos(sid); if (!q) return;
       const pop = ease((p - info.p0) / 0.006), scale = 0.4 + 0.6 * pop;
-      if (ls.length > 1) {
+      if (ls.length > 1 || linked.has(sid)) {
         const hub = F.hub.get(sid), hx = hub ? hub.x : q[0], hy = hub ? hub.y : q[1], gr = hub ? hub.r : (geo ? 11 : 12.5);
         drawHub(c, hx, hy, gr * scale * kz, ls.map(function (l) { return lineColor(H.lines[l]); }), P);
         labels.push({ sid: sid, x: hx, y: hy, r: gr * 1.15 * kz, hub: 1, name: info.name, a: pop });

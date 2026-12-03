@@ -30,6 +30,9 @@ await simulationStamp(true);
 await import('./test-save-storage.mjs');
 await import('./test-map-migrations.mjs');
 await import('./test-road-settlement-perf.mjs');
+await import('./test-rail-systems.mjs');
+await import('./test-v31-rail.mjs');
+await import('./test-section-budget.mjs');
 const source = await writeManifest(root);
 try { if ((await lstat(output)).isSymbolicLink()) throw new Error('Cannot rebuild a linked dist folder.'); }
 catch (e) { if (e.code !== 'ENOENT') throw e; }

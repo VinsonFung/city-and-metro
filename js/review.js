@@ -23,7 +23,7 @@
     const cover = D.coverage || 0, share = D.metroShare || 0, cong = D.congAM || D.cong || 1, crowd = D.crowdShare || 0, sat = E.sat || 0;
     let km = 0; if (C && C.segs) C.segs.forEach(function (cs) { if (cs.g) km += cs.g.lenM / 1000; });
     let over = 0, nSt = 0; const sd = m.stDailyWk;
-    if (C && sd) C.stations.forEach(function (s, i) { if (i < sd.peak.length) { nSt++; if (sd.peak[i] / CFG.metro.stationCap[s.size] > 1) over++; } });
+    if (C && sd) C.stations.forEach(function (s, i) { if (i < sd.peak.length) { nSt++; if (CM.Model.stRatio(sd, i, C) > 1) over++; } });
     const dims = [
       { k: 'cover', name: '线网覆盖', w: 20, score: 100 * Math.pow(clamp01(cover / 0.75), 0.8), val: '步行 15 分钟可达地铁的人口 ' + Math.round(cover * 100) + '%' },
       { k: 'share', name: '客运分担', w: 25, score: 100 * (1 - Math.exp(-share / 0.13)), val: '出行中乘地铁的比例 ' + (share * 100).toFixed(1) + '%' },

@@ -8,7 +8,11 @@ City & Metro is a single-player metro planning and city management game for your
 
 **[Play online](https://city-and-metro.pages.dev)** · [Source repository](https://github.com/VinsonFung/city-and-metro) · [License](./LICENSE.txt)
 
-The current web edition is **v3.0.5**.
+The current web edition is **v3.1**.
+
+v3.1 adds Chongqing (2000) and Tianjin (1990), and makes Guangzhou a two-star Guangzhou–Foshan twin-city scenario. In Chongqing, build metro and straddle-beam monorail while bridges, tunnels, cableways and ferries change over time along the Yangtze and Jialing rivers. Guangzhou and Foshan share a calendar and save. Pan across the boundary to switch cities, build cross-city lines and settle each city’s accounts separately. Older Guangzhou saves gain a Foshan side when loaded, and the earlier continuous-map saves remain playable.
+
+Nearby stations and parallel lines share ridership. Build or widen transfer passages and configure concourses and platforms independently. Fast-forward skips redundant ridership calculations while posting daily accounts and monthly grants. Construction forecasts and operating reports use the same station and transfer passage costs.
 
 v3.0 adds Nanjing (2000) and Miami (1980), with five local train models, historical tasks and airport terminals. It adds a task inbox, Simple and Professional information modes, and ridership comparisons for existing lines. Beijing and Shanghai have expanded maps, Nanjing uses 1 km traffic zones, and developed areas and secondary roads grow together.
 
@@ -20,7 +24,7 @@ v2.7.2 improves rail and airport access, models transfers based on platform layo
 
 Version 2.7.1 is a maintenance release with improvements to fleet allocation, contract service checks, station revenue layers, network replay, and map loading.
 
-The Background Transit layer shows railways and ferries. The Metro Core lets you take over sections of Hong Kong's East Rail and Tokyo's Yamanote Line as they become available, and view line, station and commercial accounts. Use the drawing toolbar to place non-stop waypoints on a touchscreen.
+The Background Transit layer shows railways, ferries and passenger cableways. The Metro Core lets you take over sections of Hong Kong's East Rail and Tokyo's Yamanote Line as they become available, and view line, station and commercial accounts. Use the drawing toolbar to place non-stop waypoints on a touchscreen.
 
 ## Maintenance and community editions
 
@@ -38,7 +42,7 @@ Community-edition links will be collected and integrated into the original game 
 
 ## What you can do
 
-- **Choose a city and era.** Sixteen real cities and the separate Qingwan tutorial have distinct geography, development stages, and local goals. Free Build also lets you choose a starting year and unlock construction across the map.
+- **Choose a city and era.** Eighteen real-city scenarios and the separate Qingwan tutorial have distinct geography, development stages, and local goals. Free Build also lets you choose a starting year and unlock construction across the map.
 - **Design your network.** Build underground, surface, and elevated lines, curves, loops, branches, and multilevel interchanges. Adjust platform directions, split or merge lines, and preview or undo drafts before construction.
 - **Run a city's metro.** Choose unlimited funds or balance construction, operations, fares, grants, and debt in financial challenges. Use ridership, congestion, walking coverage, and construction impact reports to plan your next move.
 - **Grow with the city.** New districts, airports, campuses, and attractions open over time. Historical events affect travel and the economy; complete facility-access tasks and review stage summaries and the city chronicle. Airports outside the map show direction, distance, and demand beyond the boundary; connect a line to their boundary entrance to serve them.
@@ -46,16 +50,16 @@ Community-edition links will be collected and integrated into the original game 
 
 - **Let metro shape the city.** Residents gradually develop a metro habit after stations open, while new homes and jobs cluster around the network. Compare congestion over time and inspect the metro-led development layer.
 - **Develop and decorate stations.** Add advertising and convenience stores, shopping streets, or integrated station developments for non-fare revenue. Choose station styles, theme colours, public art, and signs.
-- **Hear from passengers.** The Metro Circle shows posts, replies, and satisfaction based on your current simulation. Follow residents across months, and choose local planning challenges across the sixteen real cities.
+- **Hear from passengers.** The Metro Circle shows posts, replies, and satisfaction based on your current simulation. Follow residents across months, and choose local planning challenges across the eighteen real cities.
 
-- **Manage trains and services.** Buy, assign and sell 58 train models unlocked by city and era. Schedule morning peak, daytime, evening peak and night service, with separate directions on loops. Choose line speeds from 40–120 km/h and add express or short services.
+- **Manage trains and services.** Buy, assign and sell 108 train models unlocked by city and era. Schedule morning peak, daytime, evening peak and night service, with separate directions on loops. Set line speeds by rail system (up to 160 km/h for Tianjin regional rapid transit) and add express or short services.
 - **Run the network in Metro Core.** Open the lower-right app for network, line, station, fleet and fare management, trends, maps and section load factors. Batch-change station sizes, commercial development and decoration. Trends follow line mergers and splits. Locate or automatically address persistent overload.
 - **Take on contracts and commercial risk.** Financial challenges unlock tenders for new-line PPP, rail-plus-property and capacity projects. Payments depend on construction and service checks. Station commerce now pays maintenance costs and follows the economic cycle; low-traffic sites can lose money.
 - **Meet compound objectives.** Tasks combine network, coverage, operations, financial or development conditions. Completing the core objective by expiry earns a partial reward. Late-opening facilities extend deadlines; closed facility subgoals are waived. Fare requirements explain what to restore. Existing tasks retain their progress.
 - **Use twelve layers and four tools.** Inspect commute times, metro mode share and commercial development; measure distance and toggle line labels or task markers. Multi-select or box-select demolition and undo the batch at once.
 - **Read city mechanics and reviews.** Explore historical rules, timelines and planning hints. Receive a city review when its historical era ends, export a poster, and build XL stations in later eras.
 - **Connect Shenzhen and Hong Kong.** Build operating lines to border gates, manage surcharges and passengers, save before switching to the latest same-mode progress, and view the other city’s network.
-- **Replay network growth.** Watch confirmed construction and demolition by month in the network diagram. Pause, scrub the timeline, pan or zoom. History is saved with this game; older saves replay from the records they contain.
+- **Replay network growth.** Watch confirmed construction and demolition by month in the network diagram. Pause, scrub the timeline, pan or zoom. Transfer passages appear in the month they were built or reconnected. Older saves replay from the records they contain.
 
 Simplified Chinese, Traditional Chinese, and English are available under **Settings → Display → Language**. Phone layouts use a more compact default size, adjustable in Settings. Touch supports dragging and pinch-to-zoom.
 
@@ -67,7 +71,7 @@ All four screenshots were recaptured from local **v2.7.0** on 2026-11-08. They r
 
 ### Choose your city
 
-The current version has twelve maps, including London and Shenzhen, each with an introduction, city mechanics, and a timeline grouped by era. Drag the region and era filters horizontally to see more options. The updated Hong Kong map shown here extends north to the border gates and includes the islands and airport.
+This v2.7 screenshot shows the twelve maps available at the time, along with Hong Kong’s overview and historical timeline. Hong Kong extends north to the Shenzhen border gates and includes the islands and airport.
 
 ![v2.7 map selection: twelve maps, Hong Kong details, and historical timeline](./img/screenshot-map-selection.png)
 
@@ -94,7 +98,7 @@ Economic statistics show GDP, growth, local finances, and transport efficiency. 
 | Map | Default year | Planning features |
 | --- | --- | --- |
 | Qingwan | 2000 | Fictional city, 13-step tutorial (~12 minutes), unlimited funds |
-| Guangzhou | 1990 | The Pearl River, old city, Tianhe, Panyu, and University Town |
+| Guangzhou–Foshan | 1990 | A 65 × 76 km two-city scenario linking the Pearl River, Chancheng, Guicheng and the towns of Shunde |
 | Hangzhou | 2000 | West Lake, the Qiantang River, new districts, and Xiaoshan Airport |
 | Hong Kong | 1970 | Mountains, harbor, new towns, reclamation, and Chek Lap Kok Airport |
 | Taipei | 1990 | A basin, three rivers, and multiple urban centers |
@@ -110,8 +114,12 @@ Economic statistics show GDP, growth, local finances, and transport efficiency. 
 | Sydney | 2000 | Harbour crossings, suburban rail and ferries |
 | Nanjing | 2000 | Ming city walls, Yangtze River crossings and the Youth Olympics |
 | Miami | 1980 | Biscayne Bay, cruise demand and hurricane repairs |
+| Tianjin | 1990 | Take over the original metro, link central Tianjin to Binhai, and build regional rapid transit from 2000 |
+| Chongqing | 2000 | Build a metro and straddle-beam monorail across the mountain districts, with cableway, ferry and dated bridge and tunnel connections |
 
-All sixteen real cities support financial challenges and Free Build, with currency, fares, and financial parameters appropriate to each city and era. Later real-world metro lines do not appear automatically; you design the network.
+All eighteen real-city scenarios support financial challenges and Free Build, with currency, fares, and financial parameters appropriate to each city and era. Later real-world metro lines do not appear automatically; you design the network.
+
+Hong Kong, London, Paris, Singapore, and Sydney gain light rail or trams in their applicable eras. Tianjin unlocks regional rapid transit in 2000. Chongqing offers elevated and underground straddle-beam monorail from the start. Different systems can share interchange stations and use their own trains and tracks.
 
 ## Running and saving
 
@@ -119,7 +127,7 @@ Open the [game website](https://city-and-metro.pages.dev) to play. You can also 
 
 Progress and settings are stored in your current browser; no account is needed. Autosaves, manual saves, save renaming, and JSON import/export are supported. Export a backup before changing computers, browsers, or website addresses. Unconfirmed construction drafts are not saved.
 
-Supported older saves retain a raw backup before upgrading, preserving existing networks, fares, funds, debt, and past accounts. If loading fails, the save list offers an export of the original data.
+Supported older saves keep an original backup before upgrading. Networks, fares, funds, debt and settled accounts carry forward. Missing dates and current-month ledger fields can be recovered when supported by matching local records. If the traffic cache is unavailable, the game recalculates ridership. If loading fails, you can export the original save or select an existing backup from the save list.
 
 ## Common controls
 

@@ -325,3 +325,36 @@ assert.equal(loadedAgain.ym(), legacyGame.ym());
 assert.equal(loadedAgain.econ.funds, legacyGame.econ.funds);
 assert.equal(loadedAgain.folks.era, 1);
 console.log('PASS v3.0.2 save with a driving citizen and archived posts opens, advances and saves again');
+
+// Repair the month header or a missing working month from an otherwise readable save.
+const damaged = JSON.parse(JSON.stringify(game.serialize()));
+const originalGrant = damaged.econ.cur.grant;
+const originalFunds = damaged.econ.funds;
+const originalHistory = JSON.stringify(damaged.econ.ledger);
+delete damaged.econ.cur.y;
+const stampedMonth = C.Game.restore(JSON.parse(JSON.stringify(damaged)));
+assert.equal(stampedMonth.econ.cur.y, stampedMonth.clock.y);
+assert.equal(stampedMonth.econ.cur.grant, originalGrant);
+assert.equal(stampedMonth.econ.funds, originalFunds);
+assert.equal(JSON.stringify(stampedMonth.econ.ledger), originalHistory);
+
+damaged.clock.d = 2;
+delete damaged.econ.cur;
+const damagedBody = JSON.stringify(damaged);
+const damagedSlot = await C.Save.importText(JSON.stringify({ format: C.CFG.SAVE_FORMAT, version: C.CFG.SAVE_VERSION,
+  savedAt: Date.now(), body: damagedBody, checksum: C.U.fnv(damagedBody) }));
+const damagedLoaded = await C.Save.load(damagedSlot.slotId);
+assert.ok(damagedLoaded.__backupSlot && damagedLoaded.__saveRepair.ledger);
+const repaired = C.Game.restore(damagedLoaded);
+assert.equal(repaired.clock.d, 2);
+assert.equal(repaired.econ.cur.days, 1);
+assert.equal(repaired.econ.cur.grant, originalGrant);
+assert.equal(repaired.econ.funds, originalFunds);
+assert.equal(JSON.stringify(repaired.econ.ledger), originalHistory);
+assert.match(repaired.upgradeNote, /当月账本/);
+const repairedSaved = await C.Save.save(repaired, 'manual');
+assert.ok(repairedSaved.ok);
+const repairedAgain = C.Game.restore(await C.Save.load(repairedSaved.slotId));
+assert.equal(repairedAgain.econ.funds, repaired.econ.funds);
+assert.equal(repairedAgain.econ.cur.grant, repaired.econ.cur.grant);
+console.log('PASS recover an incomplete ledger without changing the balance, double-paying grants or discarding original bytes');

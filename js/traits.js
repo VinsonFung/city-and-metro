@@ -33,6 +33,12 @@
       { hitJobs: 0.2, hitPop: 0.02, slowJobs: 0.7, slowPop: 0.9, upJobs: 1.3, upPop: 1.2, years: 10 },
       { hitJobs: 0.35, hitPop: 0.05, slowJobs: 0.6, slowPop: 0.8, upJobs: 1.5, upPop: 1.3, years: 12 },
     ],
+    // 产业集群（v3.2）：专业镇兴起时岗位与人口增长加快（jobs、pop，持续 years 年）；兴起后镇内通勤与购物的去向倍数 local（约 3 年内逐步达到）
+    cluster: [
+      { jobs: 1.15, pop: 1.05, local: 1.15, years: 8 },
+      { jobs: 1.3, pop: 1.1, local: 1.3, years: 10 },
+      { jobs: 1.5, pop: 1.2, local: 1.5, years: 12 },
+    ],
     disaster: [
       { demand: { hw: 0.95, sh: 0.9, lz: 0.8, months: 1 }, sat: { v: -0.5, months: 3 }, repair: { share: 0.04, cap: 2 } },
       { demand: { hw: 0.85, sh: 0.75, lz: 0.6, months: 1, fade: 0.25 }, sat: { v: -1, months: 6 }, repair: { share: 0.08, cap: 4 } },
@@ -184,6 +190,29 @@
           t._from = ymYear(e.y, e.m);
         }
         if (t.renew) { const e = eventAt(D, t.renew); e.fx.grow = up; if (!t.close) t._from = ymYear(e.y, e.m); }
+      } },
+    // 产业集群（v3.2）：岗位分散在若干专业镇（家电、家具、陶瓷、铝材等），每个镇有自己的中心。towns 逐个写 { region, y, m, ind, title, desc }：
+    // 兴起当月起岗位与人口增长加快；之后镇内通勤与购物的比例提高（eras.js 把它当作片区自身的走廊），镇与镇之间的长距离出行相对少，
+    // 城市成为多中心——只串起一两个镇的线路客流有限，要把几个镇中心连成网
+    cluster: { mod: 'dev', name: '产业集群',
+      effect: function (t) { const T = TIER.cluster[lv(t)]; return '专业镇兴起时岗位增长加快约 ' + pct(T.jobs) + '%（约 ' + T.years + ' 年）；镇内上班和购物的比例提高约 ' + pct(T.local) + '%，城市形成多个中心'; },
+      needs: function (t, D) {
+        const T = t.towns || [];
+        return hasData(T.length >= 2, '产业集群至少要有两个专业镇').concat(needRegions(T.map(function (q) { return q.region; }), D),
+          T.filter(function (q) { return !q.y || !q.ind; }).map(function (q) { return '专业镇缺年份或产业：' + q.region; }));
+      },
+      build: function (t, c) {
+        const D = c.D, T = TIER.cluster[lv(t)];
+        D.clusters = D.clusters || [];
+        let from = Infinity;
+        for (const q of t.towns) {
+          const y = ymYear(q.y, q.m);
+          D.clusters.push({ region: q.region, from: y, local: T.local, ramp: 3, ind: q.ind });
+          if (q.title) { const e = eventAt(D, { y: q.y, m: q.m || 1, tag: q.tag, title: q.title, desc: q.desc }); e.fx.grow = { region: q.region, jobs: T.jobs, pop: T.pop, years: T.years }; }
+          from = Math.min(from, y);
+        }
+        if (!t.regions) t.regions = t.towns.map(function (q) { return q.region; });   // 特色页「定位」到第一个专业镇
+        if (isFinite(from) && !t.span) t._from = from;
       } },
     investWindow: { mod: 'policy', name: '投资窗口',
       effect: function (t) { return t.existing ? '限时增加轨道投资' : '限时拨款增加约 ' + pct(TIER.invest[lv(t)]) + '%'; },
@@ -407,7 +436,9 @@
     const label = t.label || LIB[t.use].name, one = function (d, sub) { return { y: d.y, m: d.m || 1, label: label, sub: sub || '', use: t.use, t: t }; };
     if (t.use === 'foresight') return [one({ y: t.ym[0], m: t.ym[1] })];
     if (t.use === 'megaEvent' && t.bid) return [one(t.bid, '获主办权'), one({ y: t.open[0], m: t.open[1] }, '开幕')];
-    if (t.use === 'war' && t.events) return t.events.map(function (e) { return one(e); });    if (t.use === 'transition' && !t.existing) { const o = []; if (t.close) o.push(one(t.close, '停产')); if (t.renew) o.push(one(t.renew, '转型')); return o; }
+    if (t.use === 'war' && t.events) return t.events.map(function (e) { return one(e); });
+    if (t.use === 'cluster') return (t.towns || []).filter(function (q) { return q.title; }).map(function (q) { return one(q, q.ind); });
+    if (t.use === 'transition' && !t.existing) { const o = []; if (t.close) o.push(one(t.close, '停产')); if (t.renew) o.push(one(t.renew, '转型')); return o; }
     if (t.on) return [one(t.on)];
     if (t.span) return [one({ y: t.span[0], m: 1 })];
     return [];

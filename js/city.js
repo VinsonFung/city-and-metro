@@ -281,7 +281,7 @@
       const keep = new Uint8Array(bw * bh);
       for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
         const i = (y + y0) * FW + x + x0;
-        if (loc[i] && !w0[i] && !old[y * bw + x] && sdf[i] <= DMAX) keep[y * bw + x] = 1;
+        if (loc[i] && !w0[i] && !old[y * bw + x] && (r.far || sdf[i] <= DMAX)) keep[y * bw + x] = 1;
       }
       // 与现代水面连通（从紧邻水面的保留像素出发泛洪）
       const seen = new Uint8Array(bw * bh), st = [];
@@ -597,9 +597,10 @@
       // 山地风景区按林地覆盖率划定（如香港郊野公园的山体），woodMin 为最低林地覆盖率；
       // woodIn（v3.3）只认这几个区（6、7 级行政区）里的林地，一张图上有两座城市时各自的山地分开划片
       if (rg.woodMin) {
-        let inn = null;
+        let inn = null, pin = null;
         if (rg.woodIn) { inn = new Uint8Array(N); Geo.fill(inn, W, H, 1, Geo.admin.filter(function (f) { return (f.level === 6 || f.level === 7) && rg.woodIn.some(name => hasName(f, name)); })); }
-        for (let c = 0; c < N; c++) if (rr[c] === NONE && (!inn || inn[c]) && self.wood[c] >= rg.woodMin && self.landMax[c] >= 0.5) rr[c] = k;
+        if (rg.woodPoly) { pin = new Uint8Array(N); Geo.fill(pin, W, H, 1, polyFeats(rg.woodPoly)); }
+        for (let c = 0; c < N; c++) if (rr[c] === NONE && (!inn || inn[c]) && (!pin || pin[c]) && self.wood[c] >= rg.woodMin && self.landMax[c] >= 0.5) rr[c] = k;
       }
       // 显式多边形（格坐标），可为多个：[[x, y], …] 或 [[[x, y], …], …]；late（v3.3）的多边形放到街道与区之后，只补剩下的格
       if (rg.poly && !rg.late) fillPoly(rg.poly, k);
@@ -643,6 +644,7 @@
     const def = regions.length - 1;
     this.region = new Uint8Array(N);
     for (let c = 0; c < N; c++) this.region[c] = rr[c] === NONE ? def : rr[c];
+    this.twinOutside();
     this.mergeRegionFragments();
     this.buildHeritage();
     // 区域中心（标注与定位用）与范围
@@ -846,6 +848,24 @@
       }
     }
     return best;
+  };
+  // 沿街铺设（v3.6，CFG.systems 里写了 street 的制式，如有轨电车）：已通车道路的栅格（每格 8×8 子像素，道路中线两侧约 25 m 以内），
+  // 随路网版本缓存。onStreet 判断一点是不是在街道上
+  City.prototype.streetMask = function () {
+    const ver = this.roadVersion;
+    if (this._stm && this._stm.v === ver && this._stm.car === this.car) return this._stm;
+    const S = 8, FW = this.W * S, FH = this.H * S, m = new Uint8Array(FW * FH), Geo = CM.Geo, p = [];
+    for (const L of (this.car && this.car.links) || []) {
+      if (!L.pts || L.pts.length < 2) continue;
+      p.length = 0; for (const q of L.pts) p.push(q[0], q[1]);
+      Geo.stroke(m, FW, FH, S, p, 0.1, 1);
+    }
+    this._stm = { v: ver, car: this.car, S: S, FW: FW, FH: FH, m: m };
+    return this._stm;
+  };
+  City.prototype.onStreet = function (x, y) {
+    const T = this.streetMask(), i = Math.floor(x * T.S), j = Math.floor(y * T.S);
+    return i >= 0 && j >= 0 && i < T.FW && j < T.FH && T.m[j * T.FW + i] === 1;
   };
   // r 格内离某点最近的道路（ok 筛选道路组），返回贴到线形上的点、路名与等级
   City.prototype.roadNear = function (x, y, r, ok) {
@@ -1099,6 +1119,34 @@
     return opened;
   };
   // 风景区按所在区域计（提示与标注用）
+  // 双城（v3.2，地图字段 twin）：本图里代表对方城市的片区，落在对方地图范围以外的格对方模拟不到（以前两城都不能建，
+  // 地面也一直是空地，与两侧的城区接不上），改由本城模拟：就近并入相邻的本城片区（多源广度优先）
+  City.prototype.twinOutside = function () {
+    const mp = CM.curMap && CM.curMap(), tw = mp && mp.twin, P = tw && CM.MAPS && CM.MAPS[tw.map];
+    if (!tw || !tw.region || !P || !P.cfg || !P.cfg.W) return;
+    const R = this.regions, tk = R.findIndex(function (r) { return r.id === tw.region; }); if (tk < 0) return;
+    const W = this.W, H = this.H, N = this.N, reg = this.region, PW = P.cfg.W, PH = P.cfg.H, out = new Uint8Array(N);
+    let any = 0;
+    for (let c = 0; c < N; c++) {
+      if (reg[c] !== tk) continue;
+      const px = c % W - tw.ox, py = ((c / W) | 0) - tw.oy;
+      if (px < 0 || py < 0 || px >= PW || py >= PH) { out[c] = 1; any++; }
+    }
+    if (!any) return;
+    this.twinOut = out.slice();   // 读旧存档时这些格还是空地，restoreGen 按存档年份补生成一次
+    const ok =R.map(function (r, k) { return k !== tk && !r.empty && !r.passOnly && !r.scenic ? 1 : 0; }), q = new Int32Array(N);
+    let h = 0, t = 0;
+    for (let c = 0; c < N; c++) if (ok[reg[c]]) q[t++] = c;
+    while (h < t) {
+      const c = q[h++], i = c % W, j = (c / W) | 0, k = reg[c];
+      for (let d = 0; d < 4; d++) {
+        const ii = i + (d === 0 ? 1 : d === 1 ? -1 : 0), jj = j + (d === 2 ? 1 : d === 3 ? -1 : 0);
+        if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+        const n = jj * W + ii; if (!out[n]) continue;
+        out[n] = 0; reg[n] = k; q[t++] = n;
+      }
+    }
+  };
   City.prototype.lockRegion = function (c) { const k = this.region[c]; return this.regions[k].scenic && this.scenicHost && this.scenicHost[c] !== 255 ? this.scenicHost[c] : k; };
   City.prototype.cellLocked = function (c) { return c >= 0 && this.lockState().mask[c] === 1; };
   City.prototype.lockText = function (c) {
@@ -1145,6 +1193,7 @@
       comps.push({ k: k, cells: cells });
       if (cells.length > largest[k]) largest[k] = cells.length;
     }
+    const twinRegion = CM.curMap()?.twin?.region;
     for (const p of comps) {
       const n = p.cells.length, rg = regions[p.k];
       if (n >= largest[p.k] || rg.empty || rg.passOnly || rg.hub || rg.lockNote || (rg.scenic ? n >= 4 || !rg.woodMin : n >= LOCK_FRAG)) continue;
@@ -1153,12 +1202,34 @@
         const i = c % W;
         for (const nb of [i > 0 ? c - 1 : -1, i < W - 1 ? c + 1 : -1, c - W, c + W]) {
           if (nb < 0 || nb >= N || comp[nb] === -2) continue;
-          const k2 = reg[nb]; if (k2 === p.k) continue;
+          const k2 = reg[nb]; if (k2 === p.k || regions[k2].id === twinRegion) continue;
           const m = regions[k2].scenic ? alt : cnt; m.set(k2, (m.get(k2) || 0) + 1);
         }
       }
       let best = -1, bn = 0; (cnt.size ? cnt : alt).forEach(function (v, k2) { if (v > bn) { bn = v; best = k2; } });
       if (best >= 0) for (const c of p.cells) reg[c] = best;
+    }
+    // 边界规整（v3.6）：普通片区之间只有一格伸出去的尖角、一格凹进来的缺口（四邻里本片区不超过 1 格、另一片区占 3 格以上），
+    // 按四周的片区抹平，未开放范围的边缘不再犬牙交错。风景区、交通枢纽、空置、只能穿过的片区与双城领土不参与
+    const plain = regions.map(function (r) { return !r.scenic && !r.hub && !r.empty && !r.passOnly && !r.lockNote && !r.island ? 1 : 0; });
+    for (let pass = 0; pass < 2; pass++) {
+      const nxt = reg.slice(); let changed = 0;
+      for (let c = 0; c < N; c++) {
+        if (LM[c] < 0.5 || !plain[reg[c]]) continue;
+        const i = c % W, k = reg[c]; let same = 0, land = 0, b1 = -1, n1 = 0, b2 = -1, n2 = 0;
+        for (const nb of [i > 0 ? c - 1 : -1, i < W - 1 ? c + 1 : -1, c - W, c + W]) {
+          if (nb < 0 || nb >= N || LM[nb] < 0.5) continue;
+          land++; const k2 = reg[nb];
+          if (k2 === k) { same++; continue; }
+          if (!plain[k2]) continue;
+          if (k2 === b1) n1++; else if (k2 === b2) n2++; else if (b1 < 0) { b1 = k2; n1 = 1; } else if (b2 < 0) { b2 = k2; n2 = 1; }
+        }
+        if (land < 3 || same > 1) continue;
+        const best = n1 >= n2 ? b1 : b2, bn = Math.max(n1, n2);
+        if (best >= 0 && bn >= 3) { nxt[c] = best; changed++; }
+      }
+      reg.set(nxt);
+      if (!changed) break;
     }
     // 风景区每格的「所在区域」：多源广度优先，取最近的非风景区格的区域
     const host = new Uint8Array(N).fill(255), q = [];
@@ -1259,6 +1330,9 @@
       let water = 0;
       if (g.flags & 3) for (const p of g.ways) for (let k = 0; k + 3 < p.length; k += 2) if (self.crossesRiver(p[k], p[k + 1], p[k + 2], p[k + 3])) water++;
       if (water >= 2 && (g.flags & 3)) { g.year = D.bridgeDefaultYear; continue; }
+      // tunnelDefaultYear（v3.8）：名称表里没有的城市隧道（名称含「隧道」）统一按这一年通车，适用于开局后才大批修隧道穿山的城市；
+      // 开局前已有的隧道在 roadYears 里写开局年或更早
+      if (D.tunnelDefaultYear && (g.flags & 2) && g.name && g.name.indexOf('隧道') >= 0) { g.year = Math.max(CFG.START.y, D.tunnelDefaultYear); continue; }
       const p = g.ways[0], m = (p.length / 4 | 0) * 2;
       const c = self.cellAt(p[m], p[m + 1]);
       const rg = c >= 0 ? self.regions[self.region[c]] : D.defaultRegion;
@@ -1596,7 +1670,24 @@
     const rules = CFG.CELL_M + '|' + CFG.ZONE + '|' + CFG.road.speed.join(',') + '|' + CFG.road.cap.join(',');
     let same = !!(this.car && prior && prior.rules === rules && prior.ways === this.roadWays && prior.cls.length === nTot && prior.vx.length === V);
     if (same) for (let v = 0; v < V; v++) if (prior.vx[v] !== vx[v] || prior.vy[v] !== vy[v]) { same = false; break; }
-    const carOn = function (e, c) { return c >= 2 && this.eBlock[e] !== 2 && !(c < 3 && (this.eBlock[e] || eRail[e] === 2)); }.bind(this);
+    // 图内不由本图模拟的土地（v3.5 性能）：双城里对方领土的片区（twin.region）与第三方城市（foreign）没有本城的人口岗位，
+    // 内部的道路不进本城的汽车网络（画面照常画路）。两端顶点四周都是这种格的路段才去掉，通到市界的路段保留；
+    // 广佛合成方形后两图各有约四分之一的路网在对方领土，本城出行用不到，最短路却要搜进去
+    const twR = CM.curMap && CM.curMap() && CM.curMap().twin ? CM.curMap().twin.region : null;
+    const offR = this.regions.map(function (r) { return !!twR && (r.id === twR || !!r.foreign); });
+    let offV = null;
+    if (offR.some(Boolean)) {
+      const W = this.W, H = this.H;
+      offV = new Uint8Array(V);
+      // 只算陆地：界河上的桥和过河段（河面常划在对方或第三方一侧）保留，否则河中岛会和本城路网断开
+      const offCell = function (i, j) { if (i < 0 || j < 0 || i >= W || j >= H) return true; const c = j * W + i; return offR[this.region[c]] && this.landFrac[c] >= 0.5; }.bind(this);
+      for (let v = 0; v < V; v++) { const i = v % VW, j = (v / VW) | 0; offV[v] = offCell(i - 1, j - 1) && offCell(i, j - 1) && offCell(i - 1, j) && offCell(i, j) ? 1 : 0; }
+    }
+    const carOn = function (e, c) {
+      if (!(c >= 2 && this.eBlock[e] !== 2 && !(c < 3 && (this.eBlock[e] || eRail[e] === 2)))) return false;
+      if (offV) { const uv = this.edgeVerts(e); if (offV[uv[0]] && offV[uv[1]]) return false; }
+      return true;
+    }.bind(this);
     const detOf = function (e, c) { return c < 3 ? eDet[e] : 0; };
     if (same && !prior.det) same = false;
     if (same) for (let e = 0; e < nTot; e++) {
@@ -2232,6 +2323,9 @@
     this.urbanYear = chk(U.unpackTyped(s.urbanYear), N);
     // 地图扩展迁移：新增范围的格按存档年份重新生成（见 maps.js CM.extentMigration），原有范围保持存档状态
     const fill = s.fillNew ? chk(U.unpackTyped(s.fillNew), N) : null;
+    if (fill && s.fillFoshan && CM.mapId === 'gf') {
+      for (let c = 0; c < N; c++) if (this.regions[this.region[c]].account === 'fs') fill[c] = 1;
+    }
     if (fill) this.fillNewCells(fill, s.fillYear || year, s.fillT);
     // 区域开放状态按 id 恢复；本版本新增、存档中没有的区域按存档年份判断是否已开放
     const rIds = this.regions.map(function (r) { return r.id; });

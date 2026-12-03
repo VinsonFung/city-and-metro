@@ -230,3 +230,25 @@ assert.equal(second.settlementError, undefined);
 assert.equal(second.ym(), restored.ym() + 1);
 assert.equal(second.econ.ledger.length, 2);
 console.log('PASS a closed legacy opening restores the missing month and grant once and advances normally');
+
+// A year jump may group minor refreshes, but it must still post every monthly grant.
+C.UI = { fareText: () => '' };
+const annual = makeGame();
+const solves = [];
+annual.tasks.active = [];
+annual.tasks.monthly = () => [];
+annual.trafficDue = () => true;
+const solveAnnual = annual.model.solveGen;
+annual.model.solveGen = function* (rounds, dayTypes) {
+  solves.push(dayTypes?.[0] || 'full');
+  yield* solveAnnual.call(this, rounds, dayTypes);
+};
+assert.ok(annual.startJump(12));
+for (const _ of annual.jumping.gen) { /* Drain the standard settlement generator. */ }
+assert.deepEqual([annual.clock.y, annual.clock.m, annual.clock.d], [2001, 1, 1]);
+assert.equal(annual.econ.ledger.filter(m => m.closed && m.grant > 0).length, 12);
+assert.ok(annual.econ.ledger.every(m => Number.isFinite(m.fare) && Number.isFinite(m.ops)));
+assert.ok(annual.model.trafficReady());
+assert.ok(solves.includes('wd') && solves.length < 12);
+assert.equal(solves.at(-1), 'full');
+console.log('PASS 12-month jump groups traffic refreshes, finishes all periods and posts every grant');

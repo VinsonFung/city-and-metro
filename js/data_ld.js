@@ -574,6 +574,8 @@
     geo: G, data: data,
     econ: { devOffset: 0, money: 1 },
     cfg: {
+      systems: { list: ['metro', 'lrt'], def: 'metro', metro: { name: '地铁', short: '地铁', tip: '全立交、长编组的大运量地铁：造价高，运力大' },
+        lrt: { name: '轻轨', short: '轻轨', tip: '无人驾驶的轻轨：地下、地面、高架都能建，轨道造价约为地铁的四成五到八成五、车站约四成，车站无人值守、运营费低；列车最长 3 节、每节约 180 人，最高 80 km/h', from: 1984, carsBySize: { S: 2, M: 2, L: 3, XL: 3 }, carCap: 180, vmaxK: 0.85, dwell: 25, maxKmh: 80, track: { underground: 0.85, surface: 0.45, elevated: 0.6 }, station: 0.4, stationOps: 0.4, minRK: 0.5 } },
       W: 272, H: 164, START: { y: 1860, m: 1, d: 1, minute: 360 },
       // 工作周：20 世纪上半叶周六上午上班很普遍（史实），比例为估算；中小学周六不上课
       workWeek: { sat: [[1860, 1], [1900, 0.9], [1919, 0.75], [1946, 0.6], [1960, 0.35], [1970, 0.2], [2000, 0.15]], school: [[1860, 0]] },
