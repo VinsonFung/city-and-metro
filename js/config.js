@@ -2,7 +2,7 @@
 // 全局参数。PRD 中标注"待确认"的数值在此给出可调整的默认值（DEFAULT），评审确认后只需修改本文件。
 (function (CM) {
   CM.CFG = {
-    GAME_VERSION: '3.1.0',
+    GAME_VERSION: '3.1.1',
     TRAFFIC_MODEL: 7,      // 背景交通与共用区段采用新模型，旧可重建缓存作废。
     RULES_REVISION: 27,    // 客流分摊、站厅站台、换乘通道与广佛运营升级。
     SAVE_FORMAT: 'city-metro-save',

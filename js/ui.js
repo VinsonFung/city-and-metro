@@ -339,6 +339,9 @@
       px('--mobile-app-bottom', inline ? innerHeight - v.bottom + 10 : innerHeight - toolbar.top + 8);
       const footerTop = Math.min(toolbar.top, visible(this.brDock) && apps.height ? this.brDock.getBoundingClientRect().top : toolbar.top);
       px('--mobile-build-bottom', innerHeight - footerTop + 8);
+      const detailBottom = visible(this.bstack) && visible(this.draftbar) ? Math.min(footerTop, this.draftbar.getBoundingClientRect().top) : footerTop;
+      px('--mobile-detail-bottom', innerHeight - detailBottom + 8);
+      if (v.w > v.h) px('--mobile-time-bottom', this.top.firstElementChild.getBoundingClientRect().bottom + 6);
     }
     let controlsTop = toolbar.top;
     const follow = document.getElementById('followCard');
@@ -1292,6 +1295,8 @@
     const nMulti = this.multi ? this.multi.stations.size + this.multi.segs.size : 0;
     const key = [T.tool, T.chain, T.lineChoice, T.buildType, T.stationSize, T.platLen, T.platForm, T.stationMode, T.linkFrom, T.linkWidth, T.curveMode, T.pointMode, T.bends.length, T.newLineSpeed, T.newLineSys, g.draft ? g.draft.ver : 0, g.clock.y, gridOn, snapOn, lineColor, nMulti, T.meas.pts.length].join('|');
     if (key === this._toKey && !el.classList.contains('hidden')) return;
+    const scrollTop = el.dataset.tool === T.tool && !el.classList.contains('hidden') ? el.scrollTop : 0;
+    el.dataset.tool = T.tool;
     this._toKey = key;
     const self = this, mc = CFG.metro, y = g.clock.y;
     const segc = function (cur, opts, set) {
@@ -1307,7 +1312,7 @@
       const b = h('button', { class: snapOn ? 'on' : '', 'aria-pressed': snapOn ? 'true' : 'false', 'data-silent': '1', 'data-act': 'view.gridSnap',
         'data-tip': snapOn ? '已吸附：新车站、线路点与转弯点落在网格交叉点（间隔随缩放变化）；点击关闭' : '点击开启：新车站、线路点与转弯点落在网格交叉点',
         onclick: function () { CM.Grid.toggleSnap(); snd('soft'); } }, ic('graticule', 14), '吸附交点');
-      return [h('span', { class: 'to-sep' }), h('div', { class: 'seg-ctl sm' }, b)];
+      return [h('div', { class: 'seg-ctl sm' }, b)];
     };
     // 制式限定建设方式（v3.6，如新加坡的胶轮轻轨只能高架）：画线时只列出允许的方式
     if (T.fitSysType) T.fitSysType();
@@ -1371,31 +1376,31 @@
         : segc(T.newLineSys && M.sysOpen(T.newLineSys, y) ? T.newLineSys : SYS.def, M.sysList().filter(function (x) { return M.sysOpen(x.id, y); }).map(function (x) { return [x.id, x.short || x.name, x.name + '：' + (x.tip || '')]; }), function (v) {
           T.newLineSys = v; if (CM.Fleet && !CM.Fleet.speedOpen(g.mapId, y, T.newLineSpeed || 80, v).ok) T.newLineSpeed = M.lineKmh({ sys: v }); T.fitSysType();
         }));
-      el.prepend(...[nodeButton, bendButton, undoBend].filter(Boolean));
-      el.append(colorGroup, h('span', { class: 'to-sep' }), typeCtl, sizeCtl('新站'), platCtl(), formCtl(), curveCtl, speedCtl);
+      const finish = T.chain ? h('button', { class: 'btn sm ghost', 'data-tip': '结束本次绘线', 'data-key-pre': self.compact() ? null : '右键', 'data-act': 'build.finish', onclick: function () { T.endChain(); } }, ic('check'), '完成') : null;
+      el.prepend(...[finish, nodeButton, bendButton, undoBend].filter(Boolean));
+      el.append(colorGroup, typeCtl, sizeCtl('新站'), platCtl(), formCtl(), curveCtl, speedCtl);
       if (sysCtl) el.appendChild(sysCtl);
       el.append.apply(el, snapCtl());
-      if (T.chain) el.appendChild(h('button', { class: 'btn sm ghost', 'data-tip': '结束本次绘线', 'data-key-pre': self.compact() ? null : '右键', 'data-act': 'build.finish', onclick: function () { T.endChain(); } }, ic('check'), '完成'));
     } else if (T.tool === 'station') {
       // 建站工具的两种建设（v3.7）：车站，或两座车站之间的换乘通道
       const modeCtl = grp('建设', segc(T.stationMode || 'station', [['station', '车站', '新建车站，或点击轨道插入车站'], ['link', '换乘通道', '在两座车站之间修付费区内的换乘通道，按长度计费，越长走得越久；车站之间不再自动步行换乘']], function (v) { T.stationMode = v; T.linkFrom = null; }));
       if (T.stationMode === 'link') {
         const from = T.linkFrom && net.stations[T.linkFrom], LK = CFG.link;
-        el.append(modeCtl, h('span', { class: 'to-sep' }), hint('link', from ? '已选「' + from.name + '」· 再点另一座车站 · 点空地取消' : '先点一座车站，再点另一座车站'),
+        el.append(modeCtl, hint('link', from ? '已选「' + from.name + '」· 再点另一座车站 · 点空地取消' : '先点一座车站，再点另一座车站'),
           grp('通道', segc(T.linkWidth || 'std', [['std', '标准', '标准通道：每小时约 ' + U.fmtInt(LK.cap.std) + ' 人次'], ['wide', '加宽', '加宽并加装自动步道：走得更快，每小时约 ' + U.fmtInt(LK.cap.wide) + ' 人次，造价约 ' + LK.wideK + ' 倍']], function (v) { T.linkWidth = v; })));
       } else {
-        el.append(modeCtl, h('span', { class: 'to-sep' }), hint('station', '点击空地建站 · 点击轨道插入车站'), h('span', { class: 'to-sep' }), typeCtl, sizeCtl('站厅'), platCtl(), formCtl());
+        el.append(modeCtl, hint('station', '点击空地建站 · 点击轨道插入车站'), typeCtl, sizeCtl('站厅'), platCtl(), formCtl());
         el.append.apply(el, snapCtl());
       }
     } else if (T.tool === 'edit') {
       el.appendChild(hint('pencil', '拖动车站或圆点调整线形 · 拖动菱形增加转弯点 · 双击删除转弯点 · 选中车站后拖动旋转手柄调整站台方向 · Ctrl+点击多选'));
       el.append.apply(el, snapCtl());
     } else if (T.tool === 'measure') {
-      el.append(hint('ruler', '依次点击量距离 · 靠近车站时吸附 · 右键结束'), h('span', { class: 'to-sep' }), typeCtl);
+      el.append(hint('ruler', '依次点击量距离 · 靠近车站时吸附 · 右键结束'), typeCtl);
       if (T.meas.pts.length) el.appendChild(h('button', { class: 'btn sm ghost', onclick: function () { T.clearMeasure(); } }, '清除'));
       el.appendChild(h('button', { class: 'btn sm ghost', 'data-key': 'Esc', onclick: function () { T.setTool('select'); } }, ic('close'), '退出测距'));
     } else if (T.tool === 'demolish') {
-      if (nMulti) el.append(hint('bulldozer', '已选 ' + nMulti + ' 项 · 点击已选对象或按 Enter 拆除 · 点击别处取消'), h('span', { class: 'to-sep' }),
+      if (nMulti) el.append(hint('bulldozer', '已选 ' + nMulti + ' 项 · 点击已选对象或按 Enter 拆除 · 点击别处取消'),
         h('button', { class: 'btn sm danger', 'data-tip': '拆除所选（进入草案，可一次撤销）', onclick: function () { self.demolishMulti(); } }, ic('bulldozer'), '拆除所选'),
         h('button', { class: 'btn sm ghost', 'data-key': 'Esc', onclick: function () { self.clearMulti(); } }, '取消选择'));
       else el.appendChild(hint('bulldozer', '悬停查看变化 · 点击拆除 · Ctrl+点击多选 · Shift+拖动框选'));
@@ -1403,6 +1408,7 @@
     el.classList.toggle('has-snap', gridOn && T.tool !== 'demolish' && T.tool !== 'measure');   // 窄窗口中把说明文字收成图标，给吸附开关留出位置
     el.classList.toggle('has-color', T.tool === 'line');
     el.classList.remove('hidden');
+    if (scrollTop) el.scrollTop = scrollTop;
   };
   // 绘线起点是多条线路的端点时：在车站旁弹出选择框，确认延长哪条线路（或改为新线路）。
   // 默认项已预选（当前选中的线路优先）；不选择而直接继续点击地图时按默认项绘制。数字键 1–9 选择，Esc 关闭

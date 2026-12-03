@@ -243,7 +243,11 @@ kbd { font-family: inherit; font-size: 10px; padding: 0 5px; border-radius: 5px;
 
 /* ---------- 右侧面板 ---------- */
 .panel { display: flex; flex-direction: column; overflow: hidden; }
-#rightPanel { top: 76px; right: 12px; width: 368px; max-height: calc((100vh - 168px) / var(--uiz, 1)); }
+#rightPanel {
+  --right-panel-top: 76px;
+  top: var(--right-panel-top); right: 12px; width: 368px;
+  max-height: max(0px, min(calc((100vh - 168px) / var(--uiz, 1)), calc((var(--mobile-controls-top, 100vh) - 8px) / var(--uiz, 1) - var(--right-panel-top))));
+}
 #rightPanel.closed { transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none; }
 .p-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 12px; flex: none; min-height: 56px; border-bottom: 1px solid var(--line); }
 .p-head .badge { width: 34px; height: 34px; border-radius: 11px; }
@@ -731,16 +735,31 @@ table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
 .layer-menu .lm-off { border-top: 1px solid var(--line) !important; border-radius: 0 0 10px 10px !important; color: var(--muted) !important; margin-top: 4px; }
 .layer-menu .lm-off .ico { width: 17px; height: 17px; margin: 0 6px 0 7px; }
 
-#buildStack { left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+#buildStack {
+  --build-stack-bottom: 92px;
+  --build-stack-clearance: 8px;
+  --build-stack-max-height: max(0px, calc((100vh - var(--mobile-hud-bottom, 110px) - var(--build-stack-clearance)) / var(--uiz, 1) - var(--build-stack-bottom)));
+  left: 50%; bottom: var(--build-stack-bottom); transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw / var(--uiz, 1) - 124px);
+  max-height: var(--build-stack-max-height);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+}
 #buildStack.hidden { transform: translateX(-50%) translateY(12px); }
 #buildStack > * { pointer-events: auto; animation: riseIn .26s var(--ease); }
 #buildStack > .hidden { display: none !important; }
-#toolopts { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-radius: 16px; white-space: nowrap; max-width: calc(100vw / var(--uiz, 1) - 40px); overflow-x: auto; scrollbar-width: none; }
-.to-grp { display: flex; align-items: center; gap: 6px; }
-.to-k { font-size: 11.5px; color: var(--muted); font-weight: 600; }
-.to-hint { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); padding-right: 4px; }
+#toolopts {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; align-content: start;
+  gap: 4px 10px; padding: 6px 8px; border-radius: 16px; max-width: 100%; min-height: 0;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding: 4px;
+}
+#draftbar { flex-shrink: 0; }
+.to-grp { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.to-grp > .seg-ctl { min-width: 0; flex-wrap: wrap; }
+.to-grp > select { min-width: 0; }
+#toolopts .seg-ctl button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.to-k { font-size: 11.5px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.to-hint { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); padding-right: 4px; overflow-wrap: anywhere; }
 .to-hint .ico { width: 16px; height: 16px; color: var(--accent); }
-.to-sep { width: 1px; height: 22px; background: var(--line-strong); flex: none; }
 @media (max-width: 1100px) { #toolopts.has-snap .to-hint span, #toolopts.has-color .to-hint span { display: none; } }   /* 给吸附与绘线配色留出位置，说明保留在提示中 */
 .seg-ctl.sm { padding: 2px; border-radius: 10px; }
 .seg-ctl.sm button { padding: 4px 10px; font-size: 12px; border-radius: 8px; }
@@ -1217,7 +1236,7 @@ button:focus-visible, [role="option"]:focus-visible, [role="tab"]:focus-visible,
   #toolbar { left: auto; right: calc(8px / var(--uiz, 1)); transform: none; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 4px; border-radius: 18px; }
   .tbtn { width: clamp(36px, calc((100vw - 80px) / var(--uiz, 1) / 5 - 4px), 46px); height: 46px; border-radius: 14px; }
   .tind { top: 4px; height: calc(100% - 8px); border-radius: 14px; }
-  #buildStack { bottom: calc((84px + env(safe-area-inset-bottom)) / var(--uiz, 1)); max-width: calc((100vw - 16px) / var(--uiz, 1)); }
+  #buildStack { --build-stack-bottom: calc((84px + env(safe-area-inset-bottom)) / var(--uiz, 1)); max-width: calc((100vw - 16px) / var(--uiz, 1)); }
   #draftbar { max-width: calc((100vw - 16px) / var(--uiz, 1)); overflow-x: auto; scrollbar-width: none; }
   #zoomCtl { left: 8px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 3px; }
   #zoomCtl button { width: 36px; height: 34px; }
@@ -1874,11 +1893,11 @@ html.vt-theme *, html.vt-theme *::before, html.vt-theme *::after { transition: n
   #toolbar .lb { display: none; }
   #toolbar .tbtn { width: clamp(32px, calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 80px) / var(--uiz, 1) / 5 - 4px), 46px); }
   #zoomCtl { left: calc((var(--view-left) + var(--safe-left) + 8px) / var(--uiz, 1)); bottom: calc((var(--view-bottom) + var(--safe-bottom) + 10px) / var(--uiz, 1)); }
-  #buildStack { left: calc((var(--view-left) + var(--safe-left) + (var(--view-width) - var(--safe-left) - var(--safe-right)) / 2) / var(--uiz, 1)); bottom: calc(var(--mobile-build-bottom, 78px) / var(--uiz, 1)); max-width: calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 16px) / var(--uiz, 1)); }
+  #buildStack { --build-stack-bottom: calc(var(--mobile-build-bottom, 78px) / var(--uiz, 1)); left: calc((var(--view-left) + var(--safe-left) + (var(--view-width) - var(--safe-left) - var(--safe-right)) / 2) / var(--uiz, 1)); max-width: calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 16px) / var(--uiz, 1)); }
   #draftbar.hidden, #toolopts.hidden { display: none; }
-  #toolopts { max-width: 100%; scrollbar-width: thin; }
-  #toolopts > * { flex-shrink: 0; }
-  #toolopts > [data-act="build.finish"] { order: -1; position: sticky; left: 0; z-index: 1; min-height: 32px; background: var(--surface-solid); }
+  #toolopts { max-height: min(170px, 42dvh); gap: 4px 6px; padding-inline: 6px; }
+  #toolopts .seg-ctl.sm button { padding-inline: 6px; min-height: 28px; }
+  #toolopts > [data-act="build.finish"] { min-height: 32px; }
   #draftbar { width: max-content; max-width: 100%; display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); gap: 4px; overflow: visible; }
   #draftbar .db-main { grid-row: 1; grid-column: 1 / 4; min-width: 0; padding: 4px 6px; gap: 5px; font-size: 12px; }
   #draftbar .db-main .cost { overflow: hidden; text-overflow: ellipsis; }
@@ -1917,6 +1936,9 @@ html.vt-theme *, html.vt-theme *::before, html.vt-theme *::after { transition: n
   .stats-body, .nm-body { min-height: 0; overscroll-behavior: contain; }
   #app:has(#screen:not(.hidden), #stats:not(.hidden), #netmap:not(.hidden)) #feed { visibility: hidden; }
 }
+@media (max-width: 760px) and (orientation: portrait) {
+  #app:has(#rightPanel:not(.closed)) #buildStack { --build-stack-clearance: 74px; }
+}
 /* 手机横屏使用侧边详情；底部仍保留完整的建设操作。 */
 @media (max-width: 760px) and (orientation: landscape), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse) and (orientation: landscape) {
   #rightPanel { top: calc(var(--mobile-hud-bottom, 110px) / var(--uiz, 1)); left: auto; width: min(368px, calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 76px) * .58 / var(--uiz, 1))); max-height: none; }
@@ -1933,7 +1955,7 @@ html.vt-theme *, html.vt-theme *::before, html.vt-theme *::after { transition: n
   #hudTop .citybar { flex: 2 1 auto; }
   #hudTop .metrics { flex: 1 1 140px; }
 }
-/* 极矮横屏压缩重复信息，草案操作仍完整显示；收起详情后恢复全部工具选项。 */
+/* 极矮横屏压缩工具页与草案间距，保留可滚动的工具选项。 */
 @media (max-width: 1024px) and (max-height: 420px) and (orientation: landscape) and (pointer: coarse), (max-width: 760px) and (max-height: 420px) and (orientation: landscape) {
   .citybar { padding: 2px; }
   .citybar .brand, .citybar .dayring { display: none; }
@@ -1950,9 +1972,6 @@ html.vt-theme *, html.vt-theme *::before, html.vt-theme *::after { transition: n
   #buildStack { gap: 4px; }
   #draftbar, #toolopts { padding-block: 3px; }
   #draftbar .db-main { padding-block: 2px; }
-  #app:has(#rightPanel:not(.closed)) #toolopts { display: none; }
-  #app:has(#rightPanel:not(.closed)) #draftbar .db-main .cost { display: none; }
-  #app:has(#rightPanel:not(.closed)) #draftbar { flex-wrap: nowrap; }
 }
 /* 桌面窄窗口：将资金与操作单列一行，避免操作按钮压住资金。 */
 @media (min-width: 761px) and (max-width: 1100px) and (pointer: fine) {
@@ -1960,7 +1979,8 @@ html.vt-theme *, html.vt-theme *::before, html.vt-theme *::after { transition: n
   #hudTop .citybar { grid-column: 1 / -1; min-width: 0; }
   #hudTop .spacer { display: none; }
   #hudTop .metrics { min-width: 0; }
-  #dock, #legendCard, #rightPanel { top: calc(var(--mobile-hud-bottom, 130px) / var(--uiz, 1)); max-height: calc((var(--view-height) - var(--mobile-hud-bottom, 130px) - 110px) / var(--uiz, 1)); }
+  #dock, #legendCard { top: calc(var(--mobile-hud-bottom, 130px) / var(--uiz, 1)); max-height: calc((var(--view-height) - var(--mobile-hud-bottom, 130px) - 110px) / var(--uiz, 1)); }
+  #rightPanel { --right-panel-top: calc(var(--mobile-hud-bottom, 130px) / var(--uiz, 1)); }
 }
 @media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse) {
   .start-corner { top: calc(var(--view-top) + var(--safe-top) + 12px); right: calc(var(--view-right) + var(--safe-right) + 12px); }
@@ -3551,6 +3571,37 @@ body.ops-open #feed > :not(#toasts) { display: none; }
  .fo-step .iconbtn { width: 36px; height: 36px; }
  #screen .card:has(.fo-shop) { scroll-padding-block: 12px; }
  .fo-buy { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+}
+/* 短横屏让建设选项与详情分列，草案栏在详情下方。 */
+@media (min-width: 520px) and (max-width: 760px) and (max-height: 420px) and (orientation: landscape), (min-width: 520px) and (max-width: 1024px) and (max-height: 420px) and (orientation: landscape) and (pointer: coarse) {
+  #app { --short-detail-width: calc((var(--view-width) - var(--safe-left) - var(--safe-right)) * .40 / var(--uiz, 1)); }
+  :root:not(.panel-editing) #rightPanel { width: var(--short-detail-width); bottom: calc(var(--mobile-detail-bottom, 78px) / var(--uiz, 1)); }
+  #app:has(#rightPanel:not(.closed)) #buildStack {
+    left: calc((var(--view-left) + var(--safe-left) + 8px) / var(--uiz, 1));
+    width: calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 16px) / var(--uiz, 1));
+    transform: none; display: grid; grid-template: minmax(0, auto) / minmax(0, 1fr) var(--short-detail-width);
+    gap: 8px; align-items: end;
+  }
+  #app:has(#rightPanel:not(.closed)) #toolopts { grid-area: 1 / 1; max-height: min(170px, 42dvh, var(--build-stack-max-height)); }
+  #app:has(#rightPanel:not(.closed)) #draftbar {
+    grid-area: 1 / 2; display: grid; gap: 2px;
+  }
+  #app:has(#rightPanel:not(.closed)) #draftbar > :is(.iconbtn, .btn) { height: 28px; padding-block: 3px; }
+}
+/* 超矮横屏为建设和详情腾出高度，同时保留时间、资金和常用操作。 */
+@media (min-width: 520px) and (max-width: 760px) and (max-height: 280px) and (orientation: landscape), (min-width: 520px) and (max-width: 1024px) and (max-height: 280px) and (orientation: landscape) and (pointer: coarse) {
+  #app #hudTop { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+  #app #hudTop .citybar { display: flex; padding: 2px; gap: 3px; }
+  #app #hudTop .daypill .tx { min-width: 0; }
+  #app #hudTop :is(.speed, .jumps) { padding: 2px; gap: 1px; }
+  #app #hudTop .metrics {
+    grid-column: 1; justify-self: start;
+    max-width: calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 24px) / var(--uiz, 1) - var(--short-detail-width));
+  }
+  #app #hudTop .actions { grid-area: 1 / 2; align-self: center; }
+  :root:not(.panel-editing) #rightPanel { top: calc(var(--mobile-time-bottom, 64px) / var(--uiz, 1)); }
+  #rightPanel .p-head { min-height: 30px; padding-block: 1px; }
+  #rightPanel .p-head .iconbtn { height: 26px; }
 }
 @media (max-width: 400px) {
  .mc-bar { flex-wrap: wrap; height: auto; min-height: 54px; gap: 3px 6px; padding-block: 6px; }

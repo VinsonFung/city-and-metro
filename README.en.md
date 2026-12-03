@@ -8,7 +8,7 @@ City & Metro is a single-player metro planning and city management game for your
 
 **[Play online](https://city-and-metro.pages.dev)** · [Source repository](https://github.com/VinsonFung/city-and-metro) · [License](./LICENSE.txt)
 
-The current web edition is **v3.1**.
+The current web edition is **v3.1.1**.
 
 v3.1 adds Chongqing (2000) and Tianjin (1990), and makes Guangzhou a two-star Guangzhou–Foshan twin-city scenario. In Chongqing, build metro and straddle-beam monorail while bridges, tunnels, cableways and ferries change over time along the Yangtze and Jialing rivers. Guangzhou and Foshan share a calendar and save. Pan across the boundary to switch cities, build cross-city lines and settle each city’s accounts separately. Older Guangzhou saves gain a Foshan side when loaded, and the earlier continuous-map saves remain playable.
 

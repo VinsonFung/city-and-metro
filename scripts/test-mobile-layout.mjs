@@ -24,6 +24,7 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
  const tap=async(exp)=>{const p=await E('(()=>{const r=('+exp+').getBoundingClientRect();const p={x:r.x+r.width/2,y:r.y+r.height/2},n=document.elementFromPoint(p.x,p.y);if(!r.width||!r.height||!(n===('+exp+')||('+exp+').contains(n)))throw Error("Touch target covered: "+('+JSON.stringify(exp)+')+" by "+n?.outerHTML.slice(0,160));return p})()');await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await delay(80);};
  const wait=async()=>{await send('Page.bringToFront');await E('CM.ui.layoutHud();CM.ui.measureLayout();true');await delay(180);await E('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))');};
  const sizes=[[320,568],[360,740],[375,667],[390,844],[430,932],[568,320],[667,375],[844,390]],langs=['zh-CN','zh-TW','en'];
+ await runBuildOptionsChecks({E,send,tap,wait,audit,delay});
  if(process.env.CM_MOBILE_GESTURES_ONLY){await runGestureChecks({E,send,tap,wait,audit,delay,until});await fs.writeFile(path.join(task,'report.json'),JSON.stringify(report));return;}
  await runGestureChecks({E,send,tap,wait,audit,delay,until});
  await runNewsChecks({E,send,tap,wait,audit,screenshot,langs});
@@ -189,6 +190,52 @@ async function runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,repo
   report.patchScale=true;console.log('PASS physical scale in both views/grid units and Beijing terminal previews');
 }
 
+async function runBuildOptionsChecks({E,send,tap,wait,audit,delay}) {
+ const opts='CM.ui.toolopts', finish='#toolopts [data-act="build.finish"]';
+ const essentials='#toolbar button,.br-dock button,#draftbar button,#rightPanel .p-head button:last-child,'+finish;
+ await E(`(()=>{
+  const g=CM.game,ui=CM.ui,t=ui.tools,id=Object.keys(g.net.stations)[0];
+  CM.Settings.set("language","en");CM.Settings.set("uiScale",1.15);CM.Settings.set("grid",true);
+  g.edit(n=>{const s=n.stations[id];s.size=s.size==="L"?"M":"L";});
+  t.setTool("line");t.chain=id;t.lineChoice="new";ui.renderToolOpts();
+  ui.openPage("station",id,{root:true});ui.toasts.replaceChildren();return true;
+ })()`);
+ for(const [width,height,mobile] of [[1000,650,false],[320,568,true],[568,250,true]]){
+  await send('Emulation.setTouchEmulationEnabled',{enabled:mobile});
+  await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});await wait();
+  const size=await E(`(()=>{
+   const e=${opts},r=e.getBoundingClientRect(),toolbar=CM.ui.toolbar.getBoundingClientRect(),draft=CM.ui.draftbar.getBoundingClientRect();
+   const rows=e.lastElementChild.getBoundingClientRect().top-e.firstElementChild.getBoundingClientRect().top;
+   return {width:e.clientWidth,height:r.height,extraWidth:e.scrollWidth-e.clientWidth,extraHeight:e.scrollHeight-e.clientHeight,rowSpan:rows,
+    overlap:draft.bottom>r.top+1&&draft.left<r.right-1,toolbarGap:toolbar.top-r.bottom,
+    hud:[...CM.ui.top.children].map(x=>[x.className,x.getBoundingClientRect().height]),hudBottom:CM.ui.top.getBoundingClientRect().bottom,
+    optsTop:r.top,draft:[draft.top,draft.height],panel:[CM.ui.right.getBoundingClientRect().top,CM.ui.right.getBoundingClientRect().bottom]};
+  })()`);
+  if(!size.width||size.height<34||size.extraWidth>1||size.overlap||size.toolbarGap<4||(!mobile&&size.extraHeight>1)||size.rowSpan<20)throw Error('Construction toolbar layout '+width+'×'+height+' '+JSON.stringify(size));
+  await audit('construction with station details '+width+'×'+height+' '+JSON.stringify(size),'#hudTop button,'+essentials,essentials);
+  for(const selector of ['#toolopts select','#toolopts [data-act="view.gridSnap"]']){
+   await E(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:"nearest"});true`);
+   await audit('lower construction option '+width+'×'+height,selector,selector);
+  }
+  await E(`${opts}.scrollTop=0;true`);
+  if(mobile&&size.extraHeight>8){
+   const point=await E(`(()=>{const r=${opts}.getBoundingClientRect();return{x:r.left+r.width/2,y:r.bottom-10,id:41}})()`);
+   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+   for(let i=1;i<=5;i++)await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...point,y:point.y-i*16}]});
+   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await delay(280);
+   if(!await E(`${opts}.scrollTop>8`))throw Error('Construction options did not scroll by touch');
+   const snap='document.querySelector("#toolopts [data-act=\'view.gridSnap\']")';
+   await E(`${snap}.scrollIntoView({block:"nearest"});true`);await tap(snap);
+   if(!await E(`${opts}.scrollTop>8`))throw Error('Updating a construction option reset its scroll position');
+   await E(`${opts}.scrollTop=0;true`);
+  }
+ }
+ await tap(`document.querySelector(${JSON.stringify(finish)})`);
+ if(await E('!!CM.ui.tools.chain'))throw Error('Finishing from the wrapped toolbar did not end the drawing chain');
+ await E('CM.game.cancelDraft();CM.ui.closePanel(true);CM.ui.tools.setTool("select");CM.Settings.set("grid",false);CM.Settings.set("gridSnap",false);CM.ui.toasts.replaceChildren();true');
+ console.log('PASS wrapped construction options, draft and toolbar hit targets, short landscape details and touch scrolling');
+}
+
 async function runGestureChecks({E,send,tap,wait,audit,delay,until}) {
  const touch=(type,touchPoints)=>send('Input.dispatchTouchEvent',{type,touchPoints});
  await E('CM.ui.closePanel(true);CM.Settings.set("language","en");CM.Settings.set("uiScale",1.15);true');
@@ -292,7 +339,7 @@ async function runFinanceChecks({E,send,tap,wait,audit,until,delay}) {
  const X='document.querySelector(".mc-fin-table")';
  await send('Emulation.setDeviceMetricsOverride',{width:320,height:568,deviceScaleFactor:1,mobile:true});await wait();
  await until('CM.Finance.compute(CM.game).lines.length>0');
- await E('CM.ui.opsApp.go("finance");true');await wait();
+ await E('CM.ui.toasts.replaceChildren();CM.ui.opsApp.go("finance");true');await wait();
  if(await E('Array.from(document.querySelectorAll(".mc-kpi b,.mc-kpi span")).some(e=>e.scrollWidth>e.clientWidth+1)')) throw Error('Finance cards crop their values or descriptions on a narrow screen');
  await E(X+'.scrollIntoView({block:"start"});true');
  const point=await E('(()=>{const r='+X+'.getBoundingClientRect();return{x:r.right-24,y:r.top+70,id:11}})()');
