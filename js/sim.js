@@ -1063,6 +1063,7 @@
     if (P >= 20) {
       s.fill(0);
       let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
+      const side = D.side, homeSide = side?.[i];
       const xi = zCx[i], yi = zCy[i], corr = D.corr, RN = D.RN, zReg = D.zReg, cRow = corr ? zReg[i] * RN : 0;
       // 距离衰减 exp(-d / L) 查表（v2.2 性能）：按距离等间隔的表线性插值，相对误差约 1e-6，结果与逐个求指数一致；超出表的距离仍逐个求指数
       const X = D.lut, inv = X.inv, nT = X.n, T0 = X.t[0], T1 = X.t[1], T2 = X.t[2], T3 = X.t[3], T4 = X.t[4];
@@ -1074,6 +1075,7 @@
         const u = d * inv, k = u | 0;
         if (k < nT) { const f = u - k; e0 = T0[k] + (T0[k + 1] - T0[k]) * f; e1 = T1[k] + (T1[k + 1] - T1[k]) * f; e2 = T2[k] + (T2[k + 1] - T2[k]) * f; e3 = T3[k] + (T3[k + 1] - T3[k]) * f; e4 = T4[k] + (T4[k + 1] - T4[k]) * f; }
         else { e0 = Math.exp(-d / L0); e1 = Math.exp(-d / L1); e2 = Math.exp(-d / L2); e3 = Math.exp(-d / L3); e4 = Math.exp(-d / L4); }
+        if (side && side[j] !== homeSide) { e0 *= D.cross; e1 *= D.cross; e2 *= D.cross; e3 *= D.cross; e4 *= D.cross; }
         const cf = corr ? corr[cRow + zReg[j]] : 1;   // 历史阶段的区域间走廊（通勤、购物）
         v = A0[j] > 0 ? A0[j] * e0 * cf : 0; w0[j] = v; s0 += v;
         v = A1[j] > 0 ? A1[j] * e1 : 0; w1[j] = v; s1 += v;
@@ -1084,7 +1086,7 @@
       s[0] = s0; s[1] = s1; s[2] = s2; s[3] = s3; s[4] = s4;
       for (let k = 0; k < F; k++) {
         if (!fL[k] || hostZ[Z + k] === i) { for (let p = 1; p < 5; p++) wf[p][k] = 0; continue; }
-        const dx = xi - nx[Z + k], dy = yi - ny[Z + k], d = Math.sqrt(dx * dx + dy * dy) * kmPerCell, e = Math.exp(-d / fL[k]);
+        const dx = xi - nx[Z + k], dy = yi - ny[Z + k], d = Math.sqrt(dx * dx + dy * dy) * kmPerCell, e = Math.exp(-d / fL[k]) * (side && side[hostZ[Z + k]] !== homeSide ? D.cross : 1);
         for (let p = 1; p < 5; p++) { const v = fA[p][k] * e; wf[p][k] = v; s[p] += v; }
       }
       let nc = 0, nf = 0;
@@ -1456,13 +1458,14 @@
       }
     }
     // 枢纽接驳：城市一端按人口与岗位（含商务、酒店）分布，距离衰减较弱
-    const Lh = L1 * T.decay.hub, hubTours = hubs.map(function (k) {
+    const side = CM.Juris?.list().length ? this.zReg.map(r => CM.Juris.regionOf(this.city.regions[r])) : null;
+    const Lh = L1 * T.decay.hub, hubCross = side ? CM.Juris.hubCross(y) : 1, hubTours = hubs.map(function (k) {
       const f = fn.list[k], out = new Float64Array(Z), tot = Fac.pax(f, y) / 2 * (ED ? ED.hub : 1);
       let s = 0;
       for (let z = 0; z < Z; z++) {
         if (this.zHub[z] <= 0 || z === fn.hostZ[Z + k]) continue;
         const d = U.dist(f.x, f.y, this.zCx[z], this.zCy[z]) * kmPerCell;
-        out[z] = this.zHub[z] * Math.exp(-d / Lh); s += out[z];
+        out[z] = this.zHub[z] * Math.exp(-d / Lh) * (side && side[z] !== side[fn.hostZ[Z + k]] ? hubCross : 1); s += out[z];
       }
       if (s > 0) for (let z = 0; z < Z; z++) out[z] *= tot / s;
       return out;
@@ -1482,7 +1485,7 @@
     // 距离衰减表（见 demandOrigin）：覆盖整张地图的对角距离，步长 5 m
     const LH = 0.005, nT = Math.ceil(Math.hypot(CFG.W, CFG.H) * kmPerCell / LH) + 1;
     const lut = { inv: 1 / LH, n: nT, t: Ls.map(function (Lk) { const t = new Float64Array(nT + 1); for (let k = 0; k <= nT; k++) t[k] = Math.exp(-k * LH / Lk); return t; }) };
-    const basis = { Z, F, A, Ls, lut, act, corr, RN, zReg: this.zReg, fA, fL, rate, rw: rate.map(r => r / rsum),
+    const basis = { Z, F, A, Ls, lut, act, corr, RN, side, cross: side ? CM.Juris.cross(y) : 1, zReg: this.zReg, fA, fL, rate, rw: rate.map(r => r / rsum),
       zPop: this.zPop, zCx: this.zCx, zCy: this.zCy, nx: fn.nx, ny: fn.ny, hostZ: fn.hostZ, kmPerCell, hubs, hubTours };
     const D = demandWork(basis, ob), start = new Int32Array(Z + 1);
     let sliceAt = performance.now();

@@ -1026,8 +1026,10 @@
       return { ok: ok, value: ok ? 1 : n / (t.anchors.length + 1), text: t.anchors.map(function (a, i) { return (hits[i] ? '✓ ' : '✗ ') + a.name; }).join('；') + (hits.every(Boolean) && !ok ? (t.avoid ? '（目前只能经过' + t.avoid.name + '才连得上）' : '（车站尚未连通）') : '') + (t.avoid && ok ? ' · 不经' + t.avoid.name : '') };
     }
     if (t.type === 'coverage') {
-      const v = acc ? acc.coverage : 0;
-      return { ok: v >= t.target, value: v / t.target, text: '当前覆盖 ' + U.fmtPct(v) + ' / 目标 ' + U.fmtPct(t.target, 0) };
+      // 一图两城（v3.9）：写了 juris 的覆盖任务只统计这座城市的人口（广州—佛山合图后，两城各自的「全市覆盖」不再按整张图算）
+      const jk = t.juris && CM.Juris && CM.Juris.list().length ? CM.Juris.index(t.juris) : -1;
+      const v = jk >= 0 ? Tasks.jurisCoverage(g, jk) : (acc ? acc.coverage : 0);
+      return { ok: v >= t.target, value: v / t.target, text: (jk >= 0 ? CM.Juris.list()[jk].name : '') + '当前覆盖 ' + U.fmtPct(v) + ' / 目标 ' + U.fmtPct(t.target, 0) };
     }
     if (t.type === 'zoneCong' && t.metric==='carShare') {
       const v=model.zoneTraffic(t.zone).carShare,cheap=Tasks.fareCheap(t,g);
@@ -1166,7 +1168,7 @@
       o.x = q.x; o.y = q.y; o.place = o.at; return o;
     };
     const type0 = h.type === 'budgetConnect' ? 'connect' : h.type, base = Object.assign({ core: true, type: plan.base || type0, kind: plan.baseKind || (type0 === 'coverage' || type0 === 'regionCov' ? 'reach' : 'net') }, JSON.parse(JSON.stringify(plan.baseProps || {})));
-    for (const k of ['target', 'regions', 'areaName', 'line', 'start']) if (h[k] !== undefined && base[k] === undefined) base[k] = h[k];
+    for (const k of ['target', 'regions', 'areaName', 'line', 'start', 'juris']) if (h[k] !== undefined && base[k] === undefined) base[k] = h[k];
     if (plan.avoid) { const q = Tasks.placeOf(plan.avoid[0], own.concat(scAnchors)); if (q) base.avoid = { name: plan.avoid[0], x: q.x, y: q.y, r: plan.avoid[1] }; else console.warn('任务方案找不到地点：' + plan.avoid[0]); }
     if (base.at !== undefined) place(base);
     const parts = [base];
@@ -1376,6 +1378,7 @@
   };
   Tasks.prototype.evaluatePart = function (t, g) {
     const C = g.compiled, model = g.model, acc = model.net ? model.net.acc : null, M = CM.Metro, self = this, pct = function (v, d) { return U.fmtPct(v, d == null ? 0 : d); };
+    const viaLine = what => (t.anchors?.length ? '同一条线经过' + t.anchors.map(a => a.name).join('、') + '后' : '线路建成后') + what;
     const atMost = function (v, target) { return U.clamp(target / Math.max(v, 1e-6), 0, 1); };
     switch (t.type) {
       case 'combo': {
@@ -1438,7 +1441,7 @@
           avg = len / n; label = t.areaName + '平均站距 ';
         } else {
           const rt = Tasks.routeThrough(g, t.anchors);
-          if (!rt.all || rt.route.stIdx.length < 2) return { ok: false, value: 0, text: '线路建成后计算平均站距（目标 ' + (t.max ? '≤ ' + t.max : '≥ ' + t.min) + ' m）' };
+          if (!rt.all || rt.route.stIdx.length < 2) return { ok: false, value: 0, text: viaLine('计算平均站距（目标 ' + (t.max ? '≤ ' + t.max : '≥ ' + t.min) + ' m）') };
           avg = rt.route.lenM / (rt.route.stIdx.length - (rt.route.loop ? 0 : 1)); label = rt.route.line.name + ' 平均站距 ';
         }
         const okMax = !t.max || avg <= t.max, okMin = !t.min || avg >= t.min;
@@ -1446,12 +1449,12 @@
       }
       case 'lineSpeed': {
         const rt = Tasks.routeThrough(g, t.anchors);
-        if (!rt.all) return { ok: false, value: 0, text: '线路建成后检查运行速度（目标 ≥ ' + t.kmh + ' km/h）' };
+        if (!rt.all) return { ok: false, value: 0, text: viaLine('检查运行速度（目标 ≥ ' + t.kmh + ' km/h）') };
         return { ok: rt.route.kmh >= t.kmh, value: rt.route.kmh / t.kmh, text: rt.route.line.name + ' 运行速度 ' + rt.route.kmh + ' km/h / 目标 ≥ ' + t.kmh + ' km/h' };
       }
       case 'lineTrain': {   // 列车编组：目标下限（重铁）或上限（中运量）
         const rt = Tasks.routeThrough(g, t.anchors);
-        if (!rt.all) return { ok: false, value: 0, text: '线路建成后检查列车编组（目标 ' + (t.max ? '不超过 ' + t.max : '不少于 ' + t.min) + ' 节）' };
+        if (!rt.all) return { ok: false, value: 0, text: viaLine('检查列车编组（目标 ' + (t.max ? '不超过 ' + t.max : '不少于 ' + t.min) + ' 节）') };
         const cars = rt.route.cars, ok = (!t.min || cars >= t.min) && (!t.max || cars <= t.max);
         return { ok: ok, value: ok ? 1 : t.min ? cars / t.min : atMost(cars, t.max), text: rt.route.line.name + ' 列车 ' + cars + ' 节 / 目标 ' + (t.max ? '≤ ' + t.max : '≥ ' + t.min) + ' 节' };
       }
@@ -1473,7 +1476,7 @@
       }
       case 'lineRiders': {   // 经过 anchors 的线路每公里日客流
         const rt = Tasks.routeThrough(g, t.anchors);
-        if (!rt.all) return { ok: false, value: 0, text: '线路建成后统计客流（目标每公里 ' + U.fmtPeople(t.perKm) + ' 人次/日）' };
+        if (!rt.all) return { ok: false, value: 0, text: viaLine('统计客流（目标每公里 ' + U.fmtPeople(t.perKm) + ' 人次/日）') };
         const s = Tasks.lineStats(g).get(rt.route.lineId);
         if (!s) return { ok: false, value: 0, text: '客流计算中' };
         const v = s.riders / Math.max(0.1, s.km);
@@ -1481,7 +1484,7 @@
       }
       case 'lineLoad': {   // 经过 anchors 的线路最拥挤区段的早高峰满载率
         const rt = Tasks.routeThrough(g, t.anchors);
-        if (!rt.all) return { ok: false, value: 0, text: '线路建成后统计满载率（目标 ≤ ' + pct(t.target) + '）' };
+        if (!rt.all) return { ok: false, value: 0, text: viaLine('统计满载率（目标 ≤ ' + pct(t.target) + '）') };
         const cr = Tasks.crowdOf(g).find(function (x) { return x.lid === rt.route.lineId; });
         if (!cr) return { ok: false, value: 0, text: '客流计算中' };
         if (cr.noTrain) return { ok: false, value: 0, text: rt.route.line.name + ' 早高峰没有列车运行，配属列车后才能统计满载率' };
@@ -1519,7 +1522,7 @@
       }
       case 'lineCost': {   // 这段线路（anchors 之间）按发布当年物价的造价：改用高架、取直、少设站都能省钱，改建后重新计算
         const rt = Tasks.routeThrough(g, t.anchors);
-        if (!rt.all) return { ok: false, value: 0, text: '线路建成后核算造价（目标 ≤ ' + U.fmtMoney(t.budget) + '）' };
+        if (!rt.all) return { ok: false, value: 0, text: viaLine('核算造价（目标 ≤ ' + U.fmtMoney(t.budget) + '）') };
         const r = rt.route, y = t.y0 || g.clock.y; let v = 0;
         for (let k = rt.i0; k <= rt.i1; k++) { const st = C.stations[r.stIdx[k]]; if (st) v += M.stationCost(st.type, st.size, y); if (k < rt.i1) for (const ref of r.legSegs[k] || []) { const cs = C.segs.get(ref.id); if (cs) v += M.trackCost(cs.g, cs.seg.type, y); } }
         return { ok: v <= t.budget, value: atMost(v, t.budget), text: '这段线路造价 ' + U.fmtMoney(v) + ' / 目标 ≤ ' + U.fmtMoney(t.budget) };
@@ -1614,6 +1617,14 @@
     return tot > 0 ? cov / tot : 0;
   };
   // 指定片区的人口里，步行 15 分钟可达运营车站的比例
+  // 一图两城中某座城市（juris 序号 k）的人口里，步行 15 分钟可达运营车站的比例；口径同全市覆盖（sim.js 的 acc.coverage）
+  Tasks.jurisCoverage = function (g, k) {
+    const city = g.city, acc = g.model.net ? g.model.net.acc : null, J = CM.Juris.cells(city); if (!acc || !J) return 0;
+    let tot = 0, cov = 0;
+    for (let c = 0; c < city.N; c++) { if (J[c] !== k) continue; const p = city.pop[c]; tot += p; if (acc.cellWalk[c] <= CFG.walk.maxAccessM) cov += p; }
+    return tot > 0 ? cov / tot : 0;
+  };
+
   Tasks.regionCoverage = function (g, ids) {
     const city = g.city, acc = g.model.net ? g.model.net.acc : null; if (!acc) return 0;
     const ks = new Set(); city.regions.forEach(function (r, k) { if (ids.indexOf(r.id) >= 0) ks.add(k); });

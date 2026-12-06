@@ -118,60 +118,55 @@ const legacyLinkGame = C.Game.restore(undated);
 assert.deepEqual(Array.from(legacyLinkGame.net.links[id].replayFrom), [g.clock.y, 5]);
 assert.equal(legacyLinkGame.net.links[id].built, undefined);
 
-const group = C.mapGroup('gz'), paired = C.mapGroup('fs');
-assert.equal(group.primary, 'gz');
-assert.deepEqual(Array.from(group.box), [-16, 0, 244, 304]);
-assert.equal(paired.key, group.key);
+const gf = C.MAPS.gz;
+assert.equal(C.mapGroup('gz'), null);
+assert.equal(gf.difficulty, 2);
+assert.ok(gf.tags.includes('双城'));
+assert.equal(gf.data.juris.list.length, 2);
 assert.ok(C.MAP_LIST.includes('gz'));
 assert.ok(!C.MAP_LIST.includes('fs') && !C.MAP_LIST.includes('gf'));
-
-const A = C.Guangfo;
-C.MAPS.gf.geo = C.MAPS.tutorial.geo;
-C.useMap('gf');
+C.useMap('gz');
 const e = new C.Economy('challenge', 1990, 1);
-A.seed(e);
 e.startMonth(1990, 1);
-assert.ok(e.cityAccounts.cur.gz.grant > e.cityAccounts.cur.fs.grant && e.cityAccounts.cur.fs.grant > 0);
-const cash = {...e.cityAccounts.cash};
-e.income('reward', 500, 'fs');
-assert.equal(e.cityAccounts.cash.fs, cash.fs + 500);
-assert.equal(e.cityAccounts.cash.gz, cash.gz);
-const beforeBoth = e.funds;
-const by = {gz:{construction:27000},fs:{construction:13000}};
-assert.equal(e.canAffordBuild(40000,by),true);
-e.spendBuild({construction:40000},'test',null,false,by);
-assert.equal(e.funds, beforeBoth - 40000);
-assert.equal(e.cityAccounts.cash.gz, cash.gz - 27000);
-assert.equal(e.cityAccounts.cash.fs, cash.fs + 500 - 13000);
-assert.equal(e.canAffordBuild(e.cityAccounts.cash.fs + 100,{gz:{},fs:{construction:e.cityAccounts.cash.fs + 100}}),false);
+assert.ok(e.cur.grant > 0);
+assert.equal(e.cityAccounts, undefined);
+const openingFunds = e.funds;
+e.spendBuild({construction:40000},'test');
+assert.equal(e.funds, openingFunds - 40000);
 e.closeMonth();
-assert.equal(e.cityAccounts.ledger.length,1);
-assert.equal(e.cityAccounts.ledger[0].fs.build,13000);
+assert.equal(e.ledger[0].construction, 40000);
+C.useMap('tutorial');
 
-// Both directions use the full route. The city boundary splits it at 1 km.
-const compiled = {
-  stations: [],
-  links: [],
-  routes: [{ legLenM: [2000], pts: [[0, 0], [4, 0], [8, 0]], stopPt: [0, 2], cars: 4 }],
+const editable = M.empty(), official = M.empty(), base = M.netBase(official);
+const addLine = (n,a,b,name) => {
+  const line = M.newLine(n), start = M.addStation(n,...a,{size:'M',type:'underground'},city);
+  const end = M.addStation(n,...b,{size:'M',type:'underground'},city);
+  n.stations[start].name = name;
+  M.addSegment(n,line,start,end,[],'underground');
+  return {line,start,end};
 };
-const periods = Array.from({ length: 4 }, () => ({ freq: [3], load: [50, 20] }));
-const weights = A.trafficWeights({
-  city: { regionAt: x => ({ account: x < 4 ? 'gz' : 'fs' }) },
-  compiled,
-  model: {
-    net: { C: compiled, R: 1, nE: 2, eType: [2, 2], eRoute: [0, 0], eLeg: [0, 0], eDir: [0, 1], eKm: [2, 2] },
-    resultsFor: () => ({ per: periods }),
-    fleetOf: () => [{ cars: 4, opsF: 1.25 }],
-    pHours: [1, 2, 3, 4],
-  },
-}, 'wd');
-const expectedFareWeight = (1 + 2 + 3 + 4 * 0.9) * 70;
-const expectedOpsWeight = (1 + 2 + 3 + 5) * 6 * 4 * 1.25 * C.CFG.ops.carKmCost;
-for (const account of A.ids) {
-  assert.ok(Math.abs(weights.fare[account] - expectedFareWeight) < 1e-6);
-  assert.ok(Math.abs(weights.ops[account] - expectedOpsWeight) < 1e-6);
-}
-console.log('PASS one-time legacy passage migration, passage traffic, station configuration, unchanged ridership, journey, save round-trip, link replay and Guangfo accounts');
+const draftLine = addLine(editable,points[0],points[1],'Draft');
+const builtLine = addLine(official,points[2],points[3],'Built');
+editable.stations[draftLine.start].name = draftLine.start;
+editable.lines[draftLine.line].name = draftLine.line;
+editable.stations[draftLine.start].pd = { [draftLine.line]: 0.05 };
+const remap = {};
+assert.ok(M.rebase(editable,official,base,remap));
+assert.equal(M.validate(editable),null);
+assert.equal(Object.keys(editable.lines).length,2);
+assert.equal(editable.stations[builtLine.start].name,'Built');
+assert.equal(editable.stations[remap[draftLine.start]].name,draftLine.start);
+assert.equal(editable.lines[remap[draftLine.line]].name,draftLine.line);
+assert.equal(editable.stations[remap[draftLine.start]].pd[remap[draftLine.line]],0.05);
+assert.equal(M.rebase(editable,official,base),0);
+console.log('PASS one-time passage migration, link replay, Guangfo combined finance and draft ID collision recovery');
+
+const crossNet = {stations: {a: {x: 0,y: 5},b: {x: 10,y: 5},c: {x: 0.7,y: 0},d: {x: 0.7,y: 10}}};
+const crossLayout = {st: ['a','b','c','d'], edges: [{a: 0,b: 1,geo: 10,lines: [{lid: 'l1'}]}, {a: 2,b: 3,geo: 10,lines: [{lid: 'l2'}]}]};
+const crossing = C.NetLayout.solve(crossLayout,crossNet,80);
+assert.equal(crossing.size,4,'a non-transfer crossing does not add a station');
+assert.ok(crossing.via.get('a|b').some(point => crossing.via.get('c|d').some(other => point[0] === other[0] && point[1] === other[1])), 'lines share the crossing even when it is near a station');
+console.log('PASS non-transfer schematic crossing near a station');
 
 await include('js/geo_cq.js');
 Object.assign(C.MAPS.cq.geo, C.GEOS.cq);

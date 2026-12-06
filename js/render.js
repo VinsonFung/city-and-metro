@@ -1762,7 +1762,8 @@
   // 建筑体量：两个立面 + 顶面（或坡屋顶）；按年代风格加窗带、玻璃竖条、檐口；高楼带高光；夜间少量暖色窗光与商业霓虹
   Renderer.prototype.isoBox = function (ctx, pj, i, j, b, c, k, s) {
     const signature = s >= 16 && this.signatureOf(this.bldStyle(c, k, b[4]), b[4], c, k);
-    if (signature) return this.drawSignature(ctx, pj, i, j, b, signature, s);
+    const dark = !!this._blackout?.[c];
+    if (signature) return this.drawSignature(ctx, pj, i, j, b, signature, s, dark);
     const h = b[4] * EX, mh = b[4];
     const A = [i + b[0], j + b[1]], B = [i + b[2], j + b[1]], C = [i + b[2], j + b[3]], Dd = [i + b[0], j + b[3]];
     const Bb = pj(B[0], B[1], 0), Cb = pj(C[0], C[1], 0), Db = pj(Dd[0], Dd[1], 0);
@@ -1820,7 +1821,7 @@
       }
     }
     // 商业招牌：按地区年代出现。夜间为霓虹（老式楼宇为竖向招牌），白天高楼屋顶有广告牌
-    if (b[5] === LU.COM && mh >= 15 && s >= 16 && (this.styleYear || 0) >= NEON_YEAR[rk] && U.hash2(c, k, 33) < (NEON_P[rk] || 0.7)) {
+    if (!dark && b[5] === LU.COM && mh >= 15 && s >= 16 && (this.styleYear || 0) >= NEON_YEAR[rk] && U.hash2(c, k, 33) < (NEON_P[rk] || 0.7)) {
       const col = NEON_COL[Math.floor(U.hash2(c, k, 34) * NEON_COL.length)];
       const p = function (t, hh) { return pj(Dd[0] + (C[0] - Dd[0]) * t, Dd[1] + (C[1] - Dd[1]) * t, hh); };
       if (TH.night) {
@@ -1834,7 +1835,7 @@
       }
     }
     // 夜景：少量亮窗（传统低层更少）
-    if (TH.night && s >= 16 && b[4] >= 10) {
+    if (TH.night && !dark && s >= 16 && b[4] >= 10) {
       const rows = Math.min(7, Math.floor(b[4] / 14) + 1), lit = st === 'old' ? 0.3 : 0.45;
       ctx.fillStyle = 'rgba(255,214,140,0.85)';
       for (let r = 0; r < rows; r++) for (let q = 0; q < 2; q++) {
@@ -3228,6 +3229,12 @@
     const bAlpha = this.bFade * (1 - under) * (1 - (congestion ? 0.7 : 1) * this.layerFade);
     const agentAlpha = (1 - under) * (1 - this.layerFade);
     if (bAlpha > 0.01 && lvl) {
+      const blackout = TH.night && !g.preview ? CM.EventFx?.blackoutMask(g) : null;
+      if (this._blackout !== blackout) {
+        this._blackout = blackout;
+        this.cancelIsoJob();
+        this.iso.forEach((block, key) => { if (key[0] === 'i') block.stale = true; });
+      }
       const ilvl = lvl;
       const C = this.isoChunkGeom(ilvl);
       const ci0 = Math.max(0, Math.floor(wx0 / C) - 1), ci1 = Math.min(Math.ceil(CFG.W / C) - 1, Math.floor(wx1 / C) + 1);
@@ -3282,6 +3289,7 @@
     } else if (agents && agentAlpha > 0) {
       agents.drawAll(ctx, this, agentAlpha);
     }
+    CM.EventFx?.draw(this, ctx, agentAlpha);
     if (z >= 16 && agentAlpha > 0.3 && !g.preview && this.agentsOn) this.drawCranes(ctx, agentAlpha);
     // ---- 图层（线状） ----
     if (this.layer === 'cong') this.drawCongestion(ctx);
@@ -3295,6 +3303,7 @@
     this.drawMetro(ctx, ui);
     if (t > 0.05 && this.layer === "none") this.drawStationModels(ctx, g.draft && g.draft.compiled || g.compiled, under);
     this.drawVirtualNodes(ctx, g.draft && g.draft.compiled || g.compiled, ui, under);
+    CM.Juris?.draw(this, ctx, (1 - under) * (1 - this.layerFade));
     CM.Twin.draw(this, ctx, (1 - under) * (1 - this.layerFade));
     CM.CityLink.draw(this, ctx, (1 - under) * (1 - this.layerFade));
     this.drawPortals(ctx, (1 - under) * (1 - this.layerFade));
@@ -3395,13 +3404,20 @@
   // 塔吊（城市成长）：近 18 个月新开发或明显加高的街区立起塔吊，吊臂随游戏时间缓慢转动（暂停时静止）；
   // 视野内最多 40 台，远景不画，不缓存也不进入存档
   Renderer.prototype.drawCranes = function (ctx, alpha) {
-    const g = this.game, sites = g.city.sites;
-    if (!sites || !sites.size || !g.ym) return;
+    const g = this.game;
+    if (!g.ym) return;
+    const recovery = new Map((CM.EventFx?.craneSites(g) || []).map(({ c, fade }) => [c, fade]));
+    if (!g.city.sites?.size && !recovery.size) return;
     const now = g.ym(), v = this.view, W = g.city.W, vt = CM.agents ? CM.agents.vt : 0, a0 = {}, a1 = {}, a2 = {}, a3 = {};
+    const sites = recovery.size ? new Map(g.city.sites) : g.city.sites;
+    for (const c of recovery.keys()) if (!sites.has(c)) sites.set(c, now);
     let n = 0;
     ctx.lineCap = 'round';
     for (const [c, m0] of sites) {
-      const age = now - m0; if (age < 0 || age > 18 || U.hash2(c, 9, 41) > 0.4) continue;   // 约四成工地立塔吊，避免快速发展期满城塔吊
+      const age = now - m0;
+      const growth = age >= 0 && age <= 18 && U.hash2(c, 9, 41) <= 0.4 ? Math.min(1, (18 - age) / 3) : 0;
+      const fade = Math.max(growth, recovery.get(c) || 0);
+      if (!fade) continue;
       const i = c % W, j = (c / W) | 0, x = i + 0.3 + 0.4 * U.hash2(c, 1, 41), y = j + 0.3 + 0.4 * U.hash2(c, 2, 41);
       if (x < v.x0 || x > v.x1 || y < v.y0 || y > v.y1) continue;
       if (++n > 40) break;
@@ -3410,7 +3426,7 @@
       const a = vt * 0.0035 + U.hash2(c, 3, 41) * 6.28, jl = 0.2, cl = 0.07;
       const hookAt = 0.45 + 0.4 * (0.5 + 0.5 * Math.sin(vt * 0.002 + c));
       const j1 = this.P(x + Math.cos(a) * jl, y + Math.sin(a) * jl, hTop, a2), j2 = this.P(x - Math.cos(a) * cl, y - Math.sin(a) * cl, hTop, a3);
-      ctx.globalAlpha = Math.min(1, (18 - age) / 3) * alpha;
+      ctx.globalAlpha = fade * alpha;
       ctx.strokeStyle = TH.night ? '#a07a2a' : '#e2a72e'; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(tp.x, tp.y); ctx.moveTo(j2.x, j2.y); ctx.lineTo(j1.x, j1.y); ctx.stroke();
       const hx = tp.x + (j1.x - tp.x) * hookAt, hy = tp.y + (j1.y - tp.y) * hookAt, drop = Math.max(2, (base.y - tp.y) * 0.5);

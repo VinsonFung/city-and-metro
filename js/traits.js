@@ -138,6 +138,9 @@
   };
 
   const LIB = {
+    dualCity: { mod: 'hub', name: '一图两城',
+      effect: () => '两城共用一个资金账户。地铁跨市直通，只收一次票款。两城各按自己的人口和岗位曲线发展，跨城出行比同城少。',
+      needs: (t, D) => hasData(D.juris?.open && D.juris.list?.length === 2 && (D.regions || []).some(r => r.juris), '没有两座城市的片区') },
     conserve: { mod: 'plan', name: '历史城区',
       effect: function (t, c) { const T = TIER.conserve[lv(t)]; return '只能走地下；隧道 ×' + num(T.tunnel) + '，车站 ×' + num(T.station) + '，拆迁 ×' + num(T.demolish); },
       needs: function (t, D) { return needRegions(t.regions, D).concat(needLandmarks(t.guards, D)); },

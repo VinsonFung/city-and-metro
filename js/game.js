@@ -35,6 +35,11 @@
   const lp = function (p, label) { if (CM.loadProgress) CM.loadProgress(p, label); };
   Game.create = function (opts) { return drain(Game.createGen(opts, true)); };
   Game.restore = function (s) { return drain(Game.restoreGen(s, true)); };
+  // 片区提前开放的人口门槛按哪份人口比较：一图两城各按自己的人口曲线增长时（v3.9 广州—佛山），比较片区所属城市的人口；否则比较全图人口
+  Game.regionPopFn = function (city, tot) {
+    const SP = CM.Juris && CM.Juris.sidePop ? CM.Juris.sidePop(city) : null;
+    return SP ? function (rg) { return SP[CM.Juris.regionOf(rg)] || 0; } : function () { return tot.pop; };
+  };
   Game.createGen = function* (opts, sync) {
     const g = new Game();
     let complete=false;
@@ -164,17 +169,17 @@
       D.events.forEach((e, k) => { if (!this.firedEvents[k] && U.ymIndex(e.y, e.m) <= U.ymIndex(y, m)) { this.firedEvents[k] = 1; if (CM.Eras) CM.Eras.applyStrike(this, e); this.logEvent({ tag: e.tag, title: e.title, desc: e.desc + (CM.Eras ? CM.Eras.fxNote(e) : "") }); } });
       if (this.macro && CM.Macro) for (const x of CM.Macro.month(this, y, m)) this.logMacroEvent(x);
       const ef = this.macro && CM.Macro ? CM.Macro.cityFactors(this) : null;
-      if (D.airport && yr >= D.airport.closeYear + 7 / 12 && city.lu.some(function (v) { return v === CM.LU.AIRPORT; })) city.closeAirport();
+      if (D.airport && yr >= D.airport.closeYear + ((D.airport.closeM || 8) - 1) / 12 && city.lu.some(function (v) { return v === CM.LU.AIRPORT; })) city.closeAirport();
       let roads = false;
       for (const r of city.applyReclaim(y)) { roads = true; this.logEvent({ tag: r.tag || '史实', title: '填海成陆：' + r.name, desc: r.desc || '' }); }
       if (city.applyRoads(y)) roads = true;
       city.activateLandmarks(y);
-      const tot = city.totals();
+      const tot = city.totals(), popOf = Game.regionPopFn(city, tot);
       for (let k = 0; k < city.regions.length; k++) {
         const rg = city.regions[k];
         if (city.regionOpen[k] || rg.open == null) continue;
-        if (rg.id === 'airport' && D.airport && D.airport.closeYear < 9999 && yr < D.airport.closeYear + 7 / 12) continue;
-        const byYear = y >= rg.open, early = rg.pop && tot.pop >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && y >= rg.open - (ef && ef.dev > 0.02 ? 4 : 3);
+        if (rg.id === 'airport' && D.airport && D.airport.closeYear < 9999 && yr < D.airport.closeYear + ((D.airport.closeM || 8) - 1) / 12) continue;
+        const byYear = y >= rg.open, early = rg.pop && popOf(rg) >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && y >= rg.open - (ef && ef.dev > 0.02 ? 4 : 3);
         if (byYear || early) { city.openRegion(k, y, m); this.logEvent({ tag: byYear ? '史实' : '模拟', title: '新区域开放：' + rg.name, desc: (byYear ? '参考 ' + rg.open + ' 年开放' : '城市人口增长，提前开放（参考 ' + rg.open + ' 年）') + (rg.note ? '。' + rg.note : '') + city.openNote(k) }); roads = true; }
       }
       const econF = this.macro && CM.Macro ? CM.Macro.applyFactors(this) : null;
@@ -575,7 +580,7 @@
     // 城市经济：1 月结算上一年 GDP 与地方财政、确定本年预算与经济周期；触发到期的经济事件（每个事件只生效一次）
     if (this.macro && CM.Macro) for (const x of CM.Macro.month(this, y, m)) this.logMacroEvent(x);
     const ef = this.macro && CM.Macro ? CM.Macro.cityFactors(this) : null;
-    if (D.airport && yr >= D.airport.closeYear + 7 / 12) {
+    if (D.airport && yr >= D.airport.closeYear + ((D.airport.closeM || 8) - 1) / 12) {
       if (city.lu.some(function (v) { return v === CM.LU.AIRPORT; })) city.closeAirport();
     }
     let roadsChanged = false;
@@ -601,14 +606,14 @@
     if (CM.Milestones) CM.Milestones.onLandmarks(this, lmBefore);
     // 区域开放
     let regionOpened = false;
-    const tot = city.totals();
+    const tot = city.totals(), popOf = Game.regionPopFn(city, tot);
     for (let k = 0; k < city.regions.length; k++) {
       const rg = city.regions[k];
       if (city.regionOpen[k] || rg.open == null) continue;
-      if (rg.id === 'airport' && D.airport && D.airport.closeYear < 9999 && yr < D.airport.closeYear + 7 / 12) continue;
+      if (rg.id === 'airport' && D.airport && D.airport.closeYear < 9999 && yr < D.airport.closeYear + ((D.airport.closeM || 8) - 1) / 12) continue;
       const byYear = y >= rg.open;
       // 人口提前达到门槛时可提前开放；经济繁荣时提前窗口放宽一年，衰退时门槛略为提高
-      const early = rg.pop && tot.pop >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && y >= rg.open - (ef && ef.dev > 0.02 ? 4 : 3);
+      const early = rg.pop && popOf(rg) >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && y >= rg.open - (ef && ef.dev > 0.02 ? 4 : 3);
       if (byYear || early) {
         city.openRegion(k, y, m); regionOpened = true;
         const why = byYear ? '参考 ' + rg.open + ' 年开放' : '城市人口增长，提前开放（参考 ' + rg.open + ' 年）';
@@ -851,11 +856,33 @@
   // ---------------- 建设草案 ----------------
   Game.prototype.ensureDraft = function () {
     if (!this.draft) {
-      this.draft = { net: M.clone(this.net), undo: [], redo: [], ver: 1, evalVer: -1, eval: null, compiled: null, compVer: -1, pred: { state: 'idle' } };
+      this.draft = { net: M.clone(this.net), base: M.netBase(this.net), undo: [], redo: [], ver: 1, evalVer: -1, eval: null, compiled: null, compVer: -1, pred: { state: 'idle' } };
       this.emit('draft');
     }
     return this.draft;
   };
+  // 草案与正式线网对齐（v3.9 玩家反馈：广佛地图「吞线」）：正式线网里有、草案开始时还没有的车站与轨道补进草案，
+  // 不会显示成「拆除」、画成虚线，确认时也不会被删掉；撤销、重做记录一并补上。补了东西返回 true
+  Game.prototype.rebaseDraft = function () {
+    const d = this.draft; if (!d || d.liveSnap || d.net === this.net) return false;   // 确认建设的过程中草案已成为正式线网
+    // 正式线网没变（同一个对象、编号计数器与各类对象数都一样）就不必再比
+    const off0 = this.net, sig = M.netSig(off0);
+    if (d._offNet === off0 && d._offSig === sig) return false;
+    d._offNet = off0; d._offSig = sig;
+    if (!d.base) { d.base = M.netBase(this.net); return false; }   // 没有基准的旧草案：从现在开始记
+    const base0 = JSON.stringify(d.base), remap = {}, n = M.rebase(d.net, this.net, d.base, remap);
+    if (!n) return false;
+    const off = this.net, fix = function (s) { const o = JSON.parse(s); M.rebase(o, off, JSON.parse(base0)); return JSON.stringify(o); };
+    d.undo = d.undo.map(fix); d.redo = d.redo.map(fix);
+    d.ver++;
+    this.invalidatePrediction();
+    // 草案里改了编号的车站、线路：正在画的线跟着换
+    const t = CM.game === this && CM.ui && CM.ui.tools;
+    if (t) { if (t.chain && remap[t.chain]) t.chain = remap[t.chain]; if (t.lineChoice && remap[t.lineChoice]) t.lineChoice = remap[t.lineChoice]; }
+    console.warn('草案缺少 ' + n + ' 个已建成的对象（草案开始之后才建成），已补回草案');
+    return true;
+  };
+
   // 草案编辑：出错、抛出异常或产生不完整网络时整体回滚，不留下失效轨道
   Game.prototype.edit = function (fn) {
     const d = this.ensureDraft();
@@ -904,6 +931,7 @@
   Game.prototype.draftEval = function () {
     const d = this.draft; if (!d) return null;
     const fleetVer = this.fleet && this.fleet.ver;
+    this.rebaseDraft();
     if (d.evalVer !== d.ver || d.evalFleetVer !== fleetVer || d.evalYear !== this.clock.y) {
       d.eval = M.evaluate(d.net, this.net, this.city, this.clock.y);
       if (CM.Fleet && this.fleet) CM.Fleet.draftExtra(this, d.eval);   // 随线配车（v2.5）：新线与延长后补足最低服务所需列车，费用计入建设
@@ -915,6 +943,7 @@
   };
   Game.prototype.draftCompiled = function () {
     const d = this.draft; if (!d) return null;
+    this.rebaseDraft();
     if (d.compVer !== d.ver) { d.compiled = M.compile(d.net, this.city); d.compVer = d.ver; }
     return d.compiled;
   };
@@ -1330,6 +1359,7 @@
         yield* g.city.generateGen(g.seed, CFG.START.y, { deferGraphs: true, deferRoads: true });
         yield* g.city.restoreGen(s.city, g.clock.y);
       }
+      if (s.pendDemolish) for (const dm of s.pendDemolish) g.city.demolish(dm.c, dm.frac);
       if (s.twinDemolish?.length) {
         for (const dm of s.twinDemolish) g.city.demolish(dm.c, dm.frac);
         g.city.updateStreets();
@@ -1442,14 +1472,23 @@
         if (g.macro && CM.Macro && CM.Macro.rebaseArea && ab) {
           try {
             const c = g.city, W = c.W, b = ab.oldBox; let inBox = 0;
-            for (let j = b[1]; j < b[1] + b[3]; j++) for (let i = b[0]; i < b[0] + b[2]; i++) inBox += c.jobs[j * W + i];
-            CM.Macro.rebaseArea(g, c.totals().jobs / Math.max(1, inBox));
+            if (b) {
+              for (let j = Math.max(0,b[1]); j < Math.min(c.H,b[1]+b[3]); j++) for (let i = Math.max(0,b[0]); i < Math.min(W,b[0]+b[2]); i++) inBox += c.jobs[j * W + i];
+            } else if (ab.juris) {
+              const side = CM.Juris.index(ab.juris), cells = CM.Juris.cells(c);
+              if (cells && side >= 0) for (let i = 0; i < c.N; i++) if (cells[i] === side) inBox += c.jobs[i];
+            }
+            if (inBox > 0) CM.Macro.rebaseArea(g, c.totals().jobs / inBox);
             delete g.macro.areaRebase;
           } catch (e) { console.error(e); }
         }
         g.backupFailed = s.__backupFailed || null;
         g.mapUpgradeInfo = mu;
-        if (mu.zoneOnly) {
+        if (mu.merge) {
+          g.logEvent({ tag: '版本', title: '地图合并：广州—佛山', desc: mu.note });
+          g.upgradeNote = s.__backupFailed ? '存档已在内存中合并到新地图；升级前备份未能建立，不会自动保存，原存档保持不变' :
+            (mu.imported ? mu.note : mu.note + '（升级前的原存档已另存为「升级前备份」，可在存档列表中载入或导出）');
+        } else if (mu.zoneOnly) {
           g.logEvent({ tag: '版本', title: '交通小区更新', desc: mu.note });
           g.upgradeNote = s.__backupFailed ? '交通小区已更新，升级前备份未能建立，原存档保持不变' : '交通小区已更新，站线和经营进度保留';
         } else if (mu.displayOnly) {

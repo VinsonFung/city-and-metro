@@ -9,13 +9,13 @@ License: Open Data Commons Open Database License (ODbL) 1.0
 License URL: https://opendatacommons.org/licenses/odbl/1-0/
 Included license text: licenses/ODbL-1.0.txt
 
-js/geo_gz.js (Guangzhou), js/geo_hz.js (Hangzhou), js/geo_hk.js (Hong Kong),
+js/geo_gz.js (Guangzhou–Foshan), js/geo_hz.js (Hangzhou), js/geo_hk.js (Hong Kong),
 js/geo_tk.js (Tokyo), js/geo_tp.js (Taipei), js/geo_pa.js (Paris),
 js/geo_wh.js (Wuhan), js/geo_sh.js (Shanghai), js/geo_bj.js (Beijing),
 js/geo_sz.js (Shenzhen), js/geo_ld.js (London), js/geo_ny.js (New York),
 js/geo_sg.js (Singapore), js/geo_sy.js (Sydney), js/geo_nj.js (Nanjing),
-js/geo_mi.js (Miami), js/geo_tj.js (Tianjin), js/geo_fs.js (Foshan),
-js/geo_gf.js (Guangzhou–Foshan), and js/geo_cq.js (Chongqing)
+js/geo_mi.js (Miami), js/geo_tj.js (Tianjin),
+and js/geo_cq.js (Chongqing)
 contain preprocessed
 OpenStreetMap geographic data, including waterways, roads, railways, green
 areas, boundaries and place names.

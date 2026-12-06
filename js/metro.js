@@ -11,7 +11,61 @@
     return net;
   };
   M.clone = function (n) { return JSON.parse(JSON.stringify(n)); };
-  M.clone = function (n) { return JSON.parse(JSON.stringify(n)); };
+  const networkText = new Set(['name', 'title', 'label', 'text', 'desc', 'why', 'short']);
+  // 线路、车站、区段编号也可能用作表键；玩家起的同名文字保持原样。
+  M.remapIds = function (value, lookup) {
+    const rename = function (id) {
+      const at = id.indexOf('@'), base = at < 0 ? id : id.slice(0, at), remapped = lookup(base);
+      return remapped == null ? id : remapped + (at < 0 ? '' : id.slice(at));
+    };
+    const visit = function (v) {
+      if (typeof v === 'string') return rename(v);
+      if (Array.isArray(v)) return v.map(visit);
+      if (!v || typeof v !== 'object') return v;
+      return Object.fromEntries(Object.entries(v).map(([key, value]) => [rename(key), networkText.has(key) ? value : visit(value)]));
+    };
+    return visit(value);
+  };
+  // 不在基准里的是草案开始之后才建成的，草案不知道它们，不能当作拆除——由 M.rebase 补回草案
+  // 线网的粗略指纹：编号计数器与各类对象数（有对象新建或删除就会变），用来判断要不要重新对齐草案
+  M.netSig = function (net) { return (net.nextId || 1) + ':' + Object.keys(net.stations).length + ':' + Object.keys(net.segments).length + ':' + Object.keys(net.lines).length + ':' + Object.keys(net.links || {}).length; };
+  M.netBase = function (net) { return { st: Object.keys(net.stations), sg: Object.keys(net.segments), ln: Object.keys(net.lines), lk: Object.keys(net.links || {}) }; };
+  // 把正式线网里草案不知道的对象补进草案；返回补回的个数，base 原地扩充为当前正式线网的全部对象（补回的对象之后在草案里拆掉才算拆除）。
+  // 编号计数器取两者中较大的，草案新建的对象不会与正式线网里已有的编号相同
+  M.rebase = function (draft, official, base, remap) {
+    if (!draft || !official || !base || draft === official) return 0;   // 确认建设的过程中草案已成为正式线网：不比较
+    const has = function (list) { return new Set(list || []); }, B = { st: has(base.st), sg: has(base.sg), ln: has(base.ln), lk: has(base.lk) };
+    let n = 0;
+    // 编号撞车：正式线网里之后建成的对象，与草案自己新建的对象用了同一个编号（两边都从同一个计数器往下编）——草案里的那个改用新编号，
+    // 车站、轨道、线路与通道之间的引用一起改。
+    // 内容碰巧一样也算撞车（两条线各自引用撞了编号的车站时，轨道与线路的内容可以完全相同）
+    const clash = [];
+    for (const [k, Bs] of [['stations', B.st], ['segments', B.sg], ['lines', B.ln], ['links', B.lk]]) for (const id in official[k] || {}) if (!Bs.has(id) && draft[k] && draft[k][id]) clash.push(id);
+    if (clash.length) {
+      let next = Math.max(draft.nextId || 1, official.nextId || 1);
+      const ids = new Map(clash.map(id => [id, id.replace(/\d+$/, '') + (next++)]));
+      if (remap) Object.assign(remap, Object.fromEntries(ids));
+      Object.assign(draft, M.remapIds(draft, id => ids.get(id))); draft.nextId = next;
+      n += clash.length;
+    }
+    for (const id in official.lines) if (!draft.lines[id] && !B.ln.has(id)) { draft.lines[id] = M.clone(official.lines[id]); n++; }
+    for (const id in official.stations) if (!draft.stations[id] && !B.st.has(id)) { draft.stations[id] = M.clone(official.stations[id]); n++; }
+    for (const id in official.segments) {
+      if (draft.segments[id] || B.sg.has(id)) continue;
+      const s = official.segments[id]; if (!draft.stations[s.a] || !draft.stations[s.b] || !draft.lines[s.line]) continue;
+      draft.segments[id] = M.clone(s); n++;
+    }
+    for (const id in official.links || {}) {
+      if ((draft.links && draft.links[id]) || B.lk.has(id)) continue;
+      const L = official.links[id]; if (!draft.stations[L.a] || !draft.stations[L.b]) continue;
+      (draft.links || (draft.links = {}))[id] = M.clone(L); n++;
+    }
+    if ((official.nextId || 1) > (draft.nextId || 1)) draft.nextId = official.nextId;
+    const all = M.netBase(official);
+    for (const k of ['st', 'sg', 'ln', 'lk']) { const s = B[k]; for (const id of all[k]) s.add(id); base[k] = Array.from(s); }
+    return n;
+  };
+
   M.newId = function (net, p) { return p + (net.nextId++); };
   M.idNum = function (id) { return parseInt(id.slice(1), 10); };
   M.sortIds = function (ids) { return ids.sort(function (a, b) { return M.idNum(a) - M.idNum(b); }); };

@@ -49,7 +49,8 @@
     traits: [
       { use: 'conserve', level: 'mid', star: true, icon: 'building', label: '历史城区', text: '中心区只能走地下，圣母院、卢浮宫等古建周围另有保护范围，造价和拆迁都更贵', regions: ['centre'],
         guards: ['pa_notredame', 'pa_louvre', 'pa_invalides', 'pa_arc', 'pa_sacrecoeur', 'pa_pantheon'], why: '巴黎地铁从一开始就以地下为主，高架只出现在外围的 2 号线和 6 号线部分路段；中心区古建密集。' },
-      { use: 'war', star: true, icon: 'flag', label: '两次世界大战', text: '大战期间拨款锐减、造价上涨；1940 年大逃亡让城区几乎一空',
+      { use: 'war', star: true, icon: 'flag', label: '两次世界大战', viz: { kind: 'blackout', from: [1939, 9], to: [1944, 9] },   // 画面（v3.7）：二战灯火管制，到 1944 年 8 月解放
+      text: '大战期间拨款锐减、造价上涨；1940 年大逃亡让城区几乎一空',
         events: [{ y: 1914, m: 8, level: 'mid', years: 4.25, tableGrant: true }, { y: 1940, m: 6, level: 'mid', years: 4.25, tableGrant: true, regions: ['centre', 'grandsbd', 'rivegauche', 'faubourgs', 'sud', 'ouest', 'nord'] }],
         why: '1940 年 6 月德军入城前，约四分之三的巴黎人已经离开；两次大战期间地铁建设都明显放缓。' },
       { use: 'rival', star: true, icon: 'road', label: '步行、电车与郊区铁路', text: '地铁一直要和电车、郊区铁路和步行抢乘客，比重随年代变化', why: '1900 年的巴黎步行和电车比重很高，电车运营到 1937 年，郊区铁路至今承担大量通勤。' },

@@ -32,7 +32,7 @@
       { use: 'guard', level: 'mid', label: '外滩与老城古建', guards: ['sh_bund', 'sh_yuyuan', 'sh_xjh', 'sh_longhua', 'sh_jingan'], why: '外滩建筑群、豫园、徐家汇天主堂、龙华寺和静安寺都是上海的历史名胜，地铁要小心避让。' },
       { use: 'transition', level: 'light', label: '世博园区工厂搬迁', region: 'pdriver', close: { y: 2004, m: 1, title: '世博园区工厂开始搬迁', desc: '为建设世博园区，上钢三厂、江南造船厂等沿江工厂陆续搬迁。' }, replan: [{ year: 2005, region: 'pdriver', plan: 'mix' }], why: '世博园区选址在浦江两岸的老工业带，沿江工厂在 2000 年代中期陆续搬迁。' },
       { use: 'transition', level: 'light', label: '杨浦转型', region: 'yangpu', close: { y: 1995, m: 1, title: '杨浦老工厂陆续关停', desc: '1990 年代起，杨浦的纺织、机械和钢铁企业陆续转移、关停，大批工人下岗。' }, renew: { y: 2003, m: 1, title: '杨浦知识创新区', desc: '上海决定建设杨浦知识创新区，推动大学校区、科技园区和公共社区融合发展。' }, replan: [{ year: 2004, region: 'yangpu', plan: 'mix' }], why: '杨浦 1990 年代起转移、关停传统工业，2003 年上海决定建设杨浦知识创新区。' },
-      { use: 'accident', level: 'light', label: '2003 年 4 号线事故', on: { y: 2003, m: 7, title: '轨道交通 4 号线董家渡事故', desc: '7 月 1 日，在建的 4 号线联络通道发生涌水塌陷，地面沉降，黄浦江防汛墙受损，软土中施工的风险引起全国关注。' }, why: '2003 年 7 月 1 日，上海轨道交通 4 号线隧道事故。' },
+      { use: 'accident', level: 'light', label: '2003 年 4 号线事故', viz: { kind: 'site', d: 1, hold: 36, at: at(31.2161, 121.5025) }, /* 画面（v3.7）：董家渡的事故段修复到 2007 年 */ on: { y: 2003, m: 7, title: '轨道交通 4 号线董家渡事故', desc: '7 月 1 日，在建的 4 号线联络通道发生涌水塌陷，地面沉降，黄浦江防汛墙受损，软土中施工的风险引起全国关注。' }, why: '2003 年 7 月 1 日，上海轨道交通 4 号线隧道事故。' },
       { use: 'finance', flavor: 'cn' },
     ],
     city: '上海', riverName: '黄浦江', seaName: '长江口', hsrYear: 2010,

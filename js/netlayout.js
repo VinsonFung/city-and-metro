@@ -118,14 +118,19 @@
     out.warp = warp;
     const qx = [], qy = [];
     for (let i = 0; i < NX; i++) { const q = warp(geoX[i], geoY[i]); qx.push(q[0]); qy.push(q[1]); }
-    // 离车站或同一段上另一个交叉点不到约三分之一站距的交叉点不作控制点（几条线几乎在同一处相交时，交叉点挤成一团，
-    // 之间的小段放不下最短长度、方向互相矛盾，排版会把它们压扁翻转）：这些线照常各走各的，图上仍在附近相交
+    // 同一段上离另一个交叉点不到约三分之一站距的交叉点不作控制点（几条线几乎在同一处相交时，交叉点挤成一团，
+    // 之间的小段放不下最短长度、方向互相矛盾，排版会把它们压扁翻转）：这些线照常各走各的，图上仍在附近相交。
+    // 只是离车站近的交叉点照样作控制点（v3.9 玩家反馈：不同制式、交而不换的两条线，交点紧挨其中一条线的车站，
+    // 以前也被去掉，两条线没有了必须相交的约束，一条线整段被推到另一条线的同一侧），切口往段中间挪一点，给车站与交点之间留出长度
     const dropX = new Uint8Array(X.pts.length);
     lay.edges.forEach(function (e, ei) {
       const L = Math.hypot(qx[e.a] - qx[e.b], qy[e.a] - qy[e.b]), cs = X.cuts[ei].slice().sort(function (p, q) { return p.t - q.t; });
-      for (let k = 0; k < cs.length; k++) { const t0 = k ? cs[k - 1].t : 0, t1 = k + 1 < cs.length ? cs[k + 1].t : 1; if ((cs[k].t - t0) * L < unit * 0.35 || (t1 - cs[k].t) * L < unit * 0.35) dropX[cs[k].v] = 1; }
+      for (let k = 0; k < cs.length; k++) if ((k && (cs[k].t - cs[k - 1].t) * L < unit * 0.35) || (k + 1 < cs.length && (cs[k + 1].t - cs[k].t) * L < unit * 0.35)) dropX[cs[k].v] = 1;
     });
-    X.cuts = X.cuts.map(function (cs) { return cs.filter(function (c) { return !dropX[c.v]; }); });
+    X.cuts = X.cuts.map(function (cs, ei) {
+      const e = lay.edges[ei], L = Math.hypot(qx[e.a] - qx[e.b], qy[e.a] - qy[e.b]), g = L > 1e-9 ? Math.min(0.4, unit * 0.3 / L) : 0.4;
+      return cs.filter(function (c) { return !dropX[c.v]; }).map(function (c) { return { t: Math.min(1 - g, Math.max(g, c.t)), v: c.v, n: c.n }; });
+    });
 
     // 站间连线被交叉点切成小段（link）：n0 → n1 与原连线同向，t0、t1 为在原连线上的比例
     const keyOf = function (e) { return e.lines.map(function (l) { return l.lid; }).sort().join(','); };
@@ -278,6 +283,14 @@
             const acc = [0]; for (let k = i0 + 1; k <= i1; k++) acc.push(acc[acc.length - 1] + Math.hypot(rx[seq[k]] - rx[seq[k - 1]], ry[seq[k]] - ry[seq[k - 1]]));
             const S = acc[acc.length - 1] || 1; let kb = i0 + 1, bd = Infinity;
             for (let k = i0 + 1; k < i1; k++) { const d = Math.abs(acc[k - i0] / S - op.f); if (d < bd) { bd = d; kb = k; } }
+            // 最近的车站离折点比例太远（v3.9：长站距的线只在开头一站处转弯，斜段太短，整段线偏离真实位置，和别的线的上下关系排反）：
+            // 改在折点比例所在的那段站间连线中途转弯
+            if (bd > 0.15) {
+              let kc = i0; while (kc < i1 - 1 && acc[kc + 1 - i0] / S < op.f) kc++;
+              const a0 = acc[kc - i0] / S, a1 = acc[kc + 1 - i0] / S, fr = a1 > a0 ? Math.min(0.85, Math.max(0.15, (op.f - a0) / (a1 - a0))) : 0.5;
+              for (let k = i0; k < i1; k++) pl[k] = k < kc ? [{ d: op.e, f: 1 }] : k > kc ? [{ d: op.x, f: 1 }] : [{ d: op.e, f: fr }, { d: op.x, f: 1 - fr }];
+              continue;
+            }
             for (let k = i0; k < i1; k++) pl[k] = [{ d: k < kb ? op.e : op.x, f: 1 }];
             continue;
           }
@@ -307,7 +320,7 @@
 
     // ③ 定位置：方向固定后反复投影（站距不小于下限，向目标站距靠拢），车站与交叉点轻拉回第①步的位置，挨得太近的互相推开
     const relax = function (L, rounds) {
-      const subs = L.subs, px = L.px, py = L.py, NN = px.length;
+      const subs = L.subs, px = L.px, py = L.py, NN = px.length, rx = Float64Array.from(px), ry = Float64Array.from(py);   // rx、ry：定方向时的参考位置
       const project = function (w, kLen) {
         for (let pass = 0; pass < 2; pass++) {
           for (let s0 = 0; s0 < subs.length; s0++) {
@@ -343,8 +356,11 @@
                 const qx2 = px[eb.a] + (px[eb.b] - px[eb.a]) * other.t, qy2 = py[eb.a] + (py[eb.b] - py[eb.a]) * other.t;
                 let dx = sx - qx2, dy = sy - qy2, dd = Math.hypot(dx, dy);
                 if (dd >= CLEAR) continue;
-                if (dd < 1e-3) { dx = 1; dy = 0.3; dd = 1.04; }
-                const f = (CLEAR - dd) / dd * 0.5 * w; dx *= f; dy *= f;
+                // 按定方向时的参考位置（接近真实位置）判断两处谁在哪一侧（v3.9 玩家反馈：交而不换的两条线排反）：
+                // 已经跑到对方另一侧的，朝真实的一侧推回去，而不是沿当前的相对位置越推越远
+                const gx = (rx[ea.a] + (rx[ea.b] - rx[ea.a]) * sp.t) - (rx[eb.a] + (rx[eb.b] - rx[eb.a]) * other.t), gy = (ry[ea.a] + (ry[ea.b] - ry[ea.a]) * sp.t) - (ry[eb.a] + (ry[eb.b] - ry[eb.a]) * other.t), gl = Math.hypot(gx, gy);
+                if (gl > 1e-6 && dx * gx + dy * gy < 0) { const f = (CLEAR + dd) / gl * 0.5 * w; dx = gx * f; dy = gy * f; }
+                else { if (dd < 1e-3) { dx = 1; dy = 0.3; dd = 1.04; } const f = (CLEAR - dd) / dd * 0.5 * w; dx *= f; dy *= f; }
                 add(ea.a, dx * (1 - sp.t), dy * (1 - sp.t)); add(ea.b, dx * sp.t, dy * sp.t);
                 add(eb.a, -dx * (1 - other.t), -dy * (1 - other.t)); add(eb.b, -dx * other.t, -dy * other.t);
               }

@@ -333,7 +333,7 @@
     if (map === 'hz') return st !== 'glass' && mh <= 18 && r < (st === 'old' ? .2 : .035) ? 'jiangnan' : null;
     return null;
   };
-  R.drawSignature = function (ctx, pj, i, j, b, kind, s) {
+  R.drawSignature = function (ctx, pj, i, j, b, kind, s, dark) {
     const x0 = i + b[0], y0 = j + b[1], x1 = i + b[2], y1 = j + b[3], w = x1 - x0, d = y1 - y0, h = b[4] * 2 / CFG.CELL_M;
     const night = this.th.night, lit = CM.Settings.get('lighting') !== false;
     const wall = night ? '#48586d' : kind === 'rows' ? '#c4aaa5' : '#d3dfeb', roof = night ? '#344653' : kind === 'jiangnan' ? '#6b7985' : '#a0b6c9';
@@ -362,7 +362,7 @@
       }
     }
     if (s >= 32) {
-      ctx.strokeStyle = night ? 'rgba(255,216,156,.6)' : 'rgba(85,116,150,.35)'; ctx.lineWidth = Math.max(.6, s / 60); ctx.beginPath();
+      ctx.strokeStyle = night && !dark ? 'rgba(255,216,156,.6)' : 'rgba(85,116,150,.35)'; ctx.lineWidth = Math.max(.6, s / 60); ctx.beginPath();
       for (let z = h * .3; z < h; z += h / 4) { const a = pj(x0 + w * .12, y1 + .003, z), b = pj(x1 - w * .12, y1 + .003, z); ctx.moveTo(...a); ctx.lineTo(...b); } ctx.stroke();
     }
   };

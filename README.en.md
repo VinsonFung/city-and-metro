@@ -8,9 +8,9 @@ City & Metro is a single-player metro planning and city management game for your
 
 **[Play online](https://city-and-metro.pages.dev)** · [Source repository](https://github.com/VinsonFung/city-and-metro) · [License](./LICENSE.txt)
 
-The current web edition is **v3.1.1**.
+The current web edition is **v3.1.2**.
 
-v3.1 adds Chongqing (2000) and Tianjin (1990), and makes Guangzhou a two-star Guangzhou–Foshan twin-city scenario. In Chongqing, build metro and straddle-beam monorail while bridges, tunnels, cableways and ferries change over time along the Yangtze and Jialing rivers. Guangzhou and Foshan share a calendar and save. Pan across the boundary to switch cities, build cross-city lines and settle each city’s accounts separately. Older Guangzhou saves gain a Foshan side when loaded, and the earlier continuous-map saves remain playable.
+v3.1 adds Chongqing (2000) and Tianjin (1990), and makes Guangzhou a two-star Guangzhou–Foshan twin-city scenario. In Chongqing, build metro and straddle-beam monorail while bridges, tunnels, cableways and ferries change over time along the Yangtze and Jialing rivers. Guangzhou and Foshan share a 64.5 × 75 km map and a single budget, with 1.5 km traffic zones. Trains run across the city boundary on a single fare. Each city grows separately, with its own requirements for early development and coverage tasks. Older Guangzhou, Foshan, paired-city and continuous-map saves are backed up before migration.
 
 Nearby stations and parallel lines share ridership. Build or widen transfer passages and configure concourses and platforms independently. Fast-forward skips redundant ridership calculations while posting daily accounts and monthly grants. Construction forecasts and operating reports use the same station and transfer passage costs.
 
@@ -98,7 +98,7 @@ Economic statistics show GDP, growth, local finances, and transport efficiency. 
 | Map | Default year | Planning features |
 | --- | --- | --- |
 | Qingwan | 2000 | Fictional city, 13-step tutorial (~12 minutes), unlimited funds |
-| Guangzhou–Foshan | 1990 | A 65 × 76 km two-city scenario linking the Pearl River, Chancheng, Guicheng and the towns of Shunde |
+| Guangzhou–Foshan | 1990 | A 64.5 × 75 km two-city scenario linking the Pearl River, Chancheng, Guicheng and the towns of Shunde |
 | Hangzhou | 2000 | West Lake, the Qiantang River, new districts, and Xiaoshan Airport |
 | Hong Kong | 1970 | Mountains, harbor, new towns, reclamation, and Chek Lap Kok Airport |
 | Taipei | 1990 | A basin, three rivers, and multiple urban centers |

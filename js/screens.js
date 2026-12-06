@@ -144,12 +144,6 @@
       const other = linked(id);
       if (other && CM.MAPS[other] && !added.has(other)) { all.push(other); added.add(other); }
     }
-    const combined = { ...CM.MAPS.gf, id: 'gz', difficulty: CM.MAPS.gz.difficulty, tags: ['双城', ...CM.MAPS.gf.tags],
-      tagline: '珠江两岸与佛山专业镇，双城经营',
-      intro:'广州和佛山共用日期与存档。移动地图即可切换城市，两地各自经营，也能跨市建线。',
-      features:[['bridge','跨市线路','越过市界连续绘线，两地同时确认，跨市票款按乘车里程分账。'], ...CM.MAPS.gf.features.slice(1)] };
-    const catalog = id => id === 'gz' ? combined : CM.MAPS[id];
-    const thumb = id => id === 'gz' ? 'gf' : id;
     let sel = CM.mapSelectionId(selId || this._mapSel);
     if (!all.includes(sel)) sel = all[0];
     const F = this._mapFilter || (this._mapFilter = { q: '', era: 'all', region: 'all' }), freeOpts = this._freeOpts || (this._freeOpts = {});
@@ -187,7 +181,7 @@
     const items = {};
     const text = function (mp) { const s = [mp.title, mp.name, mp.sub, mp.tagline, mp.region, eraName(eraOf(mp)), String(mp.cfg.START.y), (mp.tags || []).join(' '), mp.data.city].join(' '); return CM.I18n ? CM.I18n.search(s) : s.toLowerCase(); };
     const match = function (id) {
-      const mp = catalog(id);
+      const mp = CM.MAPS[id];
       if (F.era !== 'all' && String(eraOf(mp)) !== F.era) return false;
       if (F.region !== 'all' && mp.region !== F.region) return false;
       if (F.q) { const t = text(mp); for (const w of F.q.toLowerCase().split(/\s+/)) if (w && t.indexOf(w) < 0) return false; }
@@ -195,12 +189,12 @@
     };
     all.forEach(function (id, k) {
       const other = CM.MAPS[linked(id)];
-      const mp = catalog(id), n = CM.Save.list(id).length;
+      const mp = CM.MAPS[id], n = CM.Save.list(id).length;
       const badge = mp.tutorial ? h('span', { class: 'ms2-flag' }, '教程')
-        : CM.Twin.info(id) ? h('span', { class: 'ms2-flag twin' }, '双城')
+        : mp.data.juris?.open ? h('span', { class: 'ms2-flag twin' }, '双城')
         : other ? h('span', { class: 'ms2-flag link', 'data-tip': '与' + other.name + '口岸相连' }, '口岸') : null;
       const it = h('button', { class: 'ms2-item', role: 'option', 'data-id': id, style: { animationDelay: (0.03 * Math.min(k, 8)) + 's' }, onclick: function () { pick(id); }, ondblclick: function () { pick(id); goPrimary(); } },
-        h('span', { class: 'ms2-thumb' }, CM.thumbInto(h('img', { alt: '' }), thumb(id), theme), badge),
+        h('span', { class: 'ms2-thumb' }, CM.thumbInto(h('img', { alt: '' }), id, theme), badge),
         h('span', { class: 'ms2-it' },
           h('span', { class: 'ms2-name' }, h('b', null, mp.tutorial ? (mp.data.city || mp.name) : mp.name), h('em', null, String(mp.cfg.START.y))),
           h('small', null, mp.tagline || mp.sub),
@@ -222,14 +216,14 @@
     const fmtDate = function (sl) { return sl.date[0] + '年' + sl.date[1] + '月'; };
     const goPrimary = function () { const p = stage.querySelector('.map-mode.primary'); if (p) p.click(); };
     const buildStage = function () {
-      const mp = catalog(sel), games = CM.Save.list(sel), latest = CM.Save.latest(sel), y0 = mp.cfg.START.y;
+      const mp = CM.MAPS[sel], games = CM.Save.list(sel), latest = CM.Save.latest(sel), y0 = mp.cfg.START.y;
       // 自由建造选项（v2.2）：起始年份（默认开局年份至史料截止年份，逐年可选）与解锁全图；按地图记住本次选择
       const fo = freeOpts[sel] || (freeOpts[sel] = { year: y0, unlock: false });
       let poster = null;
       const start = function (mode) {
         snd('build');
         const free = mode === 'free', yr = free ? fo.year : y0, r = poster && poster.getBoundingClientRect();
-        self.stageBg(CM.mapThumb(thumb(sel), theme), r && r.width > 40 ? r : null);   // 地图画面放大成载入背景
+        self.stageBg(CM.mapThumb(sel, theme), r && r.width > 40 ? r : null);   // 地图画面放大成载入背景
         if (mp.tutorial) CM.newGame({ map: sel, mode: 'free', tutorial: true, name: '新手教程 · ' + mp.data.city });
         else CM.newGame({ map: sel, mode: mode, name: (free ? '自由建造' : '经营挑战') + ' · ' + mp.data.city + ' ' + yr, startYear: free && yr > y0 ? yr : null, unlockAll: free && fo.unlock });
       };
@@ -291,7 +285,7 @@
       const mc = mp.cfg.macro && mp.cfg.macro !== 'auto' ? mp.cfg.macro : null;
       if (mc && mc.gdp0) { const mo = mp.cfg.money, v = mc.gdp0; fl.push(['开局 GDP', '约 ' + (v >= 1e8 ? (v / 1e8).toFixed(2) + ' 万' + mo.yi : U.fmtMoney(v, 0, mo))]); }
       poster = h('div', { class: 'ms2-poster' },
-        CM.thumbInto(h('img', { alt: '' }), thumb(sel), theme),
+        CM.thumbInto(h('img', { alt: '' }), sel, theme),
         h('div', { class: 'ms2-ptx' },
           h('div', { class: 'msel-kicker' }, h('span', null, mp.region || ''), h('i'), h('span', null, y0 + ' 年起'), h('i'), h('span', null, mp.kind === 'fictional' || mp.tutorial ? '虚构城市' : '真实地理')),
           h('h2', null, mp.title || mp.name),

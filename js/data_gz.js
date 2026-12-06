@@ -1,16 +1,27 @@
 'use strict';
-// 广州场景数据。坐标单位为"格"（250 m），原点在地图左上角（东经 113.20°、北纬 23.215°）。
-// 河流、道路、铁路、公园、行政区界与地名来自 OpenStreetMap（见 geo_gz.js）；
+// 广州—佛山场景数据（v3.9 合图）：原广州图与佛山图合成一张地图，一图两城（juris.js，地铁不设市界、共用一个资金账户、两城各按自己的人口曲线增长）。
+// 坐标单位为"格"（250 m），原点在地图左上角。河流、道路、铁路、公园、行政区界与地名来自 OpenStreetMap（见 geo_gz.js）；
 // 本文件补充游戏规则：区域开放年份、道路通车年份、地标、人口中心、历史事件与任务。人口与就业为估算，2020 年之后为模拟。
-window.CM.makeGuangzhouData = function (GEO) {
+// 佛山部分来自原佛山图（v3.2 起，data_fs.js），片区写 juris: 'fs'；原佛山图的格坐标换算到本图（见 FX、FY），奖励与设施吸引按合图的规模换算
+(function (CM) {
+  // 早期 OSM 数据把站台牌、数字编号和方向指示也标为地铁站（原佛山图的清理规则，合图后全图适用）。仅保留其原名与位置供旧档修复
+  const stationNameRepairs = new Map();
+  const redundantNames = new Set(['桂城站', '五羊邨站']);
+  const platformLabel = /^(?:[0-9０-９]+(?:号?站台.*)?|备用站台|尚未开通|佛山西站（建设中）)$|方向$/;
+  if (CM.GEO && CM.GEO.places) CM.GEO.places = CM.GEO.places.filter(function (p) {
+    if (p[3] !== 0) return true;
+    if (!platformLabel.test(p[0])) return !redundantNames.has(p[0]);
+    if (!stationNameRepairs.has(p[0])) stationNameRepairs.set(p[0], []);
+    stationNameRepairs.get(p[0]).push(p);
+    return false;
+  });
   // 以真实地名定位（OSM 地名表），找不到时用备用坐标
   const PL = {};
-  for (const p of (GEO && GEO.places) || []) PL[p[0]] = p;
-  const GP = (GEO && GEO.proj) || { lon0: 113.2, lat0: 23.215, kx: 409.6, ky: 443 };
-  // 本文件中直接写出的格坐标（地标、模拟规划道路、少数锚点与备用坐标）以扩大前的格网（北界 23.215°N）为准；
-  // v2.1 地图向北扩大 16 格，载入时统一加上 OY（地理数据未扩大时为 0）
+  for (const p of (CM.GEO && CM.GEO.places) || []) PL[p[0]] = p;
+  const GP = (CM.GEO && CM.GEO.proj) || { lon0: 113.2, lat0: 23.215, kx: 409.6, ky: 443 };
+  // 本文件中直接写出的广州格坐标（地标、模拟规划道路、少数锚点与备用坐标）以扩大前的格网（北界 23.215°N、西界 113.20°E）为准，
+  // 载入时统一加上 OX、OY（按地理数据的原点算：v2.1 起向北、v3.5 起向西扩大，v3.9 与佛山合图）
   const OY = Math.round((GP.lat0 - 23.215) * GP.ky);
-  // v3.5 地图向西扩大 92 格到花都西部（原点西移），直接写出的格坐标统一加上 OX（地理数据未扩大时为 0）
   const OX = Math.round((113.2 - GP.lon0) * GP.kx);
   const at = function (name, fx, fy, dx, dy) { const p = PL[name]; return { x: (p ? p[1] : fx + OX) + (dx || 0), y: (p ? p[2] : fy + OY) + (dy || 0) }; };
   const anchor = function (label, place, r, fx, fy) { return Object.assign({ name: label, r: r }, at(place, fx, fy)); };
@@ -20,8 +31,236 @@ window.CM.makeGuangzhouData = function (GEO) {
   const OLD_YUEXIU = ['东山街道', '人民街道', '光塔街道', '六榕街道', '农林街道', '北京街道', '华乐街道', '大东街道', '大塘街道', '建设街道', '梅花村街道', '洪桥街道', '流花街道', '珠光街道', '登峰街道', '白云街道', '矿泉街道', '黄花岗街道'];
   const OLD_LIWAN = ['沙面街道', '多宝街道', '龙津街道', '金花街道', '彩虹街道', '西村街道', '华林街道', '岭南街道', '逢源街道', '昌华街道', '南源街道', '站前街道', '桥中街道'];
 
-  const data = {
-    // 城市特色（traits.js，规则见《地图设计与城市特色机制.md》）。新条目加在末尾，已触发事件按序号记录
+  // ---------------- 佛山部分（原佛山图，v3.2） ----------------
+  // 原佛山图直接写出的格坐标（锚点 A、人口中心、车站地标、设施位置）以原佛山图第 1 版格网（北界 23.2421°N、西界 112.9363°E）为准，加上 FX、FY 换算到本图；
+  // 按经纬度写的（ll、L、box）不受影响
+  const FX = Math.round((112.936328125 - GP.lon0) * GP.kx), FY = Math.round((GP.lat0 - 23.242088036) * GP.ky);
+  const g1 = function (x, y) { return [x + FX, y + FY]; };
+  const xy = function (x, y, o) { return Object.assign({ x: x + FX, y: y + FY }, o); };
+  const L = function (lat, lon, o) { const p = ll(lat, lon); return Object.assign({ x: p[0], y: p[1] }, o); };
+  const box = function (s, w, n, e) { const a = ll(n, w), b = ll(s, e); return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; };
+  // 合图后两城共用一个资金账户、一张拨款表（两城之和）：原佛山图的任务奖励按它的奖励系数（0.55）换算，按月拨款计的奖励按佛山约占合计拨款的比例换算
+  const FR = 0.55, FM = 0.4;
+  const rw = function (v) { return Math.round(v * FR / 100) * 100; };
+  const rm = function (v) { return Math.round(v * FM * 10) / 10; };
+  const FS = (function () {
+    // 佛山新城（东平新城）核心区：东平水道以南、世纪莲与新城东一带（近似范围）
+    const xincheng = box(22.952, 113.098, 22.985, 113.158);
+    // 千灯湖（广东金融高新技术服务区）：桂城北部千灯湖公园两侧（近似范围）
+    const qiandenghu = box(23.042, 113.133, 23.075, 113.160);
+    // 常用锚点（OSM 地铁站与火车站位置，原佛山图第 1 版格网）
+    const A = {
+      fsz: [63.82, 84.15], zm: [69.77, 94.12], pjbl: [74.33, 93.88], ca: [78.4, 93.88], gc: [81.81, 92.1], qdh: [87.53, 81.77], jrgx: [88.76, 76.82],
+      jhy: [68.29, 102.98], lans: [67.66, 113.16], sjl: [71.14, 121.45], xcd: [81.35, 124.3], zc: [51.7, 101.2], sw: [57.86, 103.56], nz: [26.6, 113.55],
+      xz: [37.58, 70.75], lc: [45.05, 76.45], dxc: [37.04, 44.03], bazl: [34.34, 54.51], bjgy: [110.74, 136.97], md: [116.83, 135.39], tz: [91.31, 128.78],
+      cc: [120.94, 120.2], dlzl: [127.57, 177.17], sdz: [136.52, 160.96], sdrm: [123.12, 164.62], lj: [111.69, 159.11], rg: [140, 209], lec: [64, 131],
+      dl: [74, 57], hq: [105.4, 58.8], ys: [96.5, 68.7],
+    };
+    const an = function (name, k, r) { return { name: name, x: A[k][0] + FX, y: A[k][1] + FY, r: r || 3 }; };
+    return {
+      traits: [
+        { use: 'cluster', level: 'mid', star: true, icon: 'factory', label: '专业镇与多中心',
+          text: '家电、家具、陶瓷、铝材各有自己的镇，岗位分散在几个中心；镇内上班的人多，把几个镇中心连成网的线路才有大客流',
+          towns: [
+            { region: 'ronggui', y: 1992, m: 6, ind: '家电', title: '容桂家电集群兴起', desc: '容桂的冰箱、空调和微波炉工厂迅速扩张，家电配套企业在镇里连成一片，外来务工人员大量涌入。' },
+            { region: 'beijiao', y: 1993, m: 11, ind: '家电', title: '美的电器上市，北滘家电集群壮大', desc: '北滘的美的电器在深圳证券交易所上市，是最早上市的乡镇企业之一；空调、小家电和配套厂沿着公路铺开。' },
+            { region: 'nanzhuang', y: 1993, m: 1, ind: '建筑陶瓷', title: '南庄建筑陶瓷集群兴起', desc: '南庄的瓷砖厂一家接一家建起，佛山成为全国最大的建筑陶瓷产地之一。' },
+            { region: 'dali', y: 1995, m: 1, ind: '铝型材', title: '大沥铝型材集群扩张', desc: '大沥的铝型材厂和有色金属市场快速扩张，前后被称为「中国铝材第一镇」。' },
+            { region: 'lecong', y: 1995, m: 6, ind: '家具商贸', title: '乐从家具市场成片', desc: '325 国道两旁的家具商场连成十几公里的长街，乐从前后成为全国最大的家具集散地之一。' },
+            { region: 'zhangcha', y: 1996, m: 1, ind: '针织', title: '张槎针织集群兴起', desc: '张槎的针织布厂与染整厂聚集，成为全国重要的针织面料产地。' },
+            { region: 'longjiang', y: 1997, m: 1, ind: '家具制造', title: '龙江家具制造集群', desc: '龙江的家具厂与家具材料市场成片，和乐从的商场一起组成产销一条龙。' },
+            { region: 'shishan', y: 2004, m: 6, ind: '汽车零部件', title: '狮山汽车零部件集群起步', desc: '狮山引入汽车变速箱等零部件企业，此后整车与配套企业陆续落户，狮山成为新的工业中心。' },
+          ],
+          why: '佛山以「一镇一品」的专业镇经济闻名：容桂、北滘的家电，乐从、龙江的家具，石湾、南庄的陶瓷，大沥的铝型材，张槎的针织，狮山的汽车零部件。城市因此没有单一的中心，禅城、桂城、大良和各镇各有就业中心。' },
+        { use: 'foresight', level: 'mid', icon: 'building', label: '佛山新城提前布局', text: '新城核心区成片开发前就通地铁，能得到开发商出资，片区也长得更快',
+          id: 'fs-xc', at: 'fs_lotus', ym: [2011, 6], before: 2010, r: 8, region: 'xincheng', title: '佛山新城核心区成片开发',
+          hit: '东平新城更名佛山新城，核心区写字楼和住宅成片动工，早已通车的{st}站成了开发商最看重的条件。', miss: '东平新城更名佛山新城，核心区写字楼一栋栋动工，这里还没有地铁。',
+          why: '2003 年前后佛山开始规划东平新城，2006 年世纪莲体育中心落成；2011 年前后更名佛山新城，此后核心区写字楼和住宅成片建设。' },
+        { use: 'foresight', level: 'light', label: '千灯湖提前布局', id: 'fs-qdh', pos: g1(86.5, 80), ym: [2007, 7], before: 2006, r: 7, region: 'qiandenghu', title: '广东金融高新技术服务区设立',
+          hit: '广东金融高新技术服务区在千灯湖设立，早已通车的{st}站让金融机构的后台中心纷纷选址这里。', miss: '广东金融高新技术服务区在千灯湖设立，写字楼越建越多，这里还没有地铁。',
+          why: '2007 年前后广东省在南海千灯湖一带设立广东金融高新技术服务区，此后金融后台与服务外包企业集聚。' },
+        { use: 'transition', level: 'light', label: '南庄陶瓷外迁', region: 'nanzhuang',
+          close: { y: 2008, m: 1, title: '南庄陶瓷企业开始关停外迁', desc: '佛山推动陶瓷产业转移，南庄一批高能耗的瓷砖厂关停或迁往粤北、粤西，镇里的岗位一度减少。' },
+          renew: { y: 2012, m: 1, title: '南庄转向生态与总部经济', desc: '腾出的厂房用地改作陶瓷总部、展贸和住宅，绿岛湖一带开始新的开发。' }, replan: [{ year: 2012, region: 'nanzhuang', plan: 'mix' }],
+          why: '2007 年起佛山推动陶瓷产业转移和升级，南庄等地大量陶瓷生产线关停外迁，旧厂区转为总部、展贸和住宅开发。' },
+        { use: 'newDistrict', label: '佛山新城与千灯湖', why: '2003 年前后起建设东平新城（佛山新城），2007 年前后在千灯湖设立金融高新技术服务区。' },
+      ],
+      // 原佛山图的发展阶段：并进广州的阶段（见下方 blendEras），片区增长倾向与走廊按时间重叠加权
+      eras: [
+        { from: 1990, grow: { pop: { zumiao: 0.9, guicheng: 1.3, ronggui: 1.3, beijiao: 1.3, dali: 1.2, lecong: 1.2 }, jobs: { ronggui: 1.4, beijiao: 1.4, nanzhuang: 1.3, dali: 1.3, lecong: 1.2, zhangcha: 1.2, zumiao: 0.9 } },
+          corridors: [{ a: 'zumiao', b: 'guicheng', f: 1.1 }, { a: 'daliang', b: 'ronggui', f: 1.1 }],
+          goals: [{ id: 'fs-g1', type: 'connect', months: 48, reward: rw(25000), title: '禅桂相连', desc: '佛山市区和南海县城桂城只隔一条佛山水道，两地往来越来越多。用地铁连接祖庙、朝安与桂城。', anchors: [an('祖庙', 'zm'), an('朝安', 'ca'), an('桂城', 'gc')] }] },
+        { from: 2002, grow: { pop: { xincheng: 1.6, guicheng: 1.4, lecong: 1.3, chencun: 1.3, beijiao: 1.2, zumiao: 0.8 }, jobs: { qiandenghu: 1.8, xincheng: 1.5, beijiao: 1.4, shishan: 1.5, zumiao: 0.9 } },
+          corridors: [{ a: 'zumiao', b: 'xincheng', f: 1.15 }, { a: 'guicheng', b: 'qiandenghu', f: 1.15 }, { a: 'xincheng', b: 'beijiao', f: 1.1 }],
+          goals: [{ id: 'fs-g2', type: 'connect', months: 48, reward: rw(30000), title: '老城到新城', desc: '东平新城正在长起来，禅城老城的居民和企业开始往南搬。用地铁连接祖庙、季华园与世纪莲。', anchors: [an('祖庙', 'zm'), an('季华园', 'jhy'), an('世纪莲', 'sjl')] }] },
+        { from: 2009, grow: { pop: { guicheng: 1.3, qiandenghu: 1.4, xincheng: 1.5, dali: 1.2, lishui: 1.2, zumiao: 0.7 }, jobs: { qiandenghu: 1.8, xincheng: 1.8, beijiao: 1.3, shishan: 1.4, zumiao: 0.85 } },
+          relocate: { pop: { zumiao: 0.0003 } },
+          corridors: [{ a: 'qiandenghu', b: 'guicheng', f: 1.2 }, { a: 'xincheng', b: 'zumiao', f: 1.15 }, { a: 'daliang', b: 'beijiao', f: 1.1 }, { a: 'guicheng', b: 'fangcun', f: 1.15 }],
+          goals: [{ id: 'fs-g3', type: 'connect', months: 48, reward: rw(35000), title: '千灯湖与新城', desc: '千灯湖和佛山新城是佛山的两个新中心，商务往来频繁。用地铁连接千灯湖、桂城与新城东。', anchors: [an('千灯湖', 'qdh'), an('桂城', 'gc'), an('新城东', 'xcd')] }] },
+        { from: 2016, grow: { pop: { shishan: 1.3, xincheng: 1.3, beijiao: 1.3, lishui: 1.2, chencun: 1.2, zumiao: 0.7 }, jobs: { shishan: 1.5, beijiao: 1.4, xincheng: 1.4, zumiao: 0.85 } },
+          corridors: [{ a: 'shishan', b: 'zumiao', f: 1.15 }, { a: 'beijiao', b: 'xincheng', f: 1.15 }, { a: 'daliang', b: 'xincheng', f: 1.1 }],
+          goals: [{ id: 'fs-g4', type: 'connect', months: 48, reward: rw(35000), title: '顺德进新城', desc: '大良、伦教和北滘的居民越来越多地到佛山新城上班。用地铁连接大良钟楼、伦教与新城东。', anchors: [an('大良钟楼', 'dlzl'), an('伦教', 'lj'), an('新城东', 'xcd')] }] },
+        { from: 2021, grow: { pop: { xincheng: 1.3, shishan: 1.3, beijiao: 1.2, lishui: 1.2, zumiao: 0.75 }, jobs: { xincheng: 1.3, shishan: 1.3, beijiao: 1.2, qiandenghu: 1.2, zumiao: 0.85 } },
+          corridors: [{ a: 'shishan', b: 'guicheng', f: 1.1 }] },
+      ],
+      // 片区（juris: 'fs'）：按镇街划分；pop 为提前开放的人口门槛（佛山的人口，见 game.js），facPopRef 为片区设施出现门槛的人口基准（原佛山图的值）
+      regions: [
+        { id: 'xiqiao_s', name: '西樵山风景区', geo: { park: '西樵山风景名胜区' }, open: null, scenic: true, relief: 340, note: '国家级风景名胜区，山顶有南海观音' },
+        { id: 'xincheng', name: '佛山新城（东平）', poly: xincheng, open: 2003, plan: 'newtown', pop: 4.5e6, note: '2003 年前后起规划东平新城，2011 年前后更名佛山新城（史实）' },
+        { id: 'qiandenghu', name: '千灯湖（金融高新区）', poly: qiandenghu, open: 2004, plan: 'cbd', pop: 4.7e6, note: '2007 年前后设立广东金融高新技术服务区（史实）' },
+        { id: 'zumiao', name: '祖庙（禅城老城）', streets: ['祖庙街道'], open: 1990, plan: 'oldmix' },
+        { id: 'shiwan', name: '石湾（陶都）', streets: ['石湾镇街道'], open: 1990, plan: 'resind' },
+        { id: 'zhangcha', name: '张槎（针织）', streets: ['张槎街道'], open: 1990, plan: 'resind' },
+        { id: 'guicheng', name: '桂城（南海城区）', streets: ['桂城街道'], open: 1990, plan: 'mix' },
+        { id: 'daliang', name: '大良（顺德城区）', streets: ['大良街道'], open: 1990, plan: 'oldmix' },
+        { id: 'ronggui', name: '容桂（家电）', streets: ['容桂街道'], open: 1990, plan: 'resind' },
+        { id: 'beijiao', name: '北滘（家电）', streets: ['北滘镇'], open: 1992, plan: 'ind', pop: 2.6e6, note: '1992 年顺德撤县设市（史实）' },
+        { id: 'dali', name: '大沥·黄岐（铝材）', streets: ['大沥镇'], open: 1992, plan: 'resind', pop: 2.6e6, note: '1992 年南海撤县设市（史实）' },
+        { id: 'lecong', name: '乐从（家具）', streets: ['乐从镇'], open: 1993, plan: 'resind', pop: 2.75e6 },
+        { id: 'nanzhuang', name: '南庄（陶瓷）', streets: ['南庄镇'], open: 1995, plan: 'ind', pop: 3.0e6 },
+        { id: 'chencun', name: '陈村（花卉）', streets: ['陈村镇'], open: 1995, plan: 'res', pop: 3.0e6 },
+        { id: 'lunjiao', name: '伦教（木工机械）', streets: ['伦教街道'], open: 1995, plan: 'resind', pop: 3.0e6 },
+        { id: 'longjiang', name: '龙江（家具）', streets: ['龙江镇'], open: 1998, plan: 'resind', pop: 3.6e6 },
+        { id: 'leliu', name: '勒流', streets: ['勒流街道'], open: 2000, plan: 'resind', pop: 4.1e6 },
+        { id: 'lishui', name: '里水', streets: ['里水镇'], open: 2000, plan: 'res', pop: 4.1e6 },
+        { id: 'shishan', name: '狮山（汽车·大学城）', streets: ['狮山镇'], open: 2000, plan: 'ind', pop: 4.1e6, note: '2003 年前后起建设南海大学城与软件科技园（史实）' },
+        { id: 'jiujiang', name: '九江', streets: ['九江镇'], open: 2003, plan: 'res', pop: 4.5e6 },
+        { id: 'xiqiao', name: '西樵·丹灶', streets: ['西樵镇', '丹灶镇'], open: 2005, plan: 'res', pop: 4.8e6 },
+        { id: 'xingtan', name: '杏坛·均安', streets: ['杏坛镇', '均安镇'], open: 2005, plan: 'res', pop: 4.8e6 },
+        { id: 'sanshui_e', name: '三水东部（乐平·云东海·芦苞·大塘）', streets: ['乐平镇', '云东海街道', '芦苞镇', '大塘镇'], open: 2003, plan: 'resind', pop: 4.5e6, note: '1993 年三水撤县设市，2002 年 12 月改设佛山市三水区（史实）' },
+        { id: 'sanshui', name: '三水（本图以外）', district: ['三水区'], open: null, empty: true, passOnly: true, lockNote: '佛山市三水区，不在本图开放范围：线路可以穿过，不能设站' },
+      ].map(function (r) { return Object.assign(r, { juris: 'fs', facPopRef: 7.4e6 }); }),
+      // 1990 年人口与就业中心（估算，人/km²；r 约为影响半径 km）
+      centers: [
+        xy(70, 92, { pop: 28000, jobs: 30000, r: 1.3 }),     // 祖庙（佛山市区）
+        xy(58, 103, { pop: 14000, jobs: 16000, r: 1.1 }),    // 石湾
+        xy(54, 95, { pop: 8000, jobs: 10000, r: 1.0 }),      // 张槎
+        xy(83, 90, { pop: 9000, jobs: 7000, r: 1.2 }),       // 桂城
+        xy(127.5, 177, { pop: 15000, jobs: 14000, r: 1.2 }), // 大良
+        xy(140, 209, { pop: 10000, jobs: 13000, r: 1.3 }),   // 容桂
+        xy(112, 137, { pop: 5000, jobs: 9000, r: 1.0 }),     // 北滘
+        xy(64, 131, { pop: 4000, jobs: 5000, r: 1.0 }),      // 乐从
+        xy(74, 57, { pop: 6000, jobs: 8000, r: 1.1 }),       // 大沥
+        xy(105, 59, { pop: 6000, jobs: 4000, r: 0.9 }),      // 黄岐
+        xy(121, 120, { pop: 4000, jobs: 3500, r: 0.9 }),     // 陈村
+        xy(112, 159, { pop: 5000, jobs: 6000, r: 0.9 }),     // 伦教
+        xy(54, 164, { pop: 4000, jobs: 4500, r: 0.9 }),      // 龙江
+        xy(80, 172.7, { pop: 3500, jobs: 3500, r: 0.9 }),    // 勒流
+        xy(30, 54, { pop: 3000, jobs: 3000, r: 0.9 }),       // 狮山
+        xy(91, 18, { pop: 3500, jobs: 3000, r: 0.9 }),       // 里水
+        xy(21, 181, { pop: 4000, jobs: 3000, r: 0.9 }),      // 九江
+        xy(86, 199, { pop: 3000, jobs: 2000, r: 0.9 }),      // 杏坛
+        xy(19, 133, { pop: 3000, jobs: 2500, r: 0.9 }),      // 西樵
+        xy(40, 120, { pop: 3000, jobs: 4000, r: 0.9 }),      // 南庄
+        L(23.2695, 113.0166, { pop: 3000, jobs: 2000, r: 0.8 }),   // 乐平
+        L(23.2588, 113.1277, { pop: 2500, jobs: 2000, r: 0.8 }),   // 和顺（里水北）
+      ],
+      roadYears: { '佛山一环': 2006, '广明高速': 2010, '佛山二环': 2008 },
+      landmarks: [
+        L(23.03162, 113.10783, { id: 'fs_zumiao', name: '佛山祖庙', w: 100, d: 180, year: 1372, kind: 'temple', h: 16 }),
+        L(23.00753, 113.07383, { id: 'fs_nfgz', name: '南风古灶', w: 60, d: 26, year: 1506, kind: 'traditional', h: 7 }),
+        L(23.04068, 113.10767, { id: 'fs_liangyuan', name: '梁园', w: 130, d: 100, year: 1820, kind: 'traditional', h: 9 }),
+        L(22.96795, 113.10947, { id: 'fs_lotus', name: '世纪莲体育中心', w: 310, d: 310, year: 2006, kind: 'stadium', h: 52 }),
+        L(22.83842, 113.24978, { id: 'fs_qinghui', name: '清晖园', w: 150, d: 120, year: 1800, kind: 'traditional', h: 10 }),
+        L(22.95370, 113.16187, { id: 'fs_tanzhou', name: '广东潭洲国际会展中心', w: 640, d: 240, year: 2016, kind: 'expo', h: 30 }),
+        L(22.93761, 113.21463, { id: 'fs_midea', name: '美的总部大楼', w: 70, d: 50, year: 2010, kind: 'skyscraper', h: 130 }),
+        L(22.92969, 112.97203, { id: 'fs_guanyin', name: '南海观音（西樵山）', w: 40, d: 40, year: 1998, kind: 'statue', h: 62 }),
+        // 车站长边与 OSM 铁轨走向一致（rot：长边自正东顺时针，按站旁铁轨实测）
+        xy(63.81, 84.75, { id: 'fs_station', name: '佛山站', w: 220, d: 60, rot: 13, year: 1903, kind: 'rail', h: 18 }),
+        xy(37.69, 70.91, { id: 'fs_west', name: '佛山西站', w: 420, d: 240, rot: 168, year: 2017, kind: 'rail', h: 32 }),
+        xy(137.23, 161.43, { id: 'fs_shunde', name: '顺德站', w: 160, d: 60, rot: 68, year: 2011, kind: 'rail', h: 20 }),
+      ],
+      // 重要设施（见 facility.js）：位置按 OSM，启用 / 停用年份为史实参考；规模均为估算。枢纽 pax：市内接驳出行（汽车 + 地铁，万人次/日）
+      facilities: [
+        { id: 'fs_station', n: '佛山站', t: 'rail', lm: 'fs_station', pax: [[1990, 0.4], [2000, 0.6], [2010, 0.8], [2019, 0.9], [2030, 0.9]] },
+        { id: 'fs_west', n: '佛山西站', t: 'rail', lm: 'fs_west', y0: [2017, 12], pax: [[2017.95, 0.5], [2019, 1.1], [2030, 1.8]], note: '2017 年 12 月启用，贵广、南广高铁与广佛肇城际在此停靠。' },
+        { id: 'fs_shunde', n: '顺德站', t: 'rail', lm: 'fs_shunde', y0: [2011, 1], pax: [[2011, 0.15], [2019, 0.4], [2030, 0.5]], note: '2011 年 1 月广珠城际铁路通车。' },
+        { id: 'fs_beijiao_r', n: '北滘站', t: 'rail', at: g1(132.01, 143.57), y0: [2011, 1], pax: [[2011, 0.08], [2019, 0.2]] },
+        { id: 'fs_fosu_jw', n: '佛山大学（江湾）', t: 'uni', at: ll(23.02303, 113.09435), w: 0.012, note: '原佛山科学技术学院，2024 年更名佛山大学。' },
+        { id: 'fs_fosu_xx', n: '佛山大学（仙溪）', t: 'uni', at: g1(46.55, 41.61), y0: 2010, w: 0.015 },
+        { id: 'fs_scnu_nh', n: '华南师范大学南海校区', t: 'uni', at: ll(23.14906, 113.02364), y0: 2004, w: 0.012 },
+        { id: 'fs_h1', n: '佛山市第一人民医院', t: 'hosp', at: ll(23.00891, 113.11918), w: 0.05 },
+        { id: 'fs_htcm', n: '佛山市中医院', t: 'hosp', at: ll(23.0386, 113.10459), w: 0.035 },
+        { id: 'fs_hsd', n: '顺德区人民医院', t: 'hosp', at: g1(123.12, 164.62), w: 0.03 },
+        { id: 'fs_zmsq', n: '祖庙商圈（东方广场）', t: 'shop', at: ll(23.04087, 113.11503), w: 0.04 },
+        { id: 'fs_lntd', n: '岭南天地', t: 'shop', at: ll(23.03239, 113.11092), y0: 2012, p: { sh: 0.5, lz: 0.5 }, w: 0.015 },
+        { id: 'fs_hyc', n: '千灯湖环宇城', t: 'shop', at: ll(23.04614, 113.15151), y0: 2017, w: 0.015 },
+        { id: 'fs_wanda', n: '南海万达广场', t: 'shop', at: ll(23.06768, 113.14976), y0: 2014, w: 0.015 },
+        { id: 'fs_dlsq', n: '大良商圈（清晖路）', t: 'shop', at: g1(127.57, 177.17), w: 0.025 },
+        { id: 'fs_jrgx', n: '广东金融高新区（千灯湖）', t: 'cbd', at: g1(86.5, 80), y0: 2007, w: [[2007, 0.004], [2020, 0.02]] },
+        { id: 'fs_xccbd', n: '佛山新城中心区', t: 'cbd', at: g1(78, 122), y0: 2008, w: [[2008, 0.003], [2020, 0.015]] },
+        { id: 'fs_mideahq', n: '美的总部（北滘）', t: 'cbd', lm: 'fs_midea', y0: 2010, w: 0.012 },
+        { id: 'fs_zumiao', n: '佛山祖庙', t: 'scenic', lm: 'fs_zumiao', w: 0.02 },
+        { id: 'fs_nfgz', n: '南风古灶', t: 'scenic', lm: 'fs_nfgz', w: 0.01 },
+        { id: 'fs_liangyuan', n: '梁园', t: 'scenic', lm: 'fs_liangyuan', w: 0.006 },
+        { id: 'fs_qinghui', n: '清晖园', t: 'scenic', lm: 'fs_qinghui', w: 0.012 },
+        { id: 'fs_xiqiao', n: '西樵山', t: 'scenic', lm: 'fs_guanyin', w: 0.015 },
+        { id: 'fs_qdhpark', n: '千灯湖公园', t: 'park', at: ll(23.05396, 113.1417), y0: 2004, w: 0.008 },
+        { id: 'fs_zsgy', n: '中山公园', t: 'park', at: ll(23.04767, 113.11056), w: 0.006 },
+        { id: 'fs_yayi', n: '亚洲艺术公园', t: 'park', at: ll(23.00575, 113.12818), y0: 2002, w: 0.006 },
+        { id: 'fs_sfs', n: '顺峰山公园', t: 'park', at: ll(22.83069, 113.27132), w: 0.006 },
+        { id: 'fs_lotus', n: '世纪莲体育中心', t: 'stadium', lm: 'fs_lotus', y0: 2006, w: [[2006, 0.008], [2006.75, 0.008], [2006.8, 0.02], [2006.9, 0.008]], note: '2006 年广东省第十二届运动会主会场。' },
+        { id: 'fs_sdty', n: '顺德体育中心', t: 'stadium', at: ll(22.84121, 113.24336), w: 0.005 },
+        { id: 'fs_fsty', n: '佛山体育馆', t: 'stadium', at: ll(23.02574, 113.10637), w: 0.004 },
+        { id: 'fs_tanzhou', n: '广东潭洲国际会展中心', t: 'venue', lm: 'fs_tanzhou', y0: 2016, w: 0.01 },
+      ],
+      districtLabels: [['禅城', ['祖庙街道', '石湾镇街道', '张槎街道']], ['南海', ['桂城街道', '大沥镇', '狮山镇']], ['顺德', ['大良街道', '容桂街道', '北滘镇', '乐从镇']]],
+      // 纪事（接在广州的纪事之后；原佛山图的「新冠肺炎疫情」与「进入模拟发展阶段」两条与全图的同类记录重复，不再单列）
+      events: [
+        { y: 1990, m: 1, tag: '史实', title: '1990 年的佛山', desc: '佛山市区集中在祖庙、石湾一带，南海、顺德还是县，乡镇企业遍地开花；没有地铁，出行依靠公交、自行车和摩托车。' },
+        { y: 1992, m: 3, tag: '史实', title: '顺德撤县设市', desc: '顺德县改为顺德市（县级），大良、容桂和北滘的工业继续扩张。' },
+        { y: 1992, m: 9, tag: '史实', title: '南海撤县设市', desc: '南海县改为南海市（县级），桂城成为市政府所在地。', fx: { grow: { region: 'guicheng', pop: 1.2, jobs: 1.2, years: 5 } } },
+        { y: 2002, m: 12, tag: '史实', title: '佛山行政区划调整', desc: '佛山设禅城、南海、顺德、三水、高明五区，原城区与石湾等合并为禅城区，南海、顺德由县级市改为区。' },
+        { y: 2003, m: 6, tag: '史实', title: '东平新城开始建设', desc: '佛山在东平水道以南规划建设新城，行政、体育和文化设施陆续选址这里。', fx: { grow: { region: 'xincheng', pop: 1.4, jobs: 1.4, years: 8 } } },
+        { y: 2006, m: 10, tag: '史实', title: '世纪莲体育中心落成', desc: '形如莲花的世纪莲体育中心在东平新城落成，承办广东省第十二届运动会。', fx: { demand: { lz: 1.1, months: 1 } } },
+        { y: 2009, m: 3, tag: '史实', title: '广佛同城化', desc: '广州、佛山两市签署同城化合作协议，交通、产业和公共服务开始对接。' },
+        { y: 2010, m: 11, tag: '史实', title: '史实背景：广佛线首通段开通', desc: '魁奇路至西塱的广佛线开通，是全国第一条跨城市地铁。本局的地铁由你规划，真实线路不会自动出现。' },
+        { y: 2011, m: 1, tag: '史实', title: '广珠城际铁路通车', desc: '广州至珠海的城际铁路通车，顺德、北滘等站让顺德有了城际铁路。' },
+        { y: 2016, m: 10, tag: '史实', title: '潭洲国际会展中心启用', desc: '北滘潭洲水道旁的会展中心启用，成为佛山制造业的展会中心。' },
+        { y: 2017, m: 12, tag: '史实', title: '佛山西站启用', desc: '狮山的佛山西站投入使用，贵广、南广高铁的列车在这里停靠。', task: { id: 'fs-e1', type: 'facShare', fac: 'fs_west', target: 0.15, months: 36, rewardMonths: rm(1), title: '西站旅客坐地铁', desc: '佛山西站在狮山启用，离禅城老城有十几公里。让到发旅客坐地铁接驳的比例达到 15%。' } },
+        { y: 2018, m: 12, tag: '史实', title: '史实背景：广佛线全线贯通', desc: '广佛线新城东至沥滘全线贯通，佛山新城与广州海珠直接相连。' },
+        { y: 2021, m: 12, tag: '史实', title: '史实背景：佛山地铁 2 号线一期开通', desc: '南庄至广州南站的 2 号线一期开通。' },
+        { y: 2022, m: 12, tag: '史实', title: '史实背景：佛山地铁 3 号线首通段开通', desc: '贯穿禅城、佛山新城与顺德的 3 号线首通段开通。' },
+      ],
+      // 本地历史主题任务：参考佛山的发展需求，不要求复刻真实线路走向（奖励单位：万元，1990 年价格）
+      histTasks: [
+        { id: 'fs1', appear: [1990, 6], deadline: [1999, 12], type: 'connect', reward: rw(60000), title: '禅城第一线', desc: '连接佛山站、祖庙与季华园，为佛山老城修第一条地铁。祖庙周围只能走地下，要选好走向。', anchors: [an('佛山站', 'fsz'), an('祖庙', 'zm'), an('季华园', 'jhy')] },
+        { id: 'fs2', appear: [1994, 1], deadline: [2004, 12], type: 'connect', reward: rw(70000), title: '禅桂一线', desc: '禅城和桂城之间的往来越来越多。连接祖庙、朝安、桂城与千灯湖。', anchors: [an('祖庙', 'zm'), an('朝安', 'ca'), an('桂城', 'gc'), an('千灯湖', 'qdh')] },
+        { id: 'fs3', appear: [2003, 6], deadline: [2010, 12], type: 'connect', reward: rw(80000), title: '佛山新城', desc: '东平新城开始建设，世纪莲体育中心也要落成。连接季华园、澜石与世纪莲，地铁要跨过东平水道。', anchors: [an('季华园', 'jhy'), an('澜石', 'lans'), an('世纪莲', 'sjl')] },
+        { id: 'fs4', appear: [2004, 1], deadline: [2012, 12], type: 'connect', reward: rw(80000), title: '北滘家电城', desc: '北滘的家电企业雇了几十万工人，和佛山新城之间往来频繁。连接新城东、潭洲会展一带与北滘。', anchors: [an('新城东', 'xcd'), an('潭洲会展', 'tz', 4), an('北滘', 'bjgy')] },
+        { id: 'fs5', appear: [2005, 1], deadline: [2014, 12], type: 'connect', reward: rw(80000), title: '顺德城区', desc: '大良和容桂连成一片，是顺德人口最多的地方。连接大良钟楼、顺德人民医院一带与容桂。', anchors: [an('大良钟楼', 'dlzl'), an('顺德人民医院', 'sdrm'), an('容桂', 'rg', 4)] },
+        { id: 'fs6', appear: [2008, 1], deadline: [2016, 12], type: 'connect', reward: rw(80000), title: '南海大学城与狮山', desc: '狮山的大学城和工业园离禅城很远。连接南海大学城、博爱中路与罗村。', anchors: [an('南海大学城', 'dxc'), an('博爱中路', 'bazl'), an('罗村', 'lc')] },
+        { id: 'fs7', appear: [2012, 1], deadline: [2017, 12], type: 'connect', reward: rw(70000), title: '佛山西站接驳', desc: '佛山西站将在 2017 年 12 月启用。启用前连接佛山西站、罗村与佛山站。', anchors: [an('佛山西站', 'xz'), an('罗村', 'lc'), an('佛山站', 'fsz')] },
+        { id: 'fs8', appear: [2012, 1], deadline: [2020, 12], type: 'coverage', target: 0.18, juris: 'fs', reward: rw(80000), title: '地铁覆盖近两成人口', desc: '2020 年底前，步行 15 分钟可到达地铁站的人口不低于佛山全市人口的 18%（广州的人口不计入）。佛山的人口分散在各镇，只靠一两条线做不到。' },
+      ],
+      dynTasks: [
+        { id: 'fsd1', from: [1996, 1], to: [2008, 12], type: 'connect', months: 36, reward: rw(30000), title: '乐从家具城', desc: '乐从的家具市场每天吸引大批采购商。连接乐从、世纪莲与季华园。', anchors: [an('乐从', 'lec', 4), an('世纪莲', 'sjl'), an('季华园', 'jhy')] },
+        { id: 'fsd2', from: [1998, 1], to: [2012, 12], type: 'connect', months: 36, reward: rw(30000), title: '大沥进城', desc: '大沥的铝材厂和黄岐的大型住宅区离桂城很近。连接大沥、盐步与桂城。', anchors: [an('大沥', 'dl', 4), an('盐步', 'ys'), an('桂城', 'gc')] },
+        { id: 'fsd3', from: [2004, 1], to: [2016, 12], type: 'connect', months: 36, reward: rw(32000), title: '张槎与石湾', desc: '张槎的针织厂和石湾的陶瓷厂工人多住在老城。连接张槎、石湾与祖庙。', anchors: [an('张槎', 'zc'), an('石湾', 'sw'), an('祖庙', 'zm')] },
+        { id: 'fsd4', from: [2010, 1], to: [2022, 12], type: 'connect', months: 36, reward: rw(35000), title: '容桂家电城通勤', desc: '容桂的家电厂吸引大批工人。连接容桂、大良钟楼与顺德站。', anchors: [an('容桂', 'rg', 4), an('大良钟楼', 'dlzl'), an('顺德站', 'sdz')] },
+      ],
+      // 城市策略难题（可选挑战）
+      scenarios: [
+        { id: 'fs-sc1', theme: '佛山：专业镇与多中心', title: '用有限预算串起三个中心', type: 'budgetConnect', from: [2004, 1], to: [2016, 12], months: 72, rewardMonths: rm(4), budgetX: 1.25,
+          anchors: [['祖庙', 3], ['千灯湖', 3], ['北滘公园', 4]],
+          desc: '佛山没有单一的市中心，禅城、桂城和顺德的专业镇各有就业中心，中间还隔着几条水道。用有限预算把祖庙、千灯湖和北滘连进同一张网。',
+          tips: ['先连人最多的两个中心，第三个用支线或换乘接上', '跨东平水道、潭洲水道时选最窄的江面', '各镇之间的空地可以考虑高架'] },
+        { id: 'fs-sc2', theme: '佛山：佛山新城', title: '把地铁修进新城', type: 'regionCov', from: [2008, 1], to: [2020, 12], months: 60, rewardMonths: rm(3),
+          regions: ['xincheng'], areaName: '佛山新城', target: 0.5,
+          desc: '佛山新城从一片农田长成行政、商务和居住中心。让新城一半的人步行就能到地铁站。',
+          tips: ['世纪莲和新城东一带人最密，先在这里设站', '一条南北向的线路能串起新城的大部分小区', '和禅城方向的线路换乘，比单独修长线便宜'] },
+      ],
+    };
+  })();
+  // 原佛山图任务锚点的位置校正：与 OSM 地铁站同名的锚点改用车站位置（相距 3 km 以内时）
+  (function () {
+    const ST = {}; for (const p of (CM.GEO && CM.GEO.places) || []) if (p[3] === 0 && !ST[p[0]]) ST[p[0]] = p;
+    const nearSt = function (name, x, y) { const p = ST[name.replace(/（.*?）/g, '')]; return p && Math.hypot(p[1] - x, p[2] - y) < 12 ? p : null; };
+    for (const t of FS.histTasks.concat(FS.dynTasks)) for (const a of t.anchors || []) { const p = nearSt(a.name, a.x, a.y); if (p) { a.x = p[1]; a.y = p[2]; } }
+  })();
+
+  CM.DATA = {
+    // 城市特色（traits.js，规则见《地图设计与城市特色机制.md》）。新条目加在末尾，已触发事件按序号记录（广州的条目在前，原佛山图的条目接在后面）
     traits: [
       { use: 'foresight', level: 'mid', star: true, icon: 'building', label: '珠江新城提前布局', text: '金融中心动工前就通地铁，能得到开发商出资，片区也长得更快',
         id: 'gz-zjxc', at: 'ifc', ym: [2005, 12], before: 2003, r: 7, region: 'cbd', title: '广州国际金融中心动工',
@@ -31,41 +270,65 @@ window.CM.makeGuangzhouData = function (GEO) {
       { use: 'megaEvent', level: 'mid', star: true, icon: 'flag', label: '2010 亚运会', text: '获得主办权后拨款增加，六年内要把地铁修到亚运场馆和广州塔',
         bid: { y: 2004, m: 7, title: '广州获得 2010 年亚运会主办权', desc: '亚奥理事会在多哈确定广州为 2010 年亚运会主办城市，全市的交通建设开始提速。' }, open: [2010, 11],
         why: '2004 年 7 月 1 日，亚奥理事会确定广州主办 2010 年亚运会；亚运前广州地铁进入集中开通期。' },
-      { use: 'guard', level: 'mid', label: '老城古建', guards: ['zsjnt', 'cjc', 'gxs', 'sm'], why: '中山纪念堂、陈家祠、光孝寺和沙面建筑群都是全国重点文物保护单位，老城的地铁要在附近小心绕行。' },
+      { use: 'guard', level: 'mid', label: '老城古建与祖庙', guards: ['zsjnt', 'cjc', 'gxs', 'sm', 'fs_zumiao', 'fs_nfgz', 'fs_liangyuan', 'fs_qinghui'],
+        why: '中山纪念堂、陈家祠、光孝寺、沙面建筑群与佛山祖庙、南风古灶、梁园都是全国重点文物保护单位，顺德清晖园是岭南名园，附近的地铁要走地下并小心施工。' },
       { use: 'transition', level: 'light', label: '芳村：广钢外迁', region: 'fangcun',
         close: { y: 2013, m: 6, title: '广钢白鹤洞基地停产', desc: '2013 年前后，白鹤洞的广州钢铁基地停产外迁，周边开始转向住宅和商业开发。' }, replan: [{ year: 2014, region: 'fangcun', plan: 'mix' }],
         why: '广钢白鹤洞基地 2010 年代初停产外迁，旧厂区改作城市开发用地。' },
       { use: 'carLimit', level: 'light', label: '2012 年牌照调控', on: { y: 2012, m: 7, title: '广州实行中小客车指标调控', desc: '7 月起，广州新增中小客车要通过摇号或竞价取得指标。' }, why: '广州自 2012 年 7 月起实行中小客车总量调控。' },
-      { use: 'crossing', label: '珠江', why: '珠江把老城与海珠分开，越江段的造价明显更高。' },
-      { use: 'scenic', label: '白云山', why: '白云山风景区与火炉山森林公园不能开发。' },
+      { use: 'crossing', label: '珠江与河网', why: '珠江把广州老城与海珠分开；东平水道、潭洲水道、顺德水道和大量河涌穿过佛山，越江、跨河段的造价明显更高。' },
+      { use: 'scenic', label: '白云山与西樵山', why: '白云山风景区、火炉山森林公园与西樵山国家级风景名胜区不能开发，线路要绕行或从地下穿过。' },
       { use: 'hubMove', label: '旧白云机场', why: '2004 年 8 月新白云机场启用，旧机场关闭后改建白云新城。' },
       { use: 'finance', flavor: 'cn' },
-    ],
-    city: '广州',
+    ].concat(FS.traits, [
+      { use: 'dualCity', icon: 'bridge', label: '广佛一图两城', text: '广州和佛山在同一张地图上，共用一个资金账户；地铁不设市界，线路可以从广州直接修到佛山、列车直通',
+        why: '广州与佛山陆地相连，2009 年两市签署同城化协议，2010 年开通的广佛线是全国第一条跨城市地铁；两城每天有上百万人次往来。' },
+    ]),
+    city: '广州—佛山', festivals: ['spring', 'lantern', 'midautumn', 'guoqing'],   // 节日装饰（v3.4，只是画面，见 festivals.js）
+    // 一图两城（juris.js）：片区写 juris: 'fs' 的属于佛山，其余属于广州；地铁不设市界（open），两城各按自己的人口与岗位曲线增长（pop / jobs）。
+    // 人口曲线：广州为原广州图的曲线（v3.1 按普查口径抬高、v3.2 扣掉佛山地带、v3.5 计入南沙与花都西部），佛山为原佛山图的曲线（禅城、南海、顺德与三水东部）；
+    // bridgeYear：名称表里没有的跨江桥梁的默认通车年份（佛山的河涌桥 1990 年已在，广州的按 2000 年）
+    juris: {
+      open: true,
+      list: [
+        { id: 'gz', name: '广州', sys: '广州地铁', cost: 1, ops: 1, fare: 1, generic: true,
+          pop: [[1990, 4.47e6], [1995, 5.37e6], [2000, 7.31e6], [2005, 9.07e6], [2010, 11.27e6], [2015, 13.36e6], [2020, 15.86e6], [2030, 17.63e6], [2045, 18.77e6], [2070, 19.45e6], [2300, 19.92e6]],
+          jobs: [[1990, 0.5], [2000, 0.55], [2010, 0.59], [2020, 0.62], [2030, 0.63]] },
+        { id: 'fs', name: '佛山', sys: '佛山地铁', cost: 1, ops: 1, fare: 1, generic: true, bridgeYear: 1990,
+          pop: [[1990, 2.68e6], [1995, 3.36e6], [2000, 4.5e6], [2005, 5.25e6], [2010, 6.04e6], [2015, 6.84e6], [2020, 8.03e6], [2030, 8.79e6], [2045, 9.33e6], [2070, 9.65e6], [2300, 9.87e6]],
+          jobs: [[1990, 0.52], [2000, 0.58], [2010, 0.6], [2020, 0.6], [2040, 0.6]] },
+      ],
+      def: 'gz',
+      // 跨城出行相对同城的去向倍数（估算）：1990 年代两地之间只有广佛公路与少数大桥，2009 年同城化后往来明显增加。
+      // 校准（实测）：2015 年广佛之间约 165 万人次/日，与原双城互联的跨市客流模型（约 149 万）和公开报道的量级相当
+      cross: [[1990, 0.2], [2000, 0.28], [2009, 0.36], [2015, 0.4], [2020, 0.43], [2040, 0.48]],
+      hubCross: 1,
+    },
 
     // 发展阶段：[截止年份（不含）, 名称]；史料截止年份（CFG.growth.histEnd）前的最后阶段为 stageLast
     stages: [[1997, '起步期（无地铁时代）'], [2005, '扩张期'], [2011, '亚运建设期']], stageLast: '网络化时期',
     // 历史发展阶段（v2.2，eras.js）：summary 中「史实」为可查证的史实，「估算」为模型设定的发展倾向；grow 为片区人口 / 就业增长权重倍数（只改变增长去向，
-    // 不改变人口与岗位总量），relocate 为每月疏解比例，corridors 为片区间通勤与购物去向倍数，demand 为出行强度与距离倍数，goals 为阶段目标（本城任务）
+    // 不改变人口与岗位总量），relocate 为每月疏解比例，corridors 为片区间通勤与购物去向倍数，demand 为出行强度与距离倍数，goals 为阶段目标（本城任务）。
+    // 合图（v3.9）：阶段按广州的划分，原佛山图各阶段的片区增长倾向、疏解与走廊按与本阶段重叠的年数加权并入，佛山的阶段目标保留原来的发布时间
     eras: (function () {
       const pt = function (name, lat, lon, r) { const p = ll(lat, lon); return { name: name, x: p[0], y: p[1], r: r || 3 }; };
       const OLD = pt('老城（公园前）', 23.1296, 113.2648), THW = pt('天河（体育西路）', 23.1350, 113.3210), ZJ = pt('珠江新城（花城大道）', 23.1190, 113.3240),
         HZG = pt('海珠广场', 23.1190, 113.2700), JNX = pt('江南西', 23.1010, 113.2710), PY = pt('番禺（市桥）', 22.9440, 113.3560, 4), DS = pt('大石', 23.0040, 113.3080),
         PZ = pt('琶洲', 23.1030, 113.3640), KXC = pt('科学城', 23.1660, 113.4420, 5), GZS = pt('广州南站', 22.9890, 113.2690);
-      return [
+      const E = [
         { id: 'gz-e1', from: 1990, name: '起步期（无地铁时代）', tag: '史实',
-          summary: '史实：城市集中在越秀、荔湾、东山与海珠北部，1987 年六运会带动天河体育中心一带成为新区；出行以公交与自行车为主，尚无地铁。估算：就业开始向天河西扩散，老城人口增长放缓。',
+          summary: '史实：城市集中在越秀、荔湾、东山与海珠北部，1987 年六运会带动天河体育中心一带成为新区；出行以公交与自行车为主，尚无地铁。佛山市区（祖庙、石湾）与南海、顺德两县各自发展，1992 年顺德、南海撤县设市，家电、家具、陶瓷、铝材各有自己的专业镇。估算：就业开始向天河西扩散，老城人口增长放缓；佛山的岗位分散在禅城、桂城、大良和各专业镇，跨镇出行不多。',
           grow: { pop: { oldcity: 0.8, tianhe_w: 1.6, haizhu_n: 1.2, sanyuanli: 1.2, fangcun: 1.1 }, jobs: { oldcity: 1.0, tianhe_w: 1.8, huangpu: 1.3, kaifaqu: 1.4 } },
           demand: { decayHW: 0.9 }, corridors: [{ a: 'oldcity', b: 'tianhe_w', f: 1.15 }],
           goals: [{ id: 'gz-g1', type: 'connect', months: 48, reward: 40000, title: '老城与天河', desc: '新区在天河体育中心一带形成，老城到天河的公交十分拥挤。用地铁连接公园前与体育西路一带。', anchors: [OLD, THW] }] },
         { id: 'gz-e2', from: 1997, name: '扩张期', tag: '史实',
-          summary: '史实：珠江新城 1993 年起规划开发，广州东站 1996 年建成，2000 年番禺撤市设区。估算：岗位继续向天河集中，海珠中南部、天河东与天河北成为主要的新增居住地，跨江通勤增加。',
+          summary: '史实：珠江新城 1993 年起规划开发，广州东站 1996 年建成，2000 年番禺撤市设区；2002 年底佛山设禅城、南海、顺德、三水、高明五区，东平新城开始规划。估算：岗位继续向天河集中，海珠中南部、天河东与天河北成为主要的新增居住地，跨江通勤增加；佛山的专业镇继续扩张，禅城与顺德之间的往来增加。',
           grow: { pop: { haizhu_s: 1.4, tianhe_e: 1.4, tianhe_n: 1.3, oldcity: 0.7 }, jobs: { tianhe_w: 1.8, cbd: 1.6, tianhe_e: 1.3, oldcity: 0.8 } },
           relocate: { jobs: { oldcity: 0.0006 } },
           corridors: [{ a: 'oldcity', b: 'tianhe_w', f: 1.2 }, { a: 'haizhu_n', b: 'oldcity', f: 1.12 }, { a: 'haizhu_s', b: 'tianhe_w', f: 1.12 }],
           goals: [{ id: 'gz-g2', type: 'connect', months: 48, reward: 40000, title: '跨江通勤', desc: '海珠的居民每天过江到老城与天河上班。用地铁连接海珠广场、江南西与公园前一带。', anchors: [HZG, JNX, OLD] }] },
         { id: 'gz-e3', from: 2005, name: '亚运建设期', tag: '史实',
-          summary: '史实：2004 年新白云机场启用、大学城投入使用，2010 年 1 月广州南站启用、11 月举办亚运会，珠江新城中轴线成形。估算：中央商务区快速成长，番禺北部成为大型居住区，老城开始疏解。',
+          summary: '史实：2004 年新白云机场启用、大学城投入使用，2010 年 1 月广州南站启用、11 月举办亚运会，珠江新城中轴线成形；2006 年世纪莲体育中心落成，2007 年前后千灯湖设立金融高新技术服务区，2009 年广佛签署同城化协议。估算：中央商务区快速成长，番禺北部成为大型居住区，老城开始疏解；桂城、千灯湖与芳村之间的通勤快速增长。',
           grow: { pop: { panyu_n: 1.6, panyu_e: 1.3, haizhu_s: 1.3, baiyun_n: 1.3, tonghe: 1.2, huadu: 1.3, huadong: 1.3, oldcity: 0.6 }, jobs: { cbd: 2.4, tianhe_w: 1.4, pazhou: 1.6, unicity: 1.5, luogang: 1.5, huadong: 1.4, oldcity: 0.8 } },
           relocate: { jobs: { oldcity: 0.001 }, pop: { oldcity: 0.0005 } },
           demand: { sc: 1.08, decayHW: 1.1, hub: 1.1 },
@@ -73,7 +336,7 @@ window.CM.makeGuangzhouData = function (GEO) {
           goals: [{ id: 'gz-g3', type: 'connect', months: 48, reward: 45000, title: '新旧中心联系', desc: '珠江新城成为新的中央商务区，与老城之间的商务往来频繁。用地铁连接公园前与珠江新城。', anchors: [OLD, ZJ] },
             { id: 'gz-g4', type: 'connect', months: 48, reward: 45000, title: '番禺北上通勤', desc: '番禺北部的大型社区每天有大量居民到天河上班。用地铁连接市桥、大石与珠江新城。', anchors: [PY, DS, ZJ] }] },
         { id: 'gz-e4', from: 2011, name: '网络化时期', tag: '史实',
-          summary: '史实：亚运会后广州南站与高铁带动番禺发展，琶洲会展片区与科学城持续成长。估算：就业从珠江新城向琶洲、科学城等副中心扩散，外围居住区的长距离通勤增加。',
+          summary: '史实：亚运会后广州南站与高铁带动番禺发展，琶洲会展片区与科学城持续成长；佛山新城成片开发，2016 年潭洲会展中心、2017 年佛山西站启用。估算：就业从珠江新城向琶洲、科学城等副中心扩散，外围居住区的长距离通勤增加；佛山的专业镇转向智能制造，狮山、北滘的岗位继续增长。',
           grow: { pop: { panyu_n: 1.4, baiyun_n: 1.3, longdong: 1.2, tianhe_ne: 1.2, huangpu: 1.2, huadu: 1.3, renhe: 1.2, zskc: 1.5, oldcity: 0.6 }, jobs: { cbd: 1.6, pazhou: 2.0, luogang: 1.8, panyu_n: 1.3, zskc: 1.6, yonghe: 1.3, oldcity: 0.8 } },
           relocate: { jobs: { oldcity: 0.0008 } },
           demand: { sh: 1.05, lz: 1.08, decayHW: 1.15 },
@@ -82,27 +345,49 @@ window.CM.makeGuangzhouData = function (GEO) {
             { id: 'gz-g6', type: 'connect', months: 48, reward: 50000, title: '科学城通勤', desc: '科学城的岗位快速增长，但距离中心较远。用地铁连接科学城与天河。', anchors: [KXC, THW] },
             { id: 'gz-g7', type: 'connect', months: 36, reward: 40000, title: '南站枢纽接驳', desc: '高铁旅客从广州南站进入市区。用地铁连接广州南站与珠江新城。', anchors: [GZS, ZJ] }] },
         { id: 'gz-e5', from: 2021, name: '模拟未来', tag: '模拟',
-          summary: '模拟：此后的发展按模型推演，不代表真实历史。估算：就业继续向科学城、番禺与琶洲等副中心扩散，老城保持稳定。',
-          grow: { pop: { panyu_e: 1.4, foshan: 1.3, baiyun_w: 1.2, zskc: 1.4, oldcity: 0.7 }, jobs: { luogang: 1.5, panyu_n: 1.4, pazhou: 1.3, cbd: 1.2, zskc: 1.4, oldcity: 0.7 } },
+          summary: '模拟：此后的发展按模型推演，不代表真实历史。估算：就业继续向科学城、番禺与琶洲等副中心扩散，老城保持稳定；佛山新城、狮山与北滘继续成长，禅城老城保持稳定。',
+          grow: { pop: { panyu_e: 1.4, baiyun_w: 1.2, zskc: 1.4, oldcity: 0.7 }, jobs: { luogang: 1.5, panyu_n: 1.4, pazhou: 1.3, cbd: 1.2, zskc: 1.4, oldcity: 0.7 } },
           relocate: { jobs: { oldcity: 0.0005 } },
           demand: { lz: 1.1, decayHW: 1.15 },
           corridors: [{ a: 'cbd', b: 'luogang', f: 1.2 }, { a: 'panyu_n', b: 'cbd', f: 1.3 }] },
       ];
+      // 原佛山图的阶段并入：片区倾向按重叠年数加权的几何平均，疏解按重叠比例，走廊按重叠比例取幂；阶段目标放进其开始年份所在的阶段，发布时间不变
+      E.forEach(function (e, k) {
+        const a = e.from, b = k + 1 < E.length ? E[k + 1].from : a + 15;
+        const w = FS.eras.map(function (f, i) { const fb = i + 1 < FS.eras.length ? FS.eras[i + 1].from : 2300; return Math.max(0, Math.min(b, fb) - Math.max(a, f.from)) / (b - a); });
+        for (const key of ['pop', 'jobs']) {
+          const acc = {}; FS.eras.forEach(function (f, i) { if (!w[i]) return; const m = (f.grow && f.grow[key]) || {}; for (const id in m) acc[id] = (acc[id] || 0) + w[i] * Math.log(m[id]); });
+          e.grow[key] = Object.assign({}, e.grow[key]); for (const id in acc) e.grow[key][id] = +Math.exp(acc[id]).toFixed(3);
+        }
+        FS.eras.forEach(function (f, i) {
+          if (!w[i]) return;
+          for (const key in f.relocate || {}) { e.relocate = e.relocate || {}; e.relocate[key] = Object.assign({}, e.relocate[key]); for (const id in f.relocate[key]) e.relocate[key][id] = +((e.relocate[key][id] || 0) + w[i] * f.relocate[key][id]).toFixed(6); }
+          e.corridors = (e.corridors || []).concat((f.corridors || []).map(function (c) { return { a: c.a, b: c.b, f: +Math.pow(c.f, w[i]).toFixed(3) }; }));
+        });
+      });
+      FS.eras.forEach(function (f, i) {
+        let k = 0; while (k + 1 < E.length && E[k + 1].from <= f.from) k++;
+        const to = i + 1 < FS.eras.length ? FS.eras[i + 1].from : null;
+        for (const gl of f.goals || []) E[k].goals = (E[k].goals || []).concat([Object.assign({}, gl, to ? { from: f.from, to: to } : { from: f.from })]);
+      });
+      return E;
     })(),
     // 开局简报：开局时这座城市的交通格局（新开存档时显示）
     briefing: {
-      lead: '1990 年的广州还没有地铁。城市集中在珠江北岸的老城与刚刚起步的天河，公交与自行车是主要的出行方式，过江依靠几座大桥和轮渡。',
-      modes: [['metro', '地铁', '尚无地铁，你将规划这座城市的第一条线路。'], ['bus', '公交与自行车', '公交线路拥挤，自行车是通勤主力，高峰时老城道路拥堵。'], ['bridge', '过江', '珠江上只有海珠桥、人民桥、广州大桥等少数桥梁与轮渡，珠江隧道 1993 年才通车。'], ['rail', '铁路', '广州站与天河站承担对外铁路交通。列车本身不参与模拟，但火车站会产生市内接驳出行，地面铁路会阻隔步行。']],
+      lead: '1990 年的广州和佛山都还没有地铁。广州集中在珠江北岸的老城与刚刚起步的天河；佛山市区挤在祖庙和石湾一带，南海、顺德还是两个县，专业镇遍地开花。两座城市在同一张地图上，共用一个资金账户。',
+      modes: [['metro', '地铁', '两座城市都还没有地铁。真实的广州地铁 1997 年、广佛线 2010 年才开通，本局由你规划，真实线路不会自动出现。'], ['bus', '公交、自行车与摩托车', '广州的公交线路拥挤，自行车是通勤主力；佛山镇与镇之间靠公路和中巴，摩托车是很多人通勤的工具。'],
+        ['bridge', '过江', '珠江上只有海珠桥、人民桥、广州大桥等少数桥梁与轮渡，珠江隧道 1993 年才通车；佛山的东平水道、潭洲水道、顺德水道把城区切开。'], ['rail', '铁路', '广州站、天河站与佛山站承担对外铁路交通。列车本身不参与模拟，但火车站会产生市内接驳出行，地面铁路会阻隔步行。'],
+        ['map', '广佛两城', '广州和佛山在同一张地图上，地铁不设市界：线路可以从广州直接修到佛山、列车直通，两城的造价、运营费和票价相同。两城各按自己的人口增长，跨城出行比同城少，广佛同城化后逐步增加。']],
     },
     // 数据来源与真实性说明（日期页）：[标签, 样式, 说明]
     dataNote: [
-      ['真实地理', 'hist', '珠江水系与湖泊、道路与桥梁、铁路、公园与山林、行政区（街道）边界、地名与地标场地均来自 OpenStreetMap（© OpenStreetMap 贡献者，ODbL），按 250 m 网格投影。'],
-      ['史实参考', 'hist', '主要道路与桥梁的通车年份、地标落成年份、区域开发年份、历史参考任务（参考广州地铁各线开通年份）。未列出年份的道路随所在区域开放出现。'],
-      ['估算', 'est', '1990 年人口与就业分布、1990–2020 年人口增长曲线、出行率、时间价值、汽车拥有水平、造价与运营费用。'],
-      ['模拟', 'sim', '2020 年之后的人口增长、新道路与区域开发、居民出行选择、道路拥堵、客流与财政结果。'],
-      ['', '', '本游戏仅模拟汽车与地铁等已约定内容，不包含完整现实交通系统，模拟结果不得作为真实广州交通规划预测。'],
+      ['真实地理', 'hist', '珠江水系与东平水道等河网、湖泊、道路与桥梁、铁路、公园与山林、行政区（街道、镇）边界、地名与地标场地均来自 OpenStreetMap（© OpenStreetMap 贡献者，ODbL），按 250 m 网格投影。'],
+      ['史实参考', 'hist', '主要道路与桥梁的通车年份、地标落成年份、区域开发年份、撤县设市与设区、佛山新城与金融高新区建设、专业镇产业的兴起、历史参考任务（参考广州地铁与广佛线的发展时间）。未列出年份的道路随所在区域开放出现。'],
+      ['估算', 'est', '1990 年人口与就业分布、两城 1990–2020 年的人口增长曲线、广佛之间的跨城出行比例、出行率、时间价值、汽车拥有水平、造价与运营费用。'],
+      ['模拟', 'sim', '2020 年之后的人口增长、新道路与区域开发、居民出行选择、道路拥堵、客流与财政结果；真实的广州地铁、佛山地铁与广佛线不会自动出现。'],
+      ['', '', '本游戏仅模拟汽车与地铁等已约定内容，不包含完整现实交通系统，模拟结果不得作为真实广州、佛山交通规划预测。'],
     ],
-    taskNote: '历史参考任务参考广州地铁的实际发展时间，但不要求按真实线路走向建设，只需满足目标描述。',
+    taskNote: '历史参考任务参考广州地铁与佛山 1990 年起的发展需求，不要求按真实线路走向建设，只需满足目标描述。',
     // 城市策略难题（v2.3，可选挑战）：针对本城地理与年代的规划取舍；锚点为 [地名, 半径（格）]，预算 = 直线地下线粗估 × budgetX
     scenarios: [
       { id: 'gz-sc1', theme: '广州：老城与天河双中心', title: '用有限预算串起老城与天河', type: 'budgetConnect', from: [1992, 1], to: [2005, 12], months: 60, rewardMonths: 3, budgetX: 1.15,
@@ -113,7 +398,7 @@ window.CM.makeGuangzhouData = function (GEO) {
         anchors: [['客村', 3], ['市桥', 4]],
         desc: '番禺是广州最大的居住新区，与市区之间隔着珠江的几条水道，每过一次江都要多花一笔。怎么过江、过几次，决定了这条线贵不贵。',
         tips: ['先找出最窄的江面', '过江可以用桥（高架），通常比隧道便宜', '番禺人少的路段先少设站，以后再插站'] },
-    ],
+    ].concat(FS.scenarios),
     // 旧白云机场（v2.2 补齐）：机场路与白云大道南之间、三元里以北到黄石路一带；3380 m 跑道按北偏东走向近似（OSM 已无旧机场数据，位置为近似）
     airport: { name: '旧白云机场', closeYear: 2004, buildable: 'underground', runway: [ll(23.1680, 113.2610), ll(23.1975, 113.2735)] },
     // 新白云机场跑道（v2.9，OSM 坐标）：东西两条 2004 年 8 月启用；第三跑道（东侧）2015 年 2 月、第四跑道（西侧）2025 年 1 月、第五跑道 2025 年 10 月启用（史实）
@@ -125,7 +410,8 @@ window.CM.makeGuangzhouData = function (GEO) {
       { a: ll(23.3547931, 113.3192126), b: ll(23.3864914, 113.3277609), from: 2025.8 },
     ],
 
-    // 区域：按街道（OSM 行政区界）组合；district 为街道缺失时按所属区归入。open 为参考开放年份（null 表示不开放建设）
+    // 区域：按街道（OSM 行政区界）组合；district 为街道缺失时按所属区归入。open 为参考开放年份（null 表示不开放建设）。
+    // 广州的片区在前，佛山的片区（juris: 'fs'）接在后面；两城以外的东莞、中山、江门写 foreign
     regions: [
       { id: 'bys', name: '白云山风景区', geo: { reserve: '白云山风景名胜区' }, open: null, scenic: true, relief: 380 },   // relief：三维山体的最高高度（米），0 为平地
       { id: 'hls', name: '火炉山森林公园', geo: { park: '火炉山森林公园' }, open: null, scenic: true, relief: 320 },
@@ -152,7 +438,6 @@ window.CM.makeGuangzhouData = function (GEO) {
       { id: 'tianhe_ne', name: '天河东北（棠下·珠村·新塘）', streets: ['棠下街道', '凤凰街道', '新塘街道', '珠吉街道'], open: 2003, plan: 'mix', growK: [1.8, 1.2], pop: 7.75e6 },
       { id: 'unicity', name: '广州大学城（小谷围岛）', streets: ['小谷围街道'], open: 2004, plan: 'campus', pop: 8.85e6, note: '2004 年大学城启用（史实）' },
       { id: 'luogang', name: '萝岗·科学城', streets: ['联和街道', '萝岗街道', '长岭街道'], open: 2005, plan: 'ind', pop: 8.45e6 },
-      { id: 'foshan', name: '佛山（南海·顺德·禅城·三水）', streets: ['大沥镇', '桂城街道', '里水镇', '陈村镇'], district: ['南海区', '顺德区', '禅城区', '三水区'], open: null, empty: true, passOnly: true, lockNote: '佛山市（同一存档）：画面里直接建设，镜头移过去自动切换到佛山', note: '2010 年广佛线开通，广佛同城（史实）' },
       { id: 'panyu_e', name: '番禺东（新造·化龙）', streets: ['新造镇', '化龙镇', '石楼镇', '石碁镇'], open: 2010, plan: 'res', growK: [0.7, 1], pop: 9.95e6 },
       // v2.9 地图向北、向东扩大：新片区只用完全落在新增范围内的街道；跨接缝的太和、江高、龙归、大源等仍按白云区归入白云北，原有范围内每一格的归属不变
       { id: 'newair', name: '新白云机场', poly: [[23.4317, 113.2690], [23.4317, 113.3230], [23.3930, 113.3330], [23.3500, 113.3250], [23.3500, 113.3050], [23.3700, 113.2780], [23.3760, 113.2690]].map(function (p) { return ll(p[0], p[1]); }), open: null, hub: true, empty: true, lockNote: '民用机场照常运营，用地不开发', note: '2004 年 8 月启用（史实）；重要交通枢纽：范围内可以地下设站与地下穿越' },
@@ -162,18 +447,18 @@ window.CM.makeGuangzhouData = function (GEO) {
       { id: 'zskc', name: '中新广州知识城', streets: ['九佛街道', '龙湖街道'], open: 2010, plan: 'newtown', pop: 9.95e6, note: '2010 年 6 月知识城起步区奠基（史实）' },
       { id: 'yonghe', name: '永和·新龙', streets: ['永和街道', '新龙镇'], open: 2000, plan: 'ind', pop: 6.55e6 },
       { id: 'zengcheng', name: '增城西（新塘·永宁）', streets: ['新塘镇', '永宁街道', '中新镇'], open: 2014, plan: 'resind', growK: [3, 2], pop: 11.3e6, note: '2014 年增城撤市设区（史实）' },
+      // foreign（v3.5）：既不属于广州也不属于佛山的邻近城市，广佛市界不在这里画
       { id: 'dongguan', name: '东莞（麻涌·沙田）', streets: ['麻涌镇', '沙田镇'], open: null, empty: true, passOnly: true, foreign: true, lockNote: '东莞市，不在本图开放范围：线路可以穿过，不能设站' },
-      // 广州图向南扩大 76 格、向西扩大 92 格，新增南沙北部、番禺南部与花都西部。
-      // 沙湾、桥南仍按番禺区归入番禺，石楼、石碁仍归番禺东
+      // v3.5 地图向南扩大 76 格、向西扩大 92 格：南沙北部、番禺南部与花都西部。沙湾、桥南仍按番禺区归入番禺，石楼、石碁仍归番禺东
       { id: 'nansha', name: '南沙（黄阁·南沙街·横沥）', streets: ['南沙街道', '黄阁镇', '横沥镇', '珠江街道', '港湾街道'], open: 2005, plan: 'newtown', pop: 8.9e6, note: '1993 年设南沙经济技术开发区，2005 年 4 月设南沙区，2012 年国务院批复南沙新区（史实）' },
       { id: 'dongchong', name: '东涌·大岗·榄核', streets: ['东涌镇', '大岗镇', '榄核镇'], open: 2012, plan: 'res', pop: 11.0e6, note: '原属番禺，2012 年划归南沙区（史实）' },
       { id: 'huadu_w', name: '花都西部（炭步·赤坭·狮岭·秀全）', streets: ['炭步镇', '赤坭镇', '狮岭镇', '秀全街道'], open: 2000, plan: 'resind', pop: 6.55e6, note: '2000 年花都撤市设区（史实）；狮岭的皮具、炭步与赤坭的工业园是花都西部的就业中心' },
       { id: 'zhongshan', name: '中山（黄圃·东凤）', streets: ['黄圃镇', '东凤镇'], open: null, empty: true, passOnly: true, foreign: true, lockNote: '中山市，不在本图开放范围：线路可以穿过，不能设站' },
       { id: 'jiangmen', name: '江门（鹤山·蓬江）', district: ['鹤山市', '蓬江区'], open: null, empty: true, passOnly: true, foreign: true, lockNote: '江门市，不在本图开放范围：线路可以穿过，不能设站' },
-    ],
+    ].concat(FS.regions),
     defaultRegion: { id: 'outer', name: '外围地区', open: 2015, plan: 'res', pop: 12.25e6 },
     // 片区设施（商业中心、区域医院、文体公园）出现门槛的人口基准：保持扩图前 2020 年的全图人口，原有片区不因 v2.9 扩图推迟出现（见 facility.js）；
-    // v3.1 平衡抬高人口曲线后按 2020 年的比例（约 1.28 倍）同步放大，片区设施出现的时机不变
+    // v3.1 平衡抬高人口曲线后按 2020 年的比例（约 1.28 倍）同步放大，片区设施出现的时机不变。佛山的片区写自己的基准（原佛山图的值）
     facPopRef: 11.7e6,
 
     plans: {
@@ -231,14 +516,14 @@ window.CM.makeGuangzhouData = function (GEO) {
       // v3.5 向西扩大：花都西部的镇（1990 年估算）
       Object.assign((function () { const p = ll(23.3354, 113.1155); return { x: p[0], y: p[1] }; })(), { pop: 3000, jobs: 1500, r: 0.8 }),  // 炭步
       Object.assign((function () { const p = ll(23.3872, 113.0783); return { x: p[0], y: p[1] }; })(), { pop: 2500, jobs: 1500, r: 0.8 }),  // 赤坭
-    ],
+    ].concat(FS.centers),
     rural: { pop: 700, jobs: 120 },
 
     // 道路通车年份（参考）：按名称匹配 OSM 道路；未列出的道路随所在区域开放（老城区视为 1990 年前已有）
     // 铁路通车年份（线路名或前缀 → 年份，或 [通车, 停运]）：开局后才通车或停运的线路，按公开通车时间整理
     railYears: { '广州东环城际线': 2024, '广惠城际线': 2017, '京广高速线': 2009, '荔南联络线': 2009, '贵广客专线': 2014, '南广线': 2014, '江荔联络线': 2018, '广珠城际线': 2011, '广清城际线': 2020, '花广联络线': 2020, '广肇城际线': 2016, '广深港高速线': 2011, '广南联络线': 2010, '广湛高速线': 2027,
-      '南沙港线': 2021, '广州地铁18号线': 2021, '广州地铁22号线': 2022, '穗深城际线': 2019 },   // v3.5：南沙港铁路 2021 年 6 月通车；18、22 号线在 OSM 里标作普通铁路，2021 年 9 月、2022 年 3 月开通；穗深城际 2019 年 12 月通车
-    roadYears: {
+      '南沙港线': 2021, '广州地铁18号线': 2021, '广州地铁22号线': 2022, '穗深城际线': 2019, '广珠线': 2012 },   // v3.5：南沙港铁路 2021 年 6 月通车；18、22 号线在 OSM 里标作普通铁路，2021 年 9 月、2022 年 3 月开通；穗深城际 2019 年 12 月通车；广珠铁路取原佛山图的年份
+    roadYears: Object.assign({
       '内环路': 2000, '广园快速路': 1997, '华南快速干线': 1999, '华南快速路': 1999, '新光快速路': 2006, '南沙港快速路': 2004, '广州大道': 1990,
       '广州环城高速公路': 1999, '北二环高速公路': 2002, '广深高速公路': 1997, '广佛高速公路': 1989, '机场高速公路': 2002, '广州机场高速公路': 2002,
       '东风路': 1990, '环市路': 1990, '中山大道': 1990, '黄埔大道': 1990, '天河北路': 1993, '天河路': 1990, '新港路': 1990, '科韵路': 2000, '临江大道': 2010,
@@ -247,8 +532,8 @@ window.CM.makeGuangzhouData = function (GEO) {
       '龙洞路': 2003, '金沙洲大桥': 2005, '芳村大道': 1990, '花地大道': 2000, '鹤洞路': 1998, '东晓南路': 1995, '南洲路': 1998, '新滘路': 1998, '艺苑路': 1998,
       '大学城外环西路': 2004, '大学城外环东路': 2004, '大学城中环西路': 2004, '大学城中环东路': 2004, '番禺大道': 2001, '迎宾路': 1995, '兴南大道': 2006,
       '南沙港快速': 2004, '莞佛高速': 2019,   // v3.5 向南扩大：OSM 里南沙港快速路写作「南沙港快速」；莞佛高速的南沙大桥（原虎门二桥）2019 年 4 月通车
-    },
-    // 桥梁与隧道通车年份（名称包含即匹配）；未列出的跨江桥梁默认 2000 年
+    }, FS.roadYears),
+    // 桥梁与隧道通车年份（名称包含即匹配）；未列出的跨江桥梁默认 2000 年（佛山按 juris 的 bridgeYear，1990 年）
     bridgeYears: {
       '海珠桥': 1933, '人民桥': 1967, '珠江大桥': 1960, '广州大桥': 1985, '海印桥': 1988, '洛溪大桥': 1988, '江湾大桥': 1998, '解放大桥': 1998, '鹤洞大桥': 1998,
       '华南大桥': 1998, '丫髻沙大桥': 2000, '琶洲大桥': 2006, '猎德大桥': 2009, '新光大桥': 2006, '黄埔大桥': 2008, '珠江隧道': 1993, '洲头咀隧道': 2015,
@@ -308,7 +593,7 @@ window.CM.makeGuangzhouData = function (GEO) {
     ],
 
     // 重要设施（v1.9，见 facility.js）：位置按真实地理（近似）、启用/停用年份为史实参考；规模均为估算——
-    // 枢纽 pax 为市内接驳出行（汽车 + 地铁，到达与离开合计，万人次/日），其他 w 为占全市同类出行吸引的比例。
+    // 枢纽 pax 为市内接驳出行（汽车 + 地铁，到达与离开合计，万人次/日），其他 w 为占全市同类出行吸引的比例（合图后按本城约占全图的份额换算，见下方）。
     // 长隆等地图范围外的设施不模拟；新白云机场 v2.9 起在图内（地图向北扩大到花都）。
     facilities: [
       { id: 'gz_rail', n: '广州火车站', t: 'rail', lm: 'gzzhan', pax: [[1974, 4], [1990, 7], [1996, 9], [2005, 11], [2010, 12], [2016, 9], [2030, 8]] },
@@ -366,9 +651,9 @@ window.CM.makeGuangzhouData = function (GEO) {
       ['白云', ['三元里街道', '棠景街道', '景泰街道', '同德街道', '黄石街道']], ['黄埔', ['黄埔街道', '鱼珠街道', '红山街道', '文冲街道', '大沙街道']],
       ['芳村', ['石围塘街道', '东漖街道', '茶滘街道', '海龙街道', '花地街道', '冲口街道']], ['番禺', ['大石街道', '钟村街道', '南村镇', '石壁街道']],
       ['萝岗', ['萝岗街道', '联和街道']], ['大学城', ['小谷围街道']],
-    ],
+    ].concat(FS.districtLabels),
 
-    // 城市发展事件（tag：史实 / 估算 / 模拟）
+    // 城市发展事件（tag：史实 / 估算 / 模拟）。只能在末尾追加（已发生记录按序号保存）：广州的纪事在前，原佛山图的纪事接在后面（v3.9）
     events: [
       { y: 1990, m: 1, tag: '史实', title: '1990 年的广州', desc: '城市集中在越秀、荔湾、东山及海珠北部，尚无地铁。' },
       { y: 1993, m: 1, tag: '史实', title: '珠江新城开始开发', desc: '天河南部规划新的中央商务区。', fx: { grow: { region: 'cbd', jobs: 1.5, years: 6 } } },
@@ -389,7 +674,7 @@ window.CM.makeGuangzhouData = function (GEO) {
       { y: 2014, m: 2, tag: '史实', title: '增城撤市设区', desc: '增城市改为广州市增城区，新塘一带与黄埔、天河的联系更加紧密。', task: { id: 'gz-e3', type: 'regionCov', regions: ['zengcheng'], areaName: '新塘·永宁', target: 0.2, months: 72, gate: 'reach', rewardMonths: 1.2, title: '新塘进城', desc: '增城撤市设区，新塘和永宁成了广州的新城区，居民进城要换几趟车。让这一带两成的居民步行就能到地铁站。' } },
       { y: 2018, m: 4, tag: '史实', title: '白云机场 T2 航站楼启用', desc: '白云机场的旅客吞吐能力大幅提升，往返机场的出行随之增加。' },
       { y: 2025, m: 10, tag: '史实', title: '白云机场 T3 航站楼与第五跑道投运', desc: '白云机场进入五条跑道、三座航站楼同时运行的时期。' },
-    ],
+    ].concat(FS.events),
 
     // 历史参考任务（锚点按真实地名定位）
     histTasks: [
@@ -418,9 +703,9 @@ window.CM.makeGuangzhouData = function (GEO) {
         anchors: [anchor('大学城', '大学城北', 8, 73.9, 68.6), anchor('天河东部或琶洲', '琶洲', 10, 66.5, 50.4)],
       },
       {
-        id: 'h5', appear: [2005, 1], deadline: [2010, 11], type: 'coverage', target: 0.3, reward: 300000,   // v2.9 地图扩大到花都与白云北部后按人口比例由 35% 换算，难度不变
+        id: 'h5', appear: [2005, 1], deadline: [2010, 11], type: 'coverage', target: 0.3, reward: 300000, juris: 'gz',   // v2.9 地图扩大到花都与白云北部后按人口比例由 35% 换算，难度不变；v3.9 合图后只统计广州的人口（juris）
         title: '2010 年亚运会：地铁覆盖',
-        desc: '亚运会前，步行 15 分钟可到达地铁站的人口占全市人口不低于 30%。',
+        desc: '亚运会前，步行 15 分钟可到达地铁站的人口占广州全市人口不低于 30%（佛山的人口不计入）。',
       },
       {
         id: 'h6', appear: [2005, 1], deadline: [2010, 12], type: 'connect', reward: 250000,
@@ -434,45 +719,49 @@ window.CM.makeGuangzhouData = function (GEO) {
         desc: '广州塔落成前后，在其 600 m 范围内设站并接入地铁网络。',
         anchors: [{ name: '广州塔', x: 48.80 + OX, y: 46.95 + OY, r: 2.4 }],
       },
-    ],
+    ].concat(FS.histTasks),
+    dynTasks: FS.dynTasks,
 
     // 线路颜色按广州地铁现行配色（第 N 条线路用 N 号线的颜色）：1 黄、2 蓝、3 橙、4 绿、5 红、6 紫红、7 浅绿、8 青、9 薄荷绿、
     // 13 橄榄、14 棕红、18 深蓝、21 深紫、22 橙红（色值为近似）；其余编号的颜色为自拟，与已有线路区分
     lineColorsNice: ['#f3d03e', '#00629b', '#eca154', '#00843d', '#c5003e', '#80225f', '#97d700', '#008c95', '#71cc98', '#5b9bd5', '#d17fb5', '#6e5ba8',
       '#8e8c13', '#81312f', '#d9822b', '#4fa0a6', '#b36a9e', '#0047ba', '#9c8b6e', '#2c9f7a', '#201747', '#cd5a13'],
+    stationNameRepair: { revision: 1, labels: stationNameRepairs },
   };
   // 地名：OSM 地铁站、火车站与街区名（车站命名参考）
-  data.places = ((GEO && GEO.places) || []).map(function (p) { return [p[0], p[1], p[2], p[3]]; });
-  // 直接写出格坐标的地标与模拟规划道路：换算到扩大后的格网（见 OY）
+  CM.DATA.places = ((CM.GEO && CM.GEO.places) || []).map(function (p) { return [p[0], p[1], p[2], p[3]]; });
+  // 直接写出广州格坐标的地标与模拟规划道路：换算到当前格网（见 OX、OY）；佛山的地标已按本图格坐标写出，接在后面
   if (OX || OY) {
-    for (const lm of data.landmarks) { lm.x += OX; lm.y += OY; }
-    for (const sr of data.simRoads) sr.p = sr.p.map(function (q) { return [q[0] + OX, q[1] + OY]; });
+    for (const lm of CM.DATA.landmarks) { lm.x += OX; lm.y += OY; }
+    for (const sr of CM.DATA.simRoads) sr.p = sr.p.map(function (q) { return [q[0] + OX, q[1] + OY]; });
   }
-  // v3.5 地图向南扩大到南沙、向西扩大到花都西部：全图人口曲线按新增范围的份额抬高（约 7%–13%），提前开放的人口门槛同比放大，原有片区的开放时机不变
-  // （南沙、东涌·大岗·榄核与花都西部的门槛也按扩图前的口径填写）
-  for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) rg.pop = Math.round(rg.pop * 1.09 / 1e4) * 1e4;
+  CM.DATA.landmarks = CM.DATA.landmarks.concat(FS.landmarks);
+  // 设施吸引按本城约占全图的份额换算（合图前各占本城同类出行的比例）：广州约 0.65、佛山约 0.35（两城人口之比，1990–2020 年实测约 62%–66%）
+  const scaleW = function (list, k) { for (const f of list) if (f.w != null) f.w = typeof f.w === 'number' ? +(f.w * k).toFixed(5) : f.w.map(function (p) { return [p[0], +(p[1] * k).toFixed(5)]; }); return list; };
+  scaleW(CM.DATA.facilities, 0.65);
+  CM.DATA.facilities = CM.DATA.facilities.concat(scaleW(FS.facilities, 0.35));
+  // v3.5 广州、佛山两图扩大：全图人口曲线按新增范围的份额抬高（约 7%–13%），提前开放的人口门槛同比放大，原有片区的开放时机不变
+  // （南沙、东涌·大岗·榄核、花都西部与三水东部的门槛也按扩图前的口径填写）；两城的门槛各按本城的人口比较（见 game.js）
+  for (const rg of CM.DATA.regions.concat([CM.DATA.defaultRegion])) if (rg.pop) rg.pop = Math.round(rg.pop * 1.09 / 1e4) * 1e4;
 
-  return data;
-};
-(function (CM) {
-  CM.DATA = CM.makeGuangzhouData(CM.GEO);
   // 城市经济（macro.js）：地图范围 GDP、生产率趋势、价格、地方财政、产业结构与历史经济事件。
-  // gdp0 为开局年地图范围 GDP（万元，估算：1990 年广州全市 GDP 约 320 亿元，地图覆盖其主要城区与番禺北部，约 262 亿元；v2.9 加上花都城区与白云、黄埔北部后按全图岗位增加的比例（约 7%）上调，v3.5 加上南沙、番禺南部与花都西部后再上调约 4%，人均产出不变）；
-  // prod 为扣除就业增长后的劳动生产率实际增速（模型校准值）；revRatio 为地方财政可支配收入占 GDP 比重（估算）；
-  // struct 为外贸、金融、工业、旅游消费、房地产的暴露程度（0–1，决定各类事件的影响强弱）。
+  // gdp0 为开局年地图范围 GDP（万元，估算）：广州部分约 291 亿元（1990 年广州全市 GDP 约 320 亿元，地图覆盖主要城区、番禺、南沙与花都等，
+  // 按扩图时全图岗位增加的比例上调，人均产出不变），佛山部分约 96 亿元（禅城、南海、顺德与三水东部），合计约 387 亿元；
+  // prod 为扣除就业增长后的劳动生产率实际增速（模型校准值）；revRatio 为地方财政可支配收入占 GDP 比重（估算，两城按 GDP 加权）；
+  // struct 为外贸、金融、工业、旅游消费、房地产的暴露程度（0–1，决定各类事件的影响强弱，两城按 GDP 加权）。
   CM.CFG.macro = {
-    area: '地图范围（老城区、天河、海珠、白云、芳村、黄埔、番禺、南沙与花都等）', region: '中国内地',
-    gdp0: 2910000, revRatio: [[1990, 0.2], [1994, 0.15], [2003, 0.17], [2010, 0.2], [2020, 0.18], [2040, 0.17]], revElastic: 1.5,
+    area: '地图范围（广州的老城区、天河、海珠、白云、黄埔、番禺、南沙与花都等，佛山的禅城、南海、顺德与三水东部）', region: '中国内地',
+    gdp0: 3870000, revRatio: [[1990, 0.19], [1994, 0.14], [2003, 0.16], [2010, 0.19], [2020, 0.17], [2040, 0.16]], revElastic: 1.5,
     prod: [[1990, 0.03], [1991, 0.09], [1993, 0.11], [1997, 0.09], [2000, 0.085], [2005, 0.09], [2008, 0.08], [2011, 0.07], [2015, 0.055], [2019, 0.045], [2025, 0.035], [2035, 0.022], [2050, 0.015], [2080, 0.012]],
     infl: 'cn', longRun: { infl: 0.02 }, histEnd: 2020, ref: 'cn',
-    struct: { trade: 0.65, fin: 0.3, ind: 0.55, tour: 0.45, prop: 0.45 },
+    struct: { trade: 0.65, fin: 0.26, ind: 0.62, tour: 0.39, prop: 0.45 },
     events: [
-      { id: 'nanxun1992', y: 1992, m: 1, desc: '改革开放全面提速，外资与民间投资大量涌入珠三角，广州进入新一轮高速增长。' },
+      { id: 'nanxun1992', y: 1992, m: 1, desc: '改革开放全面提速，外资与民间投资大量涌入珠三角，广州进入新一轮高速增长，佛山的乡镇企业遍地开花。' },
       { id: 'tight1993', y: 1993, m: 6 },
       { id: 'asia1997', y: 1997, m: 7, scale: 0.5, desc: '周边国家与地区货币大幅贬值，广州的出口与外资增速放缓；人民币汇率保持稳定，冲击小于东南亚与香港。' },
       { id: 'wto2001', y: 2001, m: 12 },
       { id: 'sars2003', y: 2003, m: 2, desc: '疫情最早在广东出现，春季的旅游、餐饮与商贸活动明显减少，疫情结束后较快恢复。', fx: { demand: { sh: 0.85, lz: 0.75, hub: 0.7, months: 3, fade: 0.25 } } },
-      { id: 'gfc2008', y: 2008, m: 9, scale: 0.8 },
+      { id: 'gfc2008', y: 2008, m: 9, scale: 0.85, desc: '外需骤降，以出口为主的佛山家电、家具和陶瓷企业订单大减，一批小厂停产；广州的外贸与制造业同样受到冲击。' },
       { id: 'stim2008', y: 2008, m: 11 },
       { id: 'cnstock2015', y: 2015, m: 6 },
       { id: 'trade2018', y: 2018, m: 7 },

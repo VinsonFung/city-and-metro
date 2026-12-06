@@ -234,7 +234,7 @@
     const idx = readIndex();
     const grouped = new Map();
     for (const slot of Object.values(idx.slots)) { let a = grouped.get(slot.gameId); if (!a) grouped.set(slot.gameId, a = []); a.push(slot); }
-    const games = Object.values(idx.games).filter(function (g) { return !mapId || (g.map || 'gz') === mapId || (mapId === 'gz' && ['fs','gf'].includes(g.map)) || (mapId === 'fs' && (!g.map || g.map === 'gz')); }).map(function (g) {
+    const games = Object.values(idx.games).filter(function (g) { return !mapId || (CM.mapIdOf ? CM.mapIdOf(g.map) : (g.map || 'gz')) === mapId; }).map(function (g) {
       const slots = (grouped.get(g.gameId) || []).sort(function (a, b) { return b.savedAt - a.savedAt; });
       return Object.assign({}, g, { slots: slots, latest: slots[0] ? slots[0].savedAt : 0 });
     }).filter(function (g) { return g.slots.length; });
@@ -267,7 +267,9 @@
   function saveStates(payload) {
     validatePayload(payload);
     if (payload.twin == null) return [payload];
-    const partner = saveMap(payload).twin?.map, other = payload.twin.state;
+    const id = payload.meta.map || 'gz', merged = CM.MAPS?.gz?.merge?.parts;
+    const partner = merged?.[id] && (id === 'fs' || (id === 'gz' && (payload.meta.mapVersion ?? 1) <= merged.gz.ver)) ? (id === 'gz' ? 'fs' : 'gz') : saveMap(payload).twin?.map;
+    const other = payload.twin.state;
     if (!partner || payload.twin.map !== partner || other?.meta?.map !== partner || other.twin != null) throw new Error('双城存档中的邻城数据无效');
     validatePayload(other);
     return [payload, other];
@@ -301,8 +303,10 @@
   Save.parseEnvelope = function (text, slot) {
     const { env, payload, clockRecovered } = readEnvelope(text, slot);
     const states = saveStates(payload);
-    for (const state of states) migrateCity(state);
-    const repair = { clock: clockRecovered, ledger: missingLedgerDate(payload.econ), partnerLedger: states.length === 2 && missingLedgerDate(states[1].econ) };
+    const partnerLedger = states.length === 2 && missingLedgerDate(states[1].econ);
+    migrateCity(payload);
+    if (payload.twin && states.length === 2) migrateCity(states[1]);
+    const repair = { clock: clockRecovered, ledger: missingLedgerDate(payload.econ), partnerLedger: !!payload.twin && partnerLedger };
     if (repair.clock || repair.ledger || repair.partnerLedger) Object.defineProperty(payload, '__saveRepair', { value: repair });
     return { env, payload };
   }
@@ -312,7 +316,7 @@
     // 地图数据版本：缺省为 1（1.4 版及更早的广州 / 青湾存档）。存档版本高于当前地图数据时拒绝载入；
     // 低于当前版本时按地图登记的迁移函数处理（迁移只作用于解析出的副本，失败时原存档不受影响）
     const mv = supportedMapVersion(payload, mp);
-    if (mv < mp.mapVersion) {
+    if (mv < mp.mapVersion || (payload.meta.map || 'gz') !== (mp.id || payload.meta.map || 'gz')) {
       if (!mp.migrate) throw new Error('「' + mp.name + '」地图数据已从第 ' + mv + ' 版更新到第 ' + mp.mapVersion + ' 版，且没有可用的迁移方法');
       try { mp.migrate(payload, mv); payload.meta.mapVersion = mp.mapVersion; } catch (e) { throw new Error('存档迁移失败（' + (e && e.message || e) + '），原存档未改动'); }
       payload.__mapMigratedFrom = mv;   // 载入时先为原存档建立「升级前备份」（见 Save.load）
@@ -320,14 +324,15 @@
     validateCityDimensions(payload, mp);
   }
   function supportedMapVersion(payload, mp) {
-    const mv = payload.meta.mapVersion ?? 1;
+    const mv = payload.meta.mapVersion ?? 1, id = payload.meta.map || 'gz';
+    const latest = mp.id && id !== mp.id ? mp.merge?.parts[id]?.ver : mp.mapVersion;
     if (!Number.isSafeInteger(mv) || mv < 1) throw new Error('存档的地图数据版本无效');
-    if (mv > mp.mapVersion) throw new Error('存档使用的「' + mp.name + '」地图数据为第 ' + mv + ' 版，当前游戏使用第 ' + mp.mapVersion + ' 版，暂不兼容。请使用支持第 ' + mv + ' 版地图的游戏载入，或导出原存档进行兼容检查；刷新当前游戏不能保证解决。');
+    if (latest == null || mv > latest) throw new Error('存档使用的「' + mp.name + '」地图数据为第 ' + mv + ' 版，当前游戏使用第 ' + mp.mapVersion + ' 版，暂不兼容。请使用支持第 ' + mv + ' 版地图的游戏载入，或导出原存档进行兼容检查；刷新当前游戏不能保证解决。');
     if (mv < (mp.minVersion || 1)) throw new Error('存档的「' + mp.name + '」地图数据版本（第 ' + mv + ' 版）过旧，当前版本无法兼容');
     return mv;
   }
   function saveMap(payload) {
-    const id = payload.meta.map || 'gz';
+    const id = CM.mapIdOf ? CM.mapIdOf(payload.meta.map) : (payload.meta.map || 'gz');
     if (!CM.MAPS || !Object.hasOwn(CM.MAPS, id)) throw new Error('存档使用的地图「' + id + '」在当前版本中不存在');
     return CM.MAPS[id];
   }

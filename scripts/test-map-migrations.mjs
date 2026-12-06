@@ -76,7 +76,74 @@ for(const [id,m]of Object.entries(C.MAPS)){
 const nj = C.MAPS.nj;
 assert.equal(nj.mapVersion, 2);
 assert.equal(nj.cfg.ZONE, 4);
-assert.ok(Object.values(C.MAPS).every(map => map.cfg.ZONE === 4));
+assert.ok(Object.values(C.MAPS).every(map => map.cfg.ZONE === (map.id === 'gz' ? 6 : 4)));
+
+const gf = C.MAPS.gz;
+const pack = (w,h) => Object.fromEntries(keys.map(key => [key,C.U.packTyped(new Float32Array(w*h),'f32')]));
+function guangfoSave(id, version, w, h, y) {
+  const city = pack(w,h);
+  city.seed = 17;
+  return {
+    meta: {map:id,mapVersion:version,gameId:'legacy-'+id,mode:'challenge'},
+    clock: {y,m:1,d:1,minute:360},
+    city, net: {nextId:5,stations:{s1:{id:'s1',name:'Custom s1',x:36,y:100},s2:{id:'s2',x:40,y:100}},lines:{l3:{id:'l3'}},segments:{g4:{id:'g4',line:'l3',a:'s1',b:'s2',pts:[[38,100]]}}},
+    tasks: {active:[{id:'target',type:'coverage',target:0.2,deadline:[y+1,1],anchors:[{x:36,y:100}],parts:[{type:'coverage',target:0.15}]}]},
+    econ: {mode:'challenge',funds:id==='fs'?1400:2100,capex:100,bondSeq:2,bonds:[{id:'B1',principal:100}],cur:{y,m:1}},
+    fleet: {seq:2,trains:[{id:'T1',line:'l3'}],ops:{}},
+    netGone: {stations:{},segments:{},lines:{},links:[{a:'s1',b:'s2',built:[y-1,1],gone:[y,1]}]},
+  };
+}
+const envelope = p => {
+  const body = JSON.stringify(p);
+  return JSON.stringify({format:C.CFG.SAVE_FORMAT,version:2,body,checksum:C.U.fnv(body)});
+};
+const migrate = p => C.Save.parseEnvelope(envelope(p)).payload;
+const archive = guangfoSave('gf',1,260,304,2000);
+archive.econ.cityAccounts = {cash:{gz:1200,fs:900}};
+archive.tasks.active[0].account = 'fs';
+for(const [p,x,y] of [
+  [guangfoSave('gz',1,120,96,1990),36+92+14,100+16+80-4],
+  [guangfoSave('gz',4,244,304,2000),50,96],
+  [guangfoSave('fs',1,156,220,1999),34,180],
+  [guangfoSave('fs',2,188,304,2000),34,96],
+  [archive,34,96],
+]){
+  const migrated=migrate(p);
+  assert.equal(migrated.meta.map,'gz');
+  assert.equal(migrated.meta.mapVersion,5);
+  assert.equal(migrated.city.pop.n,gf.cfg.W*gf.cfg.H);
+  assert.equal(migrated.net.stations.s1.x,x);
+  assert.equal(migrated.net.stations.s1.y,y);
+  assert.equal(migrated.econ.funds,p.econ.funds);
+  assert.equal(migrated.econ.cityAccounts,undefined);
+  assert.equal(migrate(migrated).net.stations.s1.y,y,'re-import must not shift coordinates twice');
+}
+const active = guangfoSave('gz',4,244,304,2000), other = guangfoSave('fs',2,188,304,1997);
+active.twin = {map:'fs',state:other};
+active.net.stations.s2.xc = active.net.lines.l3.xc = 'cross-city';
+other.net.stations.s1.xc = other.net.lines.l3.xc = 'cross-city';
+active.net.stations.s2.v = other.net.stations.s1.v = true;
+other.net.stations.s2.name = 's2';
+other.favs = {stations:['s2'],names:{s2:'s2'}};
+other.twinFinance = [{build:{construction:200},total:200},{fare:50}];
+const twinBody = JSON.stringify(active), merged = migrate(active);
+assert.equal(merged.econ.funds,3450);
+assert.equal(merged.econ.bonds.length,2);
+assert.equal(merged.twin,undefined);
+assert.equal(Object.keys(merged.net.lines).length,1);
+assert.equal(Object.keys(merged.net.segments).length,2);
+assert.equal(merged.fleet.trains.length,2);
+assert.equal(merged.netGone.links.length,2);
+const favorite = merged.favs.stations[0];
+assert.notEqual(favorite,'s2');
+assert.equal(merged.net.stations[favorite].name,'s2');
+assert.equal(merged.favs.names[favorite],'s2');
+assert.equal(merged.tasks.active[1].juris,'fs');
+assert.equal(merged.tasks.active[1].parts[0].juris,'fs');
+assert.equal(merged.tasks.active[1].deadline[0],2001);
+assert.equal(merged.city.jMerge.parts[0].cells,null,'stale partner land is regenerated at the active date');
+assert.equal(JSON.stringify(active),twinBody);
+console.log('PASS Guangzhou and Foshan single-city, both levels of expansion, continuous-map and paired legacy saves');
 const oldZone = 1259, newZone = 2834;
 const task = { zone: oldZone, coolKey: 'cov:' + oldZone, anchors: [{ x: 31, y: 54 }] };
 const save = {
