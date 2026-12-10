@@ -397,8 +397,7 @@
       const scenicUpgrade = (p.city.scenicRevision || 1) < (mp.data.scenicRevision || 1);
       const displayUpgrade = (p.city.displayRevision || 1) < (mp.data.displayRevision || 1);
       const rulesUpgrade = (p.rulesRevision || 0) < (CFG.RULES_REVISION || 0);
-      const twinJoin = !!(mp.twin && !p.tutorial && !p.twin);
-      if (tv >= (CFG.TRAFFIC_MODEL || 1) && !rulesUpgrade && !twinJoin && !p.__saveRepair && !p.twin?.state.__mapMigratedFrom && !p.__mapMigratedFrom && !terrainUpgrade && !scenicUpgrade && !displayUpgrade) {
+      if (tv >= (CFG.TRAFFIC_MODEL || 1) && !rulesUpgrade && !p.__saveRepair && !p.twin?.state.__mapMigratedFrom && !p.__mapMigratedFrom && !terrainUpgrade && !scenicUpgrade && !displayUpgrade) {
         if (!CM.TrafficCache) return p;
         const cache = CM.TrafficCache;
         return optionalTrafficCache(async function () {

@@ -2,7 +2,7 @@
 // 全局参数。PRD 中标注"待确认"的数值在此给出可调整的默认值（DEFAULT），评审确认后只需修改本文件。
 (function (CM) {
   CM.CFG = {
-    GAME_VERSION: '3.1.2',
+    GAME_VERSION: '3.2.0',
     TRAFFIC_MODEL: 7,      // 背景交通与共用区段采用新模型，旧可重建缓存作废。
     RULES_REVISION: 27,    // 客流分摊、站厅站台、换乘通道与广佛运营升级。
     SAVE_FORMAT: 'city-metro-save',
@@ -80,13 +80,13 @@
     walk: {
       mPerMin: 75,              // 步行速度
       maxAccessM: 1125,         // 进出站最大步行距离（15 分钟）DEFAULT
-      transferMaxM: 500,        // 原自动站外换乘的最大步行距离：v3.7 起只用于旧档迁移时识别原来的站外换乘；玩家自建的换乘通道不限长度 DEFAULT
+      transferMaxM: 500,        // 旧档自动站外换乘的迁移距离；新通道使用 link.maxM
       cellExtraM: 60,           // 街道到建筑的平均附加距离
     },
     // 换乘通道（v3.7，玩家自建）：两座车站之间付费区内的步行通道。std 标准、wide 加宽（带自动步道）。
     // speed 步行速度（米/分钟），cap 每小时能力（人次），base 换乘的基础分钟（找通道、上下楼），ops 日运营费（万元，按物价折算）DEFAULT
     link: {
-      speed: { std: 75, wide: 110 }, cap: { std: 30000, wide: 60000 }, base: 1, levelMin: 1.5,
+      speed: { std: 85, wide: 120 }, cap: { std: 30000, wide: 60000 }, base: 0.5, levelMin: 1, maxM: 800,
       // 造价按本城单价折算（各地货币不同）：每公里为地下轨道单价的 trackK 倍，两端楼扶梯各为小型地下站造价的 endK 倍（两端不同层时 ×levelK），加宽 ×wideK；
       // 运营费为小型车站日运营费的 opsK 倍（加宽 ×wideK）DEFAULT
       trackK: 0.33, endK: 0.08, levelK: 2, wideK: 1.4, opsK: 0.15,

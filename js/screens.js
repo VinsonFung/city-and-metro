@@ -144,7 +144,7 @@
       const other = linked(id);
       if (other && CM.MAPS[other] && !added.has(other)) { all.push(other); added.add(other); }
     }
-    let sel = CM.mapSelectionId(selId || this._mapSel);
+    let sel = CM.mapIdOf(selId || this._mapSel);
     if (!all.includes(sel)) sel = all[0];
     const F = this._mapFilter || (this._mapFilter = { q: '', era: 'all', region: 'all' }), freeOpts = this._freeOpts || (this._freeOpts = {});
     if (selId) { F.q = ''; F.era = 'all'; F.region = 'all'; }

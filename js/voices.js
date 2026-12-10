@@ -601,7 +601,7 @@
       if (L.k === 'walk') { icon = h('span', { class: 'fk-walk', html: WALK }); title = L.to ? '步行到' + L.to + '站' : '步行到终点'; sub = Math.round(L.m) + ' 米'; }
       else if (L.k === 'wait') { icon = ic('clock', 15); title = '在' + L.st + '站候车'; sub = L.label; }
       else if (L.k === 'ride') { icon = ic('metro', 15); title = '乘坐 ' + L.label; sub = L.from + ' → ' + L.to + ' · ' + L.stops + ' 站'; }
-      else { icon = ic('route', 15); title = L.inSt ? '在' + L.st + '站换乘' : '从' + L.st + '站步行到' + L.to + '站换乘'; sub = L.inSt ? '站内通道' : Math.round(L.m || 0) + ' 米'; }
+      else { icon = ic('route', 15); title = L.inSt ? '在' + L.st + '站换乘' : L.passage ? '从' + L.st + '站经换乘通道到' + L.to + '站' : '从' + L.st + '站步行到' + L.to + '站换乘'; sub = L.inSt ? '站内通道' : Math.round(L.m || 0) + ' 米'; }
       return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, fmtM(L.min) + ' 分钟'));
     };
     // 四种方式的对比：最快的标「最快」，chosen 为这位市民实际选的方式
@@ -676,6 +676,16 @@
       };
       return h('div', { class: 'fk-cmp' }, it('metro', P.metro && P.metro.min, !P.metro, !P.metro ? '坐不了' : null), it('bus', P.bus && P.bus.min, !P.bus), it('car', P.car && P.car.min, noCar || !P.car, noCar ? '没有车' : null), it('walk', P.walk.min, P.walk.min > 90, P.walk.min > 90 ? '太远' : null));
     };
+    // 他没选最快的那种时说明原因（与 folks.js choose 的取舍一致：地铁准点略偏好，开车要找车位、付油费，30 分钟以内能走到宁可走路）
+    const whyNotFastest = function (P, chosen, noCar) {
+      const can = [['metro', P.metro && P.metro.min], ['bus', P.bus && P.bus.min], ['car', !noCar && P.car && P.car.min], ['walk', P.walk.min <= 90 && P.walk.min]].filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return a[1] - b[1]; });
+      const fast = can.length ? can[0][0] : null; if (!fast || fast === chosen) return '';
+      if (fast === 'walk') return '走路虽然最快，但要走半个小时以上，他嫌累，不走。';
+      if (fast === 'car') return '开车快一点，但要找车位、付油费和停车费，快不了多少时他不开车。';
+      if (chosen === 'walk') return '路程不远，走路不用等车、不花钱，快不了几分钟时他宁可走路。';
+      if (chosen === 'metro') return '地铁准点，只慢一点点时他还是坐地铁。';
+      return '';
+    };
     // 地铁各段的分钟：彩色分段条 + 图例
     const segLegend = function (m) {
       const parts = [['walk', '步行', m.walk], ['wait', '候车', m.wait], ['ride', '乘车', m.ride], ['xfer', '换乘', m.xfer]].filter(function (x) { return x[2] >= 0.5; });
@@ -694,7 +704,9 @@
         h('b', { class: 'vx-pn' }, c.nick), h('div', { class: 'vx-hd' }, c.handle),
         h('p', { class: 'vx-bio' }, '住在' + c.home.name + '，' + (c.kind === 'retiree' ? '常去' + c.dest.name : '在' + c.dest.name + FK.purpose(c)) + '。'),
         h('div', { class: 'fk-tags' }, h('span', null, c.role + ' · ' + FK.age(c, ym) + ' 岁'), h('span', null, FK.hasCar(c, g.clock.y) ? '家里有车' : '家里没有车'), h('span', null, ymText(c.since) + ' 起'))));
-      const P = J.ready(g) ? FK.plan(g, c) : null, cur = c.cur;
+      // 「每天的路」与「换一种走法」用同一份现算的结果（v3.9 玩家反馈：地铁明明更快，他却坐公交——以前选法取自上次结算）
+      const P = J.ready(g) ? FK.plan(g, c) : null, ch = P && FK.choose ? FK.choose(c, P, g.clock.y) : null;
+      const cur = ch ? Object.assign({}, c.cur, ch, { labels: ch.mode === 'metro' && P.metro ? P.metro.legs.filter(function (l) { return l.k === 'ride'; }).map(function (l) { return l.label; }) : [] }) : c.cur;
       const sec = h('section', { class: 'fk-sec' }, h('h4', null, '每天的路', h('small', null, J.PER[FK.perOf(c)][0] + ' · 单程')));
       if (P && cur) {
         const mode = cur.mode, route = tripRoute(P, mode), pd = pinDest(c), pins = [pinHome(c), pd];
@@ -710,6 +722,8 @@
         if (mode === 'metro' && P.metro) { sec.appendChild(segLegend(P.metro)); sec.appendChild(h('div', { class: 'nv-legs' }, P.metro.legs.map(legRow))); }
         sec.appendChild(h('h5', null, '换一种走法'));
         sec.appendChild(cmpRow(P, mode, !FK.hasCar(c, g.clock.y)));
+        const why = whyNotFastest(P, mode, !FK.hasCar(c, g.clock.y));
+        if (why) sec.appendChild(h('p', { class: 'fk-note' }, why));
         if (!P.metro && P.why) sec.appendChild(h('p', { class: 'fk-note' }, '坐地铁：' + P.why));
       } else sec.appendChild(h('div', { class: 'vx-empty' }, h('span', null, '交通数据正在更新，稍后再来看看。')));
       nodes.push(sec);

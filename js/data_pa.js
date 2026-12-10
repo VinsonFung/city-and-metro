@@ -41,7 +41,6 @@
   const YEARS = []; for (let y = 1900; y <= 2020; y += 2) YEARS.push(y); YEARS.push(2030, 2050);
 
   // ---------------- 区域 ----------------
-  const R4 = function (n, s, w, e) { return poly([[n, w], [n, e], [s, e], [s, w]]); };
   const defense = poly([[48.8962, 2.2285], [48.8962, 2.2470], [48.8908, 2.2535], [48.8866, 2.2505], [48.8866, 2.2290]]);
 
   const data = {

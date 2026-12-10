@@ -4,7 +4,6 @@
 // 真实性：过江桥隧与高铁通车年份、河西新城与江北新区开发、南京南站启用、青奥会、地标落成年份为史实参考；2000 年人口与就业分布、增长曲线、造价、票价与拨款为估算；2020 年之后为模拟。
 (function (CM) {
   const G = CM.GEOS && CM.GEOS.nj; if (!G) return;
-  const P = G.proj, llW = function (lat, lon) { return [+((lon - P.lon0) * P.kx).toFixed(2), +((P.lat0 - lat) * P.ky).toFixed(2)]; };
   const xy = function (x, y, o) { return Object.assign({ x: x, y: y }, o); };
   const anchor = function (name, x, y, r) { return { name: name, x: x, y: y, r: r }; };
 

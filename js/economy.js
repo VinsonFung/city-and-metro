@@ -999,7 +999,8 @@
       for (let j = Math.max(0, Math.floor(a.y - R)); j <= Math.min(H - 1, Math.floor(a.y + R)); j++) for (let i = Math.max(0, Math.floor(a.x - R)); i <= Math.min(W - 1, Math.floor(a.x + R)); i++) {
         if (U.dist(i + 0.5, j + 0.5, a.x, a.y) > R) continue;
         const k = j * W + i;
-        if (c.landMax[k] >= 0.5 && (!lk.mask[k] || (lk.year[k] && lk.year[k] * 12 <= dlYm - 12))) return true;
+        const opens = lk.ym?.[k] || lk.year[k] * 12;
+        if (c.landMax[k] >= 0.5 && (!lk.mask[k] || (opens && opens <= dlYm - 12))) return true;
       }
       return false;
     });
@@ -1707,8 +1708,13 @@
   Tasks.COOL = { place: [120, 120], type: [12, 24] };
   // 任务涉及的全部锚点（含复合任务各分项）
   const hasPoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  const anchorPoint = function (a) {
+    if (!Array.isArray(a)) return a;
+    const p = Tasks.placeOf(a[0]);
+    return p ? { name: a[0], x: p.x, y: p.y, r: a[1] || 3 } : null;
+  };
   const anchorsOf = function (t) {
-    const points = (t.anchors || []).map(a => Array.isArray(a) ? Tasks.placeOf(a[0]) : a).filter(hasPoint);
+    const points = (t.anchors || []).map(anchorPoint).filter(hasPoint);
     for (const p of t.parts || []) points.push(...anchorsOf(p));
     return points;
   };
@@ -1744,7 +1750,6 @@
     for (const k in c) { if (k.slice(0, 3) !== 'at:' || !(c[k] > ym)) continue; const p = k.slice(3).split(','); if (U.dist(x, y, +p[0], +p[1]) <= lim) return true; }
     return false;
   };
-  Tasks.mainCount = function (T) { return T.active.filter(function (t) { return t.kind !== 'opt'; }).length; };
   Tasks.ramp = function (g, T) {
     const P = Tasks.PACE, C = g.compiled; let st = 0;
     if (C && C.stations) C.stations.forEach(function (s, i) { if (C.serviced[i]) st++; });
@@ -1826,7 +1831,7 @@
     // 历史事件引发的任务：在事件发生且通过发布门槛后发布，任务卡保留原事件。
     // 规则同本城动态任务（未完成拨款 ×0.92、6 个月）；奖励按发布时的基础月拨款 × rewardMonths（约 1 个月，与本城动态任务相当）；事件发生时已经达成的当月即完成。
     // 旧存档已过事件日期 2 个月以上的不补发。
-    // 发布门槛（v3.1 玩家反馈，见 Tasks.gate）：地点离线网太远或附近还没人时先记下、不发，等线网修近、人口长起来再发（起因照写）；
+    // 地点在期限内无法建设、离线网太远或附近还没人时，先等待发布条件满足，发出时保留起因。
     // 等到事件后 months 个月仍过不了门槛就不再发。等待中的事件记在 issued['evw:id']（随存档保存）
     let G = null;
     if (!g.tutorial) for (const e of D.events || []) {
@@ -1844,13 +1849,12 @@
         delete this.issued['evw:' + sp.id];
         continue;
       }
-      if (dup || full(account(tp)) || !(G || (G = Tasks.gate(g))).check(tp).ok) continue;
+      if (dup || full(account(tp)) || !Tasks.anchorsOpenBy(g, anchorsOf(tp), dl) || !(G || (G = Tasks.gate(g))).check(tp).ok) continue;
       this.issued['ev:' + sp.id] = 1; delete this.issued['evw:' + sp.id];
       const t = Object.assign({ kind: 'dyn', status: 'active', issuedAt: [y, m], streak: 0, coolKey: 'ev:' + sp.id, cityId: sp.id, cause: e.title }, JSON.parse(JSON.stringify(tp)));
       // 锚点可写 [地名, 半径]：按地名表与其他任务的同名锚点定位，找不到地名的不发布
-      const locate = function (list) { return list.map(function (a) { if (!Array.isArray(a)) return a; const q = Tasks.placeOf(a[0]); return q ? { name: a[0], x: q.x, y: q.y, r: a[1] || 3 } : null; }); };
       let lost = false;
-      for (const o of [t].concat(t.parts || [])) if (o.anchors) { o.anchors = locate(o.anchors); if (o.anchors.some(function (a) { return !a; })) lost = true; }
+      for (const o of [t].concat(t.parts || [])) if (o.anchors) { o.anchors = o.anchors.map(anchorPoint); if (o.anchors.some(function (a) { return !a; })) lost = true; }
       if (lost) { console.warn('事件任务找不到地点：' + sp.id); continue; }
       t.id = 'd' + (this.seq++); t.deadline = [Math.floor(dl / 12), dl % 12 + 1];
       t.reward = (t.rewardMonths || 1) * g.econ.grantQuota(y, m);

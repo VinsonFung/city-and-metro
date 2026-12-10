@@ -1606,24 +1606,6 @@
   };
 
   // ---------------- 地铁网络与步行接驳 ----------------
-  // 建设提示只查询现有步行图，不运行客流预测，也不占用求解器的堆和工作数组。
-  Model.prototype.walkTransferPreview = function (from, stations) {
-    const city=this.city,walk=city.walk,limit=CFG.walk.transferMaxM,scale=CFG.CELL_M,rules=limit+':'+scale;
-    if(this._hintWalk!==walk||this._hintRules!==rules){this._hintWalk=walk;this._hintRules=rules;this._hintTrees=new Map();}
-    const c=city.cellAt(from.x,from.y);if(c<0||!walk)return [];
-    const targets=stations.filter(s=>s.id!==from.id&&U.dist(from.x,from.y,s.x,s.y)*scale<=limit+150);if(!targets.length)return [];
-    const key=from.x+':'+from.y;let tree=this._hintTrees.get(key);
-    const corners=c=>{const i=c%city.W,j=(c/city.W)|0,v=j*city.VW+i;return [v,v+1,v+city.VW,v+city.VW+1];};
-    if(!tree){const dist=new Map(),pred=new Map(),heap=new U.Heap(64);
-      for(const v of corners(c)){if(!walk.deg[v])continue;const d=U.dist(from.x,from.y,city.vx[v],city.vy[v])*scale;if(d<=limit&&d<(dist.get(v)??Infinity)){dist.set(v,d);pred.set(v,-1);heap.push(d,v);}}
-      while(heap.n){const u=heap.pop(),du=heap.lastKey;if(du>dist.get(u))continue;for(let e=walk.start[u];e<walk.start[u+1];e++){const v=walk.to[e],nd=du+walk.len[e];if(nd<=limit&&nd<(dist.get(v)??Infinity)){dist.set(v,nd);pred.set(v,u);heap.push(nd,v);}}}
-      tree={dist,pred};if(this._hintTrees.size>=64)this._hintTrees.delete(this._hintTrees.keys().next().value);this._hintTrees.set(key,tree);
-    }
-    const links=[];for(const s of targets){const c2=city.cellAt(s.x,s.y);if(c2<0)continue;let best=Infinity,end=-1;
-      for(const v of corners(c2)){const d=(tree.dist.get(v)??Infinity)+U.dist(s.x,s.y,city.vx[v],city.vy[v])*scale;if(d<best){best=d;end=v;}}
-      if(best>limit)continue;const path=[];let v=end,guard=0;while(v>=0&&guard++<city.V){path.push([city.vx[v],city.vy[v]]);v=tree.pred.get(v)??-1;}path.reverse();path.unshift([from.x,from.y]);path.push([s.x,s.y]);links.push({station:s.id,metres:best,path});
-    }return links;
-  };
   // 小区与重要设施节点的接驳表：可步行到达的车站（最多 ACC_MAX 个，v2.9 由 4 个增至 6 个）、覆盖比例与平均步行时间
   const ACC_MAX = 6;   // 接驳组合缓存按每端 3 位编码（a << 3 | b），不能超过 8
   // 分步执行（v2.5 性能）：月结时每处理一批车站让出主线程；结果与一次算完相同

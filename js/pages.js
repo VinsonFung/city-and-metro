@@ -489,7 +489,7 @@
             b.appendChild(h('div', { class: 'chg small' }, h('span', null, h('span', { class: 'dot', style: { background: AX.line(la), marginRight: '4px' } }), la.name, ' → ', h('span', { class: 'dot', style: { background: AX.line(lb), marginRight: '4px' } }), lb.name, via ? ' · 经通道' + (x.from === x.to ? '' : '') + '（' + via.name + '）' : ''), h('span', { class: 'num' }, U.fmtPeople(x.n))));
           }
         }
-        if (lines.length <= 1 && !nLink) b.appendChild(h('div', { class: 'note' }, '暂无换乘。相邻车站之间不会自动步行换乘：可以把两座车站合并，或修换乘通道连到附近的车站。'));
+        if (lines.length <= 1 && !nLink) b.appendChild(h('div', { class: 'note' }, '暂无换乘。让别的线路也经过这座车站就是站内换乘；附近的车站可以合并，或修换乘通道（' + CFG.link.maxM + ' m 以内，不能隔河）。'));
         b.appendChild(h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'btn sm ghost', onclick: function () { self.tools.startLink(id); } }, ic('link', 14), '修换乘通道')));
         return b;
       }, true));
@@ -795,8 +795,6 @@
     if (tp.topo === 'invalid') el.appendChild(h('div', { class: 'callout bad' }, tp.reason));
     if (tab === 'ops') { this.lineOpsTab(el, lid); return { title: line.name, el: el, highlightLine: lid, titleEdit: { value: line.name, max: 14, apply: function (v) { self.setLineLook(lid, { name: v }); } }, badgeClick: function (e) { if (CM.Quick) CM.Quick.popColor(lid, e.currentTarget); }, badgeTip: '改颜色' }; }
     if (tab === 'info') {
-      const across = CM.Twin.lineInfo(g, lid);
-      if (across) el.appendChild(this.callout('info', 'route', across));
       // 运营
       const mnet = g.model.net;
       const routes = mnet ? mnet.C.routes.map(function (r, i) { return [r, i]; }).filter(function (a) { return a[0].lineId === lid; }) : [];

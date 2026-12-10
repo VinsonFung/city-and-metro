@@ -442,12 +442,19 @@
   const TYPE_NAME = { underground: '地下', surface: '地面', elevated: '高架' };
   const pathPoints = function (pts) { const digits = geographic ? 2 : 3; return 'M' + pts.map(function (p) { return p[0].toFixed(digits) + ' ' + p[1].toFixed(digits); }).join('L'); };
   function routeD(entry) { return entry.route ? roundRoute(entry.route.raw, entry.route.radius, false).d : pathPoints(entry.screen); }
+  const sysK = (net, lid) => M.sysLook(net.lines[lid])?.k || 1;
+  function sysLayer(style, d, color, width, edge) {
+    if (edge && style?.kind === 'edge') return '<path d="' + d + '" stroke="' + M.sysEdgeCol(color) + '" stroke-width="' + (width + 4) + '"/>';
+    if (!edge && style?.kind === 'hollow') return '<path d="' + d + '" stroke="' + M.sysCoreCol(color) + '" stroke-width="' + (width * 0.46) + '"/>';
+    return '';
+  }
   function geoSeg(entry, base, net, width) {
-    const s = entry.seg, L = net.lines[s.line];
-    const d = routeD(entry);
-    let out = '<g data-line="' + s.line + '" data-segment="' + s.id + '"><title>' + U.esc(L.name + ' · ' + TYPE_NAME[s.type] + '区间') + '</title><path d="' + d + '" stroke="' + AX.line(L) + '" stroke-width="' + width + '"/>';
-    if (s.type === 'elevated') out += '<path d="' + d + '" class="nm-elev"/>';
-    else if (s.type === 'surface') out += '<path d="' + d + '" class="nm-surf"/>';
+    const s = entry.seg, L = net.lines[s.line], style = M.sysLook(L), color = AX.line(L), d = routeD(entry);
+    let out = '<g data-line="' + s.line + '" data-segment="' + s.id + '"' + (style ? ' data-sys="' + style.id + '"' : '') + '><title>' +
+      U.esc(L.name + ' · ' + (style ? style.name + ' · ' : '') + TYPE_NAME[s.type] + '区间') + '</title>' +
+      sysLayer(style, d, color, width, true) + '<path d="' + d + '" stroke="' + color + '" stroke-width="' + width + '"/>' + sysLayer(style, d, color, width, false);
+    if (s.type === 'elevated' && style?.kind !== 'hollow') out += '<path d="' + d + '" class="nm-elev"/>';
+    else if (s.type === 'surface' && style?.kind !== 'hollow') out += '<path d="' + d + '" class="nm-surf"/>';
     return out + '</g>';
   }
   // 将并排行道的站台包在一个圆角外框内，避免连接底形与圆形站标叠出双重轮廓。
@@ -744,8 +751,8 @@
     let casing = '', routes = '';
     if (!geographic) {
       for (const track of tracks) {
-        const width = 11, d = routeD(track);
-        casing += '<path data-lines="' + track.seg.line + '" d="' + d + '" stroke-width="' + (width + 3) + '"/>';
+        const width = 11 * sysK(net, track.seg.line), d = routeD(track), edge = M.sysLook(net.lines[track.seg.line])?.kind === 'edge';
+        casing += '<path data-lines="' + track.seg.line + '" d="' + d + '" stroke-width="' + (width + (edge ? 7 : 3)) + '"/>';
         routes += geoSeg(track, base, net, width);
       }
     } else {
@@ -756,9 +763,10 @@
         if (!groups.has(key)) groups.set(key, []); groups.get(key).push(track);
       }
       for (const group of groups.values()) {
-        const widths = group.map(function (track, i) { return (track.seg.type === 'elevated' ? 9.5 : 8) + (group.length - 1 - i) * 4; });
+        const widths = group.map((track, i) => (track.seg.type === 'elevated' ? 9.5 : 8) * sysK(net, track.seg.line) + (group.length - 1 - i) * 4);
         const entry = group[0], d = routeD(entry);
-        casing += '<path data-lines="' + group.map(function (track) { return track.seg.line; }).join(' ') + '" d="' + d + '" stroke-width="' + (Math.max.apply(null, widths) + 3) + '"/>';
+        const edge = group.some(track => M.sysLook(net.lines[track.seg.line])?.kind === 'edge');
+        casing += '<path data-lines="' + group.map(function (track) { return track.seg.line; }).join(' ') + '" d="' + d + '" stroke-width="' + (Math.max(...widths) + (edge ? 7 : 3)) + '"/>';
         group.forEach(function (track, i) { routes += geoSeg(track, base, net, widths[i]); });
       }
     }
@@ -1027,8 +1035,15 @@
   function legend() {
     const mini = function (w, hh, vb, body) { return '<svg class="nm-svg nm-mini" width="' + w + '" height="' + hh + '" viewBox="' + vb + '">' + body + '</svg>'; };
     const sw = function (type) { return mini(34, 10, '0 0 34 10', '<path d="M3 5H31" stroke="var(--accent)" stroke-width="6.5" stroke-linecap="round"/>' + (type === 'elevated' ? '<path d="M3 5H31" class="nm-elev"/>' : (type === 'surface' ? '<path d="M3 5H31" class="nm-surf"/>' : ''))); };
+    const S = CM.CFG.systems, items = [];
+    for (const id of S?.list || []) {
+      const style = M.sysLookOf(id), w = 6.5 * (style?.k || 1), hex = '#5b8def', d = 'M3 6H31';
+      const body = sysLayer(style, d, hex, w, true) + '<path d="' + d + '" stroke="' + hex + '" stroke-width="' + w + '"/>' + sysLayer(style, d, hex, w, false);
+      items.push(h('span', { html: mini(34, 12, '0 0 34 12', body) }), S[id].short || S[id].name);
+    }
     return h('div', { class: 'nm-legend' },
       h('span', { html: sw('underground') }), '地下', h('span', { html: sw('elevated') }), '高架', h('span', { html: sw('surface') }), '地面',
+      items,
       h('span', { class: 'nm-lg-gap' }),
       h('span', { html: mini(24, 24, '-17 -17 34 34', lgMark('换乘站')) }), '换乘站',
       h('span', { html: mini(50, 24, '-17 -17 70 34', '<path d="M0 0H36" class="nm-walk-p"/><path d="M0 0H36" class="nm-walk-pi"/>' + lgMark('换乘站') + '<g transform="translate(36 0)">' + lgMark('换乘站') + '</g>') }), '换乘通道');
@@ -1102,7 +1117,8 @@
       const sc = Math.min(2, 7000 / Math.max(W, H)), M0 = 48 * sc;
       const lines = M.sortIds(Object.keys(net.lines)).map(function (lid) { return { id: lid, L: net.lines[lid], tp: M.lineTopo(net, lid) }; }).filter(function (o) { return o.tp.topo !== 'empty'; });
       const cw = Math.max(W * sc + 2 * M0, 960 * sc), cols = Math.max(1, Math.floor((cw - 2 * M0) / (220 * sc)));
-      const headH = 108 * sc, footH = (Math.ceil(lines.length / cols) * 34 + 92) * sc;
+      const systemLegend = (CM.CFG.systems?.list || []).map(M.sysLookOf).filter(Boolean);
+      const headH = 108 * sc, footH = (Math.ceil(lines.length / cols) * 34 + 92 + (systemLegend.length ? 18 : 0)) * sc;
       const ch = headH + H * sc + footH;
       const cv = document.createElement('canvas'); cv.width = Math.round(cw); cv.height = Math.round(ch);
       const c = cv.getContext('2d');
@@ -1127,9 +1143,12 @@
         c.fillStyle = AX.ink(AX.line(o.L)); c.font = '800 ' + (12 * sc) + 'px ' + font; c.textAlign = 'center'; c.fillText(M.lineBadge(o.L), x + 15 * sc, yy + 1 * sc);
         c.textAlign = 'left'; c.fillStyle = INK; c.font = '600 ' + (14 * sc) + 'px ' + font; c.fillText(o.L.name, x + 40 * sc, yy);
         const nw = c.measureText(CM.I18n ? CM.I18n.text(o.L.name) : o.L.name).width;
-        c.fillStyle = P.sub; c.font = (12 * sc) + 'px ' + font; c.fillText(o.tp.stations.length + ' 站 · ' + kmText(KM.get(o.id)), x + 48 * sc + nw, yy);
+        const style = M.sysLook(o.L);
+        c.fillStyle = P.sub; c.font = (12 * sc) + 'px ' + font; c.fillText((style ? style.name + ' · ' : '') + o.tp.stations.length + ' 站 · ' + kmText(KM.get(o.id)), x + 48 * sc + nw, yy);
       });
       c.fillStyle = P.foot; c.font = (12 * sc) + 'px ' + font; c.textAlign = 'right';
+      const styleName = { thin: '细线', hollow: '空心双线', edge: '加粗深边线' };
+      if (systemLegend.length) c.fillText(systemLegend.map(s => '制式线型：' + styleName[s.kind] + '为' + s.name).join(' · '), cw - M0, ch - 56 * sc);
       c.fillText('线型：实线为地下，带白色中线为高架，带白色枕木纹为地面；⇄ 圆环为换乘站，虚线相连为站外步行换乘', cw - M0, ch - 38 * sc);
       c.fillText(isGeo ? '按游戏地图中的实际站点、轨道与地形等比例绘制；共线区间以同心色带区分，站外虚线只表示换乘联系。' : '线路只走水平、竖直和 45° 方向，站距统一，不代表实际距离；同向线路并排绘制，江河湖海只示意大致位置。', cw - M0, ch - 20 * sc);
       c.textAlign = 'left';

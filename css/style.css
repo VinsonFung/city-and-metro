@@ -1969,7 +1969,7 @@ html.vt-theme *, html.vt-theme *::before, html.vt-theme *::after { transition: n
   #rightPanel .p-head .badge { width: 26px; height: 26px; }
   #rightPanel .p-body { padding: 8px; }
   #rightPanel .ptabs { position: static; }
-  #buildStack { gap: 4px; }
+  #buildStack { --build-stack-clearance: 56px; gap: 4px; }
   #draftbar, #toolopts { padding-block: 3px; }
   #draftbar .db-main { padding-block: 2px; }
 }
@@ -4518,18 +4518,3 @@ input[type=range][disabled]::-webkit-slider-thumb { transform: none; box-shadow:
   .jr-scroll .jr-row { grid-template-columns: minmax(0, 1fr) auto; }
   .jr-row .jr-chg { grid-column: 2; justify-self: end; }
 }
-/* 双城切换时保留地图画面，用顶部进度提示暂时不可操作。 */
-#screen.twin-load-screen {
-  background: transparent;
-  backdrop-filter: none;
-  align-items: flex-start;
-  padding-top: max(52px, calc(env(safe-area-inset-top) + 42px));
-}
-.twin-load {
-  display: grid;
-  gap: 6px;
-  width: min(320px, calc(100vw - 32px));
-  min-height: 0;
-  padding: 12px 16px;
-}
-.twin-load progress { width: 100%; height: 6px; accent-color: var(--x-blue); }

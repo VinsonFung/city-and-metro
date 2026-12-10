@@ -413,12 +413,23 @@
     c.lineCap = 'round'; c.lineJoin = 'round';
     // 改归的旧色留在底下，直到新区段的颜色铺完。
     vis.sort((a, b) => Number(a.x.relabel) - Number(b.x.relabel));
-    c.strokeStyle = P.casing; c.lineWidth = LW + 3 * kz;
-    for (const o of vis) if (trace(o)) c.stroke();
+    const lookOf = o => CM.Metro.sysLook(H.lines[o.x.line]);
+    c.strokeStyle = P.casing;
+    for (const o of vis) {
+      const look = lookOf(o); c.lineWidth = LW * (look?.k || 1) + (look?.kind === 'edge' ? 7 : 3) * kz;
+      if (trace(o)) c.stroke();
+    }
     for (const o of vis) {
       if (!trace(o)) continue;
       c.globalAlpha = shot && S.follow && shot.line !== o.x.line ? 0.55 : 1;
-      c.strokeStyle = lineColor(H.lines[o.x.line]); c.lineWidth = LW; c.setLineDash([]); c.stroke();
+      const style = lookOf(o), color = lineColor(H.lines[o.x.line]), w = LW * (style?.k || 1);
+      c.setLineDash([]);
+      if (style?.kind === 'edge') { c.strokeStyle = CM.Metro.sysEdgeCol(color); c.lineWidth = w + 4 * kz; c.stroke(); }
+      c.strokeStyle = color; c.lineWidth = w; c.stroke();
+      if (style?.kind === 'hollow') {
+        c.strokeStyle = CM.Metro.sysCoreCol(color); c.lineWidth = w * 0.46; c.stroke();
+        continue;
+      }
       const ty = o.x.s.type;
       if (ty === 'elevated') { c.strokeStyle = P.elev; c.lineWidth = 2.2; c.stroke(); }
       else if (ty === 'surface') { c.strokeStyle = P.elev; c.lineWidth = 3; c.setLineDash([2, 5]); c.lineCap = 'butt'; c.stroke(); c.setLineDash([]); c.lineCap = 'round'; }

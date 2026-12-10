@@ -333,6 +333,8 @@
     const net = this.netRef; if (!net) return;
     const z = R.z, under = U.smooth(R.cam.under), game = R.game;
     const tmp = {}, sp = {}, ph = {}, q = {};
+    const nearStops = this._trainStops || (this._trainStops = Array.from({ length: 4 }, () => ({})));
+    const trackBlend = U.clamp((z - 24) / 32, 0, 1);
     const width = U.clamp(z * 0.075, 2.4, 7.5);
     const v = R.view, hl = ui && ui.highlightLine, night = !!(R.th && R.th.night);
     const tier = R.detail ? R.detail.tier : 0;
@@ -348,13 +350,35 @@
       U.posAt(rt.pts, rt.cum, tmp.d, q);
       if (R.follow !== t && (q.x < v.x0 - 1 || q.x > v.x1 + 1 || q.y < v.y0 - 1 || q.y > v.y1 + 1)) continue;
       this.trainSpan(t, tmp, sp);
-      const fm = Agents.formOf(t), off = (fm.id === 'mono' ? fm.tc / CFG.CELL_M : 0.055) * sp.dir;
+      const fm = Agents.formOf(t), trackCenter = fm.tc || 2.4;
+      const side = fm.id === 'mono' ? trackCenter : U.lerp(13.75, trackCenter, trackBlend);
+      let nearCount = 0;
+      const n = rt.stIdx.length;
+      if (z >= 24) for (let i = tmp.k - 1; i <= tmp.k + 2; i++) {
+        if (!sp.loop && (i < 0 || i >= n)) continue;
+        const k = (i + n) % n, station = net.C.stations[rt.stIdx[k]], distance = rt.stopDist[k];
+        if (!station || !Number.isFinite(distance)) continue;
+        const stop = nearStops[nearCount++];
+        stop.distance = distance;
+        stop.half = CM.Metro.platHalfOf(station, fm);
+        stop.center = trackCenter + CM.Metro.platSpread(station, fm);
+      }
       // 车厢接缝的屏幕坐标：沿实际轨道曲线取点，转弯时各节车厢分别转向
       const fsec = fm.sec || 1;
       const allCars = z >= 14, nCar = allCars ? (t.cars || rt.cars) * fsec : 1, step = allCars ? fm.car / fsec / CFG.CELL_M : sp.Lt;
       for (let k = 0; k <= nCar; k++) {
         const dd = k === nCar ? sp.rear : sp.head - sp.dir * k * step;
-        U.posAt(rt.pts, rt.cum, wrapD(dd, sp.total, sp.loop), q);
+        const along = wrapD(dd, sp.total, sp.loop);
+        U.posAt(rt.pts, rt.cum, along, q);
+        let weight = 0, center = side;
+        for (let i = 0; i < nearCount; i++) {
+          const e = nearStops[i];
+          let distance = Math.abs(e.distance - along);
+          if (sp.loop) distance = Math.min(distance, sp.total - distance);
+          const w = CM.Metro.platRamp(distance, e.half);
+          if (w > weight) { center = e.center; weight = w; }
+        }
+        const off = U.lerp(side, center, weight) * sp.dir / CFG.CELL_M;
         let hh = heightAt(rt, q); if (hh < 0) hh = hh * under * UD;
         const jp = joints[k] || (joints[k] = {});
         R.P(q.x - Math.sin(q.a) * off, q.y + Math.cos(q.a) * off, hh, jp);

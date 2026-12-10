@@ -418,20 +418,24 @@
       }
     }
   };
-  // 打开地铁圈时：还没算过通勤的市民先算一次（开局当月就能看到他们）
+  // 打开地铁圈时：还没算过通勤的市民先算一次（开局当月就能看到他们）。
+  // 线网变过、或这个月还没算过的，按当前线网与交通重算（v3.9 玩家反馈：刚修好地铁就点开看，主页上坐地铁明明更快，他还在坐公交——
+  // 每月结算时线网没变最多半年才重算一次，主页的「换一种走法」却是现算的）；线网变了照常发通勤动态
   F.sync = function (g) {
     const S = F.ensure(g); if (!S || !CM.Journey || !CM.Journey.ready(g)) return S;
-    S._ym = g.ym();
+    const ym = g.ym(), nv = g.netVersion; let n = 0;
+    S._ym = ym;
     for (const c of S.list) {
-      const old = c.cur;
-      if (old && (old.mode !== 'car' || hasCar(c, g.clock.y))) continue;
-      const nw = evalTrip(g, c, c.home, c.dest);
-      if (!nw) continue;
-      c.cur = nw; c.netV = g.netVersion; pushHist(c, nw);
-      if (!old) post(S, c, 'intro', 'life', introText(c, nw), { ym: S._ym, b: nw.min, mode: nw.mode });
+      if (!c.cur) { const nw = evalTrip(g, c, c.home, c.dest); if (!nw) continue; c.cur = nw; c.netV = nv; pushHist(c, nw); post(S, c, 'intro', 'life', introText(c, nw), { ym: ym, b: nw.min, mode: nw.mode }); continue; }
+      if (c.netV === nv && c.cur.ym === ym && (c.cur.mode !== 'car' || hasCar(c, g.clock.y))) continue;
+      const nw = evalTrip(g, c, c.home, c.dest); if (!nw) continue;
+      const old = c.cur, netChanged = c.netV != null && c.netV !== nv;
+      c.cur = nw; c.netV = nv; pushHist(c, nw);
+      if (netChanged && n < MAX_POSTS && c.lastPost !== ym && commutePost(g, S, c, old, nw)) n++;
     }
     return S;
   };
+  F.choose = function (c, P, y) { return choose(c, P, y); };
   F.restore = function (g, state) {
     if (!state || state.v !== 1 || !Array.isArray(state.list) || !Array.isArray(state.log)) return;
     const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && typeof p.name === 'string';

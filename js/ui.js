@@ -1383,13 +1383,13 @@
       el.append.apply(el, snapCtl());
     } else if (T.tool === 'station') {
       // 建站工具的两种建设（v3.7）：车站，或两座车站之间的换乘通道
-      const modeCtl = grp('建设', segc(T.stationMode || 'station', [['station', '车站', '新建车站，或点击轨道插入车站'], ['link', '换乘通道', '在两座车站之间修付费区内的换乘通道，按长度计费，越长走得越久；车站之间不再自动步行换乘']], function (v) { T.stationMode = v; T.linkFrom = null; }));
+      const modeCtl = grp('建设', segc(T.stationMode || 'station', [['station', '车站', '新建车站，或点击轨道插入车站'], ['link', '换乘通道', '换乘通道最长 ' + CFG.link.maxM + ' m、不能隔河']], function (v) { T.stationMode = v; T.linkFrom = null; }));
       if (T.stationMode === 'link') {
         const from = T.linkFrom && net.stations[T.linkFrom], LK = CFG.link;
         el.append(modeCtl, hint('link', from ? '已选「' + from.name + '」· 再点另一座车站 · 点空地取消' : '先点一座车站，再点另一座车站'),
           grp('通道', segc(T.linkWidth || 'std', [['std', '标准', '标准通道：每小时约 ' + U.fmtInt(LK.cap.std) + ' 人次'], ['wide', '加宽', '加宽并加装自动步道：走得更快，每小时约 ' + U.fmtInt(LK.cap.wide) + ' 人次，造价约 ' + LK.wideK + ' 倍']], function (v) { T.linkWidth = v; })));
       } else {
-        el.append(modeCtl, hint('station', '点击空地建站 · 点击轨道插入车站'), typeCtl, sizeCtl('站厅'), platCtl(), formCtl());
+        el.append(modeCtl, hint('station', '点击空地建站 · 按住再拖动定站台 · 点击轨道插站'), typeCtl, sizeCtl('站厅'), platCtl(), formCtl());
         el.append.apply(el, snapCtl());
       }
     } else if (T.tool === 'edit') {
@@ -1497,7 +1497,7 @@
     const self = this, n = ev.changes.add.length + ev.changes.mod.length + ev.changes.del.length;
     bar.append.apply(bar, [
       h('button', { class: 'db-main', 'data-tip': '查看草案详情：变更、费用与效果预测', onclick: function () { self.openPage('build', null, { root: true }); } },
-        h('span', { class: 'pulse' }), h('b', null, '草案'), h('span', { class: 'muted' }, n + ' 项'), h('span', { class: 'cost' }, ic('coin'), U.fmtMoney(ev.total)), CM.Twin.draftChip(g)),
+        h('span', { class: 'pulse' }), h('b', null, '草案'), h('span', { class: 'muted' }, n + ' 项'), h('span', { class: 'cost' }, ic('coin'), U.fmtMoney(ev.total))),
       ev.conflicts.length ? h('button', { class: 'cfbadge', 'data-tip': '查看冲突位置与解决办法', onclick: function () { self.showConflicts(); } }, ic('error'), ev.conflicts.length + ' 处冲突') : null,
       ev.warnings.length && !ev.conflicts.length ? h('button', { class: 'cfbadge warn', 'data-tip': '查看提示', onclick: function () { self.open['dr-warn'] = true; self.openPage('build', null, { root: true }); } }, ic('warn'), ev.warnings.length) : null,
       this.archaeoChip(g, ev),
@@ -1513,14 +1513,14 @@
     if (this.tools.cancelDrag()) return true;
     const g = this.g(); if (!g || !g.undo()) return false;
     snd('undo');
-    this.tools.chain = this.tools.nbChain = this.tools.nbLine = null; this.tools.bends = [];
+    this.tools.chain = null; this.tools.bends = [];
     return true;
   };
   UI.prototype.redo = function () {
     if (this.tools.cancelDrag()) return true;
     const g = this.g(); if (!g || !g.redo()) return false;
     snd('redo');
-    this.tools.chain = this.tools.nbChain = this.tools.nbLine = null; this.tools.bends = [];
+    this.tools.chain = null; this.tools.bends = [];
     return true;
   };
   // 草案变化后：选中对象已不存在时取消选择
@@ -1576,7 +1576,7 @@
       const n = M.lineTopo(net, L.id).stations.length;
       this.celebrate(L.name + ' 开通运营', n + ' 座车站 · 乘客正在规划新的出行路线', AX.line(L));
     }
-    this.tools.chain = this.tools.nbChain = this.tools.nbLine = null; this.tools.bends = [];
+    this.tools.chain = null; this.tools.bends = [];
     this.hoverConflict = null;
     this.renderDraftbar(); this.renderToolOpts();
     if (this.stack.length && this.stack[this.stack.length - 1].kind === 'build') this.rerenderPage();
@@ -2284,8 +2284,6 @@
         return box;
       }, false, 'warn'));
     }
-    const neighbor = CM.Twin.buildSection(g);
-    if (neighbor) el.appendChild(neighbor);
     this.predBox = this.predictionBlock();
     el.appendChild(this.predBox);
     return { title: '建设草案', el: el };
@@ -3142,7 +3140,7 @@
         self.showLoadError(e, slotId);
       });
     };
-    if (g && (!this.isSaved() || g.draft?.liveSnap || g.draft && (g.draftEval().changed || CM.Twin.partnerChanged(g)))) {
+    if (g && (!this.isSaved() || g.draft?.liveSnap || g.draft && g.draftEval().changed)) {
       this.confirm('载入存档？', '载入后会舍弃未保存的进度和未确认的建设草案。', '放弃改动并载入', load, true, 'folder');
     } else load();
   };
@@ -3180,11 +3178,11 @@
       });
     };
     const ev = g.draft ? g.draftEval() : null;
-    const partner = g.draft && CM.Twin && CM.Twin.partnerEval(g);
-    const changes = [ev, partner].filter(function (entry) { return entry && entry.changed; });
-    const count = changes.reduce(function (n, entry) { return n + entry.changes.add.length + entry.changes.mod.length + entry.changes.del.length; }, 0);
-    if (changes.length) this.confirm('返回主菜单？', '未确认的建设草案不会保存（' + count + ' 项修改）。当前进度会先保存，再返回主菜单。', '放弃草案并返回', leave, true, 'home');
-    else leave();
+    if (ev?.changed) {
+      const { add, mod, del } = ev.changes;
+      const count = add.length + mod.length + del.length;
+      this.confirm('返回主菜单？', '未确认的建设草案不会保存（' + count + ' 项修改）。当前进度会先保存，再返回主菜单。', '放弃草案并返回', leave, true, 'home');
+    } else leave();
   };
 
   // ======================== 保存 ========================
@@ -3328,7 +3326,7 @@
       const ym = fromYm + k, y = Math.floor(ym / 12), m = ym % 12 + 1;
       const here = evs.filter(function (e) { return U.ymIndex(e.y, e.m) === ym; });
       const cats = Array.from(new Set(here.map(function (e) { const c = cat(e); usedCats.set(c[0], c); return c[0]; })));
-      tl.appendChild(h('div', { class: 'jr-m' + (k === 0 ? ' first' : '') + (k === months ? ' last' : ''), 'data-tip': here.length ? y + '年' + m + '月：' + here.map(function (e) { return e.title; }).slice(0, 4).join('；') : null },
+      tl.appendChild(h('div', { class: 'jr-m' + (k === 0 ? ' first' : '') + (k === months ? ' last' : ''), 'data-tip': here.length ? y + '年' + m + '月：' + here.slice(0, 4).map(e => CM.I18n ? CM.I18n.text(e.title) : e.title).join('；') : null },
         h('i', { class: 'jr-dot' + (here.length ? ' on' : '') }, cats.slice(0, 3).map(function (c) { const e = here.find(function (x) { return cat(x)[0] === c; }); return h('b', { style: { background: cat(e)[2] } }); })),
         (k === 0 || k === months || (m === 1 && k >= 3 && months - k >= 3)) ? h('span', null, y + '.' + m) : null));
     }

@@ -65,6 +65,64 @@ const journey = C.Journey.plan(g, { x: points[0][0], y: points[0][1] }, { x: poi
 assert.ok(journey.ok);
 assert.ok(g.model.stDaily.link[0] > 0);
 
+assert.equal(M.canLink(g.net, st[0], st[1]).ok, false, 'new passage exceeds 800 m');
+const longer = M.clone(g.net);
+longer.links.kLegacy = { id: 'kLegacy', a: st[0], b: st[1], w: 'std' };
+assert.ok(!M.evaluate(longer, longer, city, g.clock.y).conflicts.some(c => c.kind === 'link'));
+const shifted = M.clone(longer);
+shifted.stations[st[0]].x -= 0.1;
+assert.ok(M.evaluate(shifted, longer, city, g.clock.y).conflicts.some(c => c.kind === 'link' && c.msg.includes('800')));
+assert.equal(M.platLayout('island').plats.length,1);
+assert.equal(M.platLayout('side').plats.length,2);
+assert.equal(M.platLayout('spanish').plats.length,3);
+for (const [i, station] of g.compiled.stations.entries()) {
+  const adjacent = g.compiled.stationSegments[i];
+  assert.ok(adjacent.every(s => s.a === station.id || s.b === station.id));
+  for (const line of g.compiled.stationLines[i]) {
+    assert.equal(M.platformDir(g.net, station.id, line, adjacent), M.platformDir(g.net, station.id, line));
+  }
+}
+
+const opening = Object.assign(Object.create(C.City.prototype), {
+  W: 2, H: 1, N: 2, region: Uint8Array.of(0,1), regionOpen: Uint8Array.of(0,0),
+  regionOpenDate: [null,null], dirty: new Set(), lockVer: 0, version: 0,
+  landFrac: Float32Array.of(1,1), landMax: Float32Array.of(1,1),
+  regions: [{open:2005,openYm:U.ymIndex(2005,8)}, {open:2006,openYm:U.ymIndex(2006,1)}],
+  lockRegion: k => k, lockMaskFor: open => Uint8Array.from(open, value => 1 - value), lockOverlay: mask => mask,
+});
+const eventPoint = {x:0.5,y:0.5,r:0.25};
+assert.equal(opening.lockState().ym[0],U.ymIndex(2005,8));
+assert.equal(C.Tasks.anchorsOpenBy({city:opening},[eventPoint],U.ymIndex(2006,7)),false);
+assert.equal(C.Tasks.anchorsOpenBy({city:opening},[eventPoint],U.ymIndex(2006,8)),true);
+
+const taskRules = C.Tasks;
+const eventFixture = { clock: { y: 2005, m: 7 }, city: opening, econ: { mode: 'free', grantQuota: () => 100 } };
+const eventTasks = new taskRules();
+eventTasks.generate = () => null;
+eventTasks.offerMonthly = () => [];
+eventTasks.evaluate = () => ({ ok: false });
+opening.regionOpen[1] = 1;
+opening.lockVer = 1;
+const savedGate = taskRules.gate, savedPlace = taskRules.placeOf, savedEvents = C.DATA.events;
+try {
+  taskRules.gate = () => ({ check: () => ({ ok: true }) });
+  taskRules.placeOf = () => ({ x: eventPoint.x, y: eventPoint.y });
+  C.DATA.events = [{ y: 2005, m: 7, title: 'Opening test',
+    task: { id: 'opening-test', type: 'connect', months: 12, anchors: [['Opening test', eventPoint.r]] } }];
+  assert.equal(eventTasks.monthly(eventFixture).length, 0, 'an open cell outside the task radius does not release it early');
+  assert.equal(eventTasks.issued['evw:opening-test'], U.ymIndex(2005, 7));
+  eventFixture.clock.m = 8;
+  opening.openRegion(0, 2005, 8);
+  const [issued] = eventTasks.monthly(eventFixture);
+  assert.equal(issued.type, 'issued');
+  assert.equal(issued.task.anchors[0].r, eventPoint.r);
+} finally {
+  taskRules.gate = savedGate;
+  taskRules.placeOf = savedPlace;
+  C.DATA.events = savedEvents;
+}
+console.log('PASS monthly event release preserves the named anchor radius and waits for the opening month');
+
 const first = g.compiled.routes[0];
 g.edit(n => { M.setHall(n.stations[st[0]], 'L'); n.stations[st[0]].pf = 'spanish'; });
 assert.equal(M.platLen(g.draft.net.stations[st[0]]), 'M');
@@ -119,7 +177,7 @@ assert.deepEqual(Array.from(legacyLinkGame.net.links[id].replayFrom), [g.clock.y
 assert.equal(legacyLinkGame.net.links[id].built, undefined);
 
 const gf = C.MAPS.gz;
-assert.equal(C.mapGroup('gz'), null);
+assert.equal(C.mapIdOf('fs'), 'gz');
 assert.equal(gf.difficulty, 2);
 assert.ok(gf.tags.includes('双城'));
 assert.equal(gf.data.juris.list.length, 2);
@@ -189,3 +247,16 @@ assert.equal(restoredCq.mapId, 'cq');
 assert.equal(restoredCq.clock.y, 2000);
 assert.ok(restoredCq.model.trafficReady());
 console.log('PASS Chongqing geography, mountain regions, monorail, rolling stock, cableway dates and save round-trip');
+
+await include('js/opsapp.js');
+const F = C.Fleet, lineInfo = F.lineInfo;
+try {
+  const monorail = 'l1', idle = { id: 'T1', model: 'gen-a', cars: 4, line: null };
+  const operating = { mapId: 'cq', clock: { y: 2015 }, econ: { costIndex: () => 1 },
+    net: { lines: { l1: { id: monorail, sys: 'mono' } } }, fleet: { trains: [idle], ops: {} } };
+  F.lineInfo = () => [{ peakNeed: 1, avail: 0, id: null, rt: { sys: 'mono', kmh: 60, cars: 4 } }];
+  const repair = C.OpsAlerts.plan(operating, { kind: 'line', id: monorail });
+  assert.equal(repair.steps[0].type, 'buy');
+  assert.equal(F.model(repair.steps[0].model).sys, 'mono');
+} finally { F.lineInfo = lineInfo; }
+console.log('PASS overload plan skips incompatible stock and recommends a monorail train');

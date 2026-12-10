@@ -46,8 +46,7 @@
     try {
       g.id = U.uid('g');
       g.mapId = CM.mapId || 'gz';   // 当前地图（CM.useMap 已切换好数据）
-      const twin = !opts.tutorial && CM.Twin.info(g.mapId);
-      g.name = opts.name || ((twin?.title || D.city || '广州') + ' ' + CFG.START.y);
+      g.name = opts.name || ((D.city || '广州') + ' ' + CFG.START.y);
       g.mode = opts.mode;
       g.seed = opts.seed || (CFG.START.y * 10000 + 101);
       if (opts.tutorial) g.tutorial = { step: 0, done: [], started: Date.now() };
@@ -56,7 +55,7 @@
       g.clock = Object.assign({}, CFG.START);
       if (CM.applyMoneyEra) CM.applyMoneyEra(g.clock.y, g.clock.m);   // 货币时期（巴黎）：显示货币随日期
       g.city = new CM.City();
-      const mayAdvance = !opts.tutorial && (opts.mode === 'free' || opts.twinPartner);
+      const mayAdvance = !opts.tutorial && opts.mode === 'free';
       const pre = mayAdvance && opts.startYear && Math.round(opts.startYear) > CFG.START.y;
       lp(0.06, '准备地图');
       yield* g.city.generateGen(g.seed, g.clock.y);
@@ -78,8 +77,7 @@
       g.model.fare = g.econ.fare; g.model.crossFee = g.econ.cross;
       g.tasks = new CM.Tasks();
       g.model.onSolveProgress = function (f) { lp(0.3 + (pre ? 0.08 : 0.62) * f, '计算居民出行'); };
-      const rounds = opts.twinPartner ? 1 : 4;
-      try { if (sync) g.model.solveNow(rounds); else yield* g.model.solveGen(rounds); } finally { g.model.onSolveProgress = null; }
+      try { if (sync) g.model.solveNow(4); else yield* g.model.solveGen(4); } finally { g.model.onSolveProgress = null; }
       g.econ.startMonth(g.clock.y, g.clock.m);
       const e0 = D.events && D.events[0];
       if (e0) g.logEvent({ tag: e0.tag || '史实', title: e0.title, desc: e0.desc });
@@ -97,7 +95,6 @@
       if (CM.BgNet) CM.BgNet.noteBase(g);
       if (CM.Eras) CM.Eras.ensureBases(g);   // 城市发展对比基准：本局开始规划时（v2.2 阶段可视化）
       if (CM.Milestones) CM.Milestones.onStart(g);
-      if (twin && !opts.twinPartner) yield* CM.Twin.attachGen(g, sync);
       complete=true;
       return g;
     } finally {
@@ -179,7 +176,7 @@
         const rg = city.regions[k];
         if (city.regionOpen[k] || rg.open == null) continue;
         if (rg.id === 'airport' && D.airport && D.airport.closeYear < 9999 && yr < D.airport.closeYear + ((D.airport.closeM || 8) - 1) / 12) continue;
-        const byYear = y >= rg.open, early = rg.pop && popOf(rg) >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && y >= rg.open - (ef && ef.dev > 0.02 ? 4 : 3);
+        const byYear = U.ymIndex(y, m) >= rg.openYm, early = rg.pop && popOf(rg) >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && U.ymIndex(y, m) >= rg.openYm - 12 * (ef && ef.dev > 0.02 ? 4 : 3);
         if (byYear || early) { city.openRegion(k, y, m); this.logEvent({ tag: byYear ? '史实' : '模拟', title: '新区域开放：' + rg.name, desc: (byYear ? '参考 ' + rg.open + ' 年开放' : '城市人口增长，提前开放（参考 ' + rg.open + ' 年）') + (rg.note ? '。' + rg.note : '') + city.openNote(k) }); roads = true; }
       }
       const econF = this.macro && CM.Macro ? CM.Macro.applyFactors(this) : null;
@@ -305,11 +302,6 @@
       _seenNet: this._seenNet, _seenFare: this._seenFare, _seenFleet: this._seenFleet,
       trafficChangedYm: this.trafficChangedYm, taskRecheckYM: this.taskRecheckYM,
     };
-    if (this.twin) {
-      lastDay.partnerFinance = this.twin.state.twinFinance?.slice();
-      lastDay.partnerXc = this.twin.state.twinXc;
-      state.twinXc = this.twinXc;
-    }
     state.tasks = Object.assign(new CM.Tasks(), this.tasks, M.clone(this.tasks));
     for (const key of ['firedEvents', 'foresight', 'macro', 'corp', 'fleet', 'milestones', 'bgBase', 'eraLog', 'plan']) {
       state[key] = this[key] && M.clone(this[key]);
@@ -329,10 +321,6 @@
     }
     Object.assign(this, lastDay.state);
     if (this.jumping && lastDay.jumpTraffic) Object.assign(this.jumping, lastDay.jumpTraffic, { weekendModel: null });
-    if (this.twin) {
-      this.twin.state.twinFinance = lastDay.partnerFinance;
-      this.twin.state.twinXc = lastDay.partnerXc;
-    }
     for (const [target, state] of [[this.econ, lastDay.accounts], [this.city, lastDay.city]]) {
       for (const key of Object.keys(target)) if (!Object.hasOwn(state, key)) delete target[key];
       Object.assign(target, state);
@@ -512,7 +500,6 @@
   const DEMAND_SHIFT = 0.03, DEMAND_SHIFT_LONG = 0.1;
   Game.prototype.trafficDue = function (yr, bigChange) {
     const model = this.model, ym = this.ym();
-    if (this._twinCatchUp) return ym > this._twinCatchUp.from && (ym - this._twinCatchUp.from) % 24 === 0;
     if (bigChange || !model.trafficReady(this.jumping?.weekendModel === model)) return true;
     // 网络、票价与车队的变动：记下月份，存档保存
     const fareKey = CM.Model.fareKey(model.fare), fleetVer = this.fleet ? this.fleet.ver : 0;
@@ -611,9 +598,9 @@
       const rg = city.regions[k];
       if (city.regionOpen[k] || rg.open == null) continue;
       if (rg.id === 'airport' && D.airport && D.airport.closeYear < 9999 && yr < D.airport.closeYear + ((D.airport.closeM || 8) - 1) / 12) continue;
-      const byYear = y >= rg.open;
+      const byYear = U.ymIndex(y, m) >= rg.openYm;
       // 人口提前达到门槛时可提前开放；经济繁荣时提前窗口放宽一年，衰退时门槛略为提高
-      const early = rg.pop && popOf(rg) >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && y >= rg.open - (ef && ef.dev > 0.02 ? 4 : 3);
+      const early = rg.pop && popOf(rg) >= rg.pop * (ef && ef.dev < -0.03 ? 1.03 : 1) && U.ymIndex(y, m) >= rg.openYm - 12 * (ef && ef.dev > 0.02 ? 4 : 3);
       if (byYear || early) {
         city.openRegion(k, y, m); regionOpened = true;
         const why = byYear ? '参考 ' + rg.open + ' 年开放' : '城市人口增长，提前开放（参考 ' + rg.open + ' 年）';
@@ -685,7 +672,7 @@
     if (model.trafficReady()) this.tasks.rebaseCongestion(this);
     this.tasks.monthly(this).forEach((o) => this.logTask(o));
     if(model.hasReviewWork()){yield* model.solveReviewsGen();this.tasks.monthly(this).forEach(o=>this.logTask(o));}
-    if (CM.Corp && !this._twinCatchUp) CM.Corp.monthly(this);   // 政府合同（v2.5）：评标、履约考核与付费、招标；履约信誉影响本月拨款
+    if (CM.Corp) CM.Corp.monthly(this);   // 政府合同（v2.5）：评标、履约考核与付费、招标；履约信誉影响本月拨款
     if (CM.Fleet && this.fleet) CM.Fleet.monthly(this);   // 车队（v2.5）：高峰运力不足、列车超龄提示
     this.econ.payGrant(y, m);
     this.econ.serviceDebt(y, m);   // 债券：到期利息与本金、逾期处理（每月一次，不会重复结算）
@@ -698,7 +685,6 @@
       this.draft.evalVer = -1; this.draft.compVer = -1;
       this.invalidatePrediction('城市状态已更新（' + y + '年' + m + '月），请重新计算预测');
     }
-    CM.Twin.monthly(this);
     this.emit('month', { y: y, m: m });
     return true;
   };
@@ -997,31 +983,19 @@
     const ev = this.draftEval();
     if (!ev) return { ok: false, reason: '没有草案' };
     if (this.draft.liveSnap) return { ok: false, reason: '请先松开鼠标或结束当前拖动，再确认建设' };
-    if (!ev.changed && !CM.Twin.partnerChanged(this)) return { ok: false, reason: '草案没有变化' };
+    if (!ev.changed) return { ok: false, reason: '草案没有变化' };
     if (ev.conflicts.length) return { ok: false, reason: '存在 ' + ev.conflicts.length + ' 处冲突，需先解决' };
     const accounts = this.econ.cityAccounts ? CM.Guangfo.building(this, ev, this.draft.net) : null;
     const short = this.econ.shortBuildAccount(ev.total, accounts);
     if (short) return { ok: false, reason: CM.Guangfo.names[short] + '账户资金不足，无法共同确认这份草案' };
     if (!this.econ.canAffordBuild(ev.total, accounts)) return { ok: false, reason: '资金不足：需要 ' + U.fmtMoney(ev.total) + '，当前一般资金 ' + U.fmtMoney(this.econ.funds) + (this.econ.capex > 0.5 ? ' + 建设专项资金 ' + U.fmtMoney(this.econ.capex) : '') };
     if (this.jumping || this.pending) return { ok: false, reason: '正在结算，请稍候' };
-    const joint = CM.Twin.jointCheck(this);
-    if (joint && !joint.ok) return joint;
     return { ok: true, accounts };
   };
   Game.prototype.confirmDraft = function () {
     const can = this.canConfirm();
     if (!can.ok) return can;
     const ev = this.draftEval(), d = this.draft, beforeNet = M.clone(this.net), opsBefore = M.opsKey(this.compiled);
-    const pendingTwin = CM.Twin.pendingFor(this), neighborNet = d.net.__twin;
-    const evaluation = neighborNet && CM.Twin.partnerEval(this);
-    const usePending = !evaluation?.changed && !!pendingTwin;
-    const neighborEval = usePending ? pendingTwin.eval : evaluation;
-    let neighborPlan;
-    if (usePending || neighborEval?.changed) {
-      try { neighborPlan = CM.Twin.preparePartner(this, usePending ? pendingTwin.net : neighborNet, neighborEval); }
-      catch (error) { return { ok:false, reason:'邻城草案未能确认：' + error.message }; }
-    }
-    delete d.net.__twin;
     // 扣费（按类别记入当月收支）
     // 建设费用先从建设专项资金（债券募集）支付，不足部分用一般资金
     this.econ.spendBuild(ev.byKind, '地铁建设（' + ev.changes.add.length + ' 项新建、' + ev.changes.mod.length + ' 项修改）', { y: this.clock.y, m: this.clock.m, d: this.clock.d }, false, can.accounts);
@@ -1078,7 +1052,6 @@
         this.impactReport = { status: 'waiting', at: [this.clock.y, this.clock.m] };
       }
     }
-    if (neighborPlan) CM.Twin.commitPartner(this, neighborPlan, neighborEval, usePending);
     this.draft = null;
     this.logEvent({ tag: '建设', title: '建设完成并投入运营', desc: summary + (ev.total > 0 ? '，费用 ' + U.fmtMoney(ev.total) : '，无费用') });
     this.tasks?.quickCheck?.(this).forEach((o) => this.logTask(o));
@@ -1322,8 +1295,6 @@
       xferV: this.xferV,
       buildSeq: this.buildSeq || undefined,
       plan: this.plan || undefined,
-      twin: CM.Twin.serialize(this), twinXc: this.twinXc || undefined,
-      twinDraft: CM.Twin.savedDraft(this),
       taskRecheckYM: this.taskRecheckYM ?? null,
       impactReport: Game.validImpact(this.impactReport) ? this.impactReport : null,
     };
@@ -1334,10 +1305,7 @@
     try {
       const m = s.meta;
       g.id = m.gameId; g.name = m.name; g.mode = m.mode; g.seed = m.seed; g.createdAt = m.createdAt;
-      g.twin = s.twin || null;
-      g.twinXc = s.twinXc || null;
-      g.twinBackup = !!s.__backupSlot; g.backupFailed = s.__backupFailed || s.__twinArrive?.backupFailed || null;
-      g.twinArrive = s.__twinArrive || null;
+      g.backupFailed = s.__backupFailed || null;
       g.mapId = m.map || 'gz';   // 调用前 CM.useMap 已切换到该地图
       g.digs = s.digs || null; g.finds = s.finds || null;   // 考古发现（v3.0）：已判定的工点与发现，建需求之前接上
       if (CM.Traits) CM.Traits.Arch.attach(g);
@@ -1349,28 +1317,15 @@
       if (CM.applyMoneyEra) CM.applyMoneyEra(g.clock.y, g.clock.m);
       if (CM.Folks) CM.Folks.restore(g, s.folks);
       g.congRef = Game.unpackCong(s.congRef);
-      const previousCity = g.twinArrive?.city, target = g.twinArrive?.clock;
-      const sameDay = target && target.y === g.clock.y && target.m === g.clock.m && target.d === g.clock.d;
-      if (sameDay && !s.twinDemolish?.length && previousCity instanceof CM.City && previousCity.W === CFG.W && previousCity.H === CFG.H) {
-        g.city = previousCity;
-        if (!g.city.walk) { g.city.updateStreets(); yield* g.city.buildGraphsGen(); }
-      } else {
-        g.city = new CM.City();
-        yield* g.city.generateGen(g.seed, CFG.START.y, { deferGraphs: true, deferRoads: true });
-        yield* g.city.restoreGen(s.city, g.clock.y);
-      }
+      g.city = new CM.City();
+      yield* g.city.generateGen(g.seed, CFG.START.y, { deferGraphs: true, deferRoads: true });
+      yield* g.city.restoreGen(s.city, g.clock.y);
       if (s.pendDemolish) for (const dm of s.pendDemolish) g.city.demolish(dm.c, dm.frac);
-      if (s.twinDemolish?.length) {
-        for (const dm of s.twinDemolish) g.city.demolish(dm.c, dm.frac);
-        g.city.updateStreets();
-        yield* g.city.buildGraphsGen();
-      }
       g.plan = s.plan || null;
       if (g.plan && CM.SimPlan) CM.SimPlan.attach(g);
       // 全图解锁要在编译线网之前恢复：线路几何带有可建设范围的判断（玩家反馈：读档后已建线路在未开放区段报冲突）
       g.unlockAll = !!s.unlockAll && g.mode === 'free'; g.city.unlockAll = g.unlockAll;
       dateLegacyLinks(s);
-      if (s.twin) dateLegacyLinks(s.twin.state);
       g.net = s.net;
       g.tasks = CM.Tasks.restore(s.tasks);
       M.pruneLinks(g.net);
@@ -1388,8 +1343,6 @@
       // 先设置存档年份，再构建一次需求，避免构造器按开局年完整求一遍后立即丢弃。
       g.econ = CM.Economy.restore(s.econ, g.clock);
       const repairedLedger = g.econ.cur !== s.econ.cur;
-      const partner = s.twin?.state;
-      if (partner) partner.econ.cur = CM.Economy.recoverMonth(partner.econ, partner.clock);
       if (s.mapUpgrade?.guangfoSource) g.econ.restoreOpeningGrant(g.clock);
       if (CM.Guangfo) CM.Guangfo.seed(g.econ, s.econ.cityAccounts, s.mapUpgrade?.guangfoSource);
       g.model = new CM.Model(g.city, {deferDemand:true});
@@ -1429,7 +1382,7 @@
       g.milestones = s.milestones || null;
       lp(0.42, '恢复交通模型');
       const repairedTakeoverFleet = CM.Fleet && CM.Fleet.repairTakeoverFleet(g);
-      const cacheHit = !g.model.legacyXfer && !repairedTakeoverFleet && !upgrade && !rulesUpgrade && !airportOpened && !s.__mapMigratedFrom && !s.mapUpgrade && CM.TrafficCache && CM.TrafficCache.restore(g, g.twinArrive?.traffic || s.__trafficState);
+      const cacheHit = !g.model.legacyXfer && !repairedTakeoverFleet && !upgrade && !rulesUpgrade && !airportOpened && !s.__mapMigratedFrom && !s.mapUpgrade && CM.TrafficCache && CM.TrafficCache.restore(g, s.__trafficState);
       if (!cacheHit) {
         g.model.onSolveProgress = f => lp(0.42 + 0.53 * f, '恢复居民出行');
         try { if (sync) g.model.solveNow(4); else { yield* g.model.solveGen(2); g.model.wake(4); } } finally { g.model.onSolveProgress = null; }
@@ -1541,16 +1494,11 @@
       if (s.__saveRepair || repairedLedger) {
         const notes = [];
         if (s.__saveRepair?.clock) notes.push('存档日期已从本地记录恢复');
-        if (repairedLedger || s.__saveRepair?.partnerLedger) notes.push(g.econ.cur.recovered || partner?.econ.cur.recovered
+        if (repairedLedger || s.__saveRepair?.partnerLedger) notes.push(g.econ.cur.recovered || s.__saveRepair?.partnerLedger
           ? '当月账本部分明细缺失，已保留账户余额、已结算历史与可核实的记录'
           : '当月账本日期已恢复，账户余额与已结算历史保留');
         if (g.backupFailed) notes.push('原存档备份未能写入，本次不会自动保存');
         g.upgradeNote = [g.upgradeNote, ...notes].filter(Boolean).join('；');
-      }
-      if (CM.Twin.info(g.mapId) && !g.tutorial) {
-        if (g.twinArrive || s.twinFinance?.length) yield* CM.Twin.catchUpGen(g, g.twinArrive?.clock || g.clock, g.twinArrive?.finance || s.twinFinance);
-        yield* CM.Twin.attachGen(g, sync, true);
-        CM.Twin.restoreDraft(g, s.twinDraft);
       }
       complete = true;
       return g;

@@ -10,6 +10,11 @@
   const llW = function (lat, lon) { return [+((lon - P.lon0) * P.kx).toFixed(2), +((P.lat0 - lat) * P.ky).toFixed(2)]; };
   const atW = function (lat, lon, o) { const p = llW(lat, lon); return Object.assign({ x: p[0], y: p[1] }, o); };
   const poly = function (pts) { return pts.map(function (p) { return ll(p[0], p[1]); }); };
+  // v4.0（第 5 版）新增范围的两条条带（WGS-84 经纬度，四周略向图外放宽）：北（北纬 31.42° 以北）、南（北纬 31.022° 以南），边界正好是原图的边；
+  // 东侧（东经 121.846° 以东）的新片区按街道划定，不另设范围
+  const E4 = { n: 31.42, s: 31.42 - 176 / 442.3 }, polyW = function (pts) { return pts.map(function (p) { return llW(p[0], p[1]); }); };
+  const NORTH5 = polyW([[31.60, 121.00], [31.60, 122.10], [E4.n, 122.10], [E4.n, 121.00]]);
+  const SOUTH5 = polyW([[E4.s, 121.00], [E4.s, 122.10], [30.70, 122.10], [30.70, 121.00]]);
   const at = function (lat, lon, o) { const p = ll(lat, lon); return Object.assign({ x: p[0], y: p[1] }, o); };
   const anchor = function (name, lat, lon, r) { const p = ll(lat, lon); return { name: name, x: p[0], y: p[1], r: r }; };
   const anchorW = function (name, lat, lon, r) { const p = llW(lat, lon); return { name: name, x: p[0], y: p[1], r: r }; };   // OSM 坐标（WGS-84）
@@ -122,6 +127,12 @@
       { id: 'songjiang', name: '松江新城（方松·中山·岳阳）', streets: ['方松街道', '中山街道', '岳阳街道'], open: 1998, plan: 'res', pop: 11.0e6, note: '1998 年松江撤县设区，2000 年代起建设松江新城（史实）' },
       { id: 'mhold', name: '闵行老城（江川路·马桥）', streets: ['江川路街道', '马桥镇'], open: 1990, plan: 'resind', note: '1950 年代起建设的工业卫星城，电机、汽轮机与重型机器厂集中于此（史实）' },
       { id: 'jiangsu', name: '昆山·太仓（市外）', district: ['昆山市', '太仓市'], open: null, empty: true, passOnly: true, lockNote: '江苏省昆山市、太仓市，不属于上海的建设范围：线路可以穿过，不能设站' },
+      // v4.0 地图向北扩大 36 格、向南扩大 76 格、向东扩大 56 格（第 5 版）：新片区追加在末尾。跨接缝的区用 within 只取新增范围里的部分（NORTH5、SOUTH5；东侧条带里只有临港等完全在新增范围内的镇街，按街道划定），
+      // 原有范围内每一格的归属不变；嘉定、浦东在新增范围里的部分仍按所在区归入原片区，松江南部与崇明岛南缘按外围地区（崇明与城区隔水，开放后自成一片）
+      { id: 'lingang', name: '临港新城（南汇新城·泥城·书院）', streets: ['南汇新城镇', '泥城镇', '书院镇', '万祥镇'], open: 2003, plan: 'resind', growK: [0.9, 1], pop: 13.0e6, note: '2003 年起建设临港新城（滴水湖），2005 年洋山深水港开港，16 号线 2013 年通车到滴水湖（史实）' },
+      { id: 'fengxian', name: '奉贤（南桥新城·金汇·奉城）', district: ['奉贤区'], within: SOUTH5, open: 2005, plan: 'res', growK: [1.3, 1.2], pop: 13.9e6, note: '2001 年奉贤撤县设区，南桥新城 2000 年代起建设，5 号线南延伸 2018 年通车到奉贤新城（史实）' },
+      { id: 'jinshan', name: '金山北部（朱泾·亭林·吕巷）', district: ['金山区'], within: SOUTH5, open: 2010, plan: 'res', pop: 17.0e6, note: '朱泾是金山区的区政府所在地，金山铁路 2012 年改造为市域铁路（史实）' },
+      { id: 'baoshan_n', name: '宝山北部（罗泾·月浦）', district: ['宝山区'], within: NORTH5, open: 2005, plan: 'resind', pop: 13.9e6, note: '罗泾港区与宝钢一带的工业镇（史实）' },
     ],
     defaultRegion: { id: 'outer', name: '外围地区', open: 2008, plan: 'res', pop: 15.75e6, island: true },   // island（v2.9）：长兴岛等与城区隔水的部分开放后自成一片，可以建设
     // 片区设施（商业中心、区域医院、文体公园）出现门槛的人口基准：保持扩图前 2020 年的全图人口，原有片区不因 v2.9 扩图推迟出现（见 facility.js）
@@ -163,12 +174,23 @@
       atW(31.0450, 121.4600, { pop: 2500, jobs: 5000, r: 0.9 }),    // 吴泾化工区
       atW(31.0500, 121.7550, { pop: 6000, jobs: 3500, r: 1.0 }),    // 惠南（南汇县城）
       atW(31.0282, 121.6492, { pop: 3000, jobs: 1500, r: 0.8 }),    // 新场
+      // v4.0 扩大范围（1990 年估算，位置取 OSM 镇街地名）：南桥是奉贤县城，朱泾是金山县城，月浦、罗泾靠宝钢与港区，其余为农村集镇
+      atW(30.9056, 121.4542, { pop: 8000, jobs: 6000, r: 1.0 }),    // 南桥（奉贤县城）
+      atW(30.9013, 121.1620, { pop: 5000, jobs: 3500, r: 0.9 }),    // 朱泾（金山县城）
+      atW(30.8847, 121.3090, { pop: 2000, jobs: 1500, r: 0.7 }),    // 亭林
+      atW(30.9155, 121.6421, { pop: 2500, jobs: 1500, r: 0.7 }),    // 奉城
+      atW(30.9458, 121.3159, { pop: 1500, jobs: 800, r: 0.6 }),     // 叶榭
+      atW(30.9065, 121.8263, { pop: 1500, jobs: 800, r: 0.6 }),     // 泥城
+      atW(31.4221, 121.4171, { pop: 2500, jobs: 4000, r: 0.8 }),    // 月浦
+      atW(31.4747, 121.3230, { pop: 1500, jobs: 1500, r: 0.6 }),    // 罗泾
     ],
     // 新增范围（原范围以外）的乡村底数略低：原值按近郊校准，放到青浦、松江与南汇的农田偏高（v3.5）
-    rural: { pop: 800, jobs: 150, out: { box: [56, 0, 224, 152], k: 0.5 } },
+    // 扩图接缝（v4.0，见 city.js seamRegions）：第 4 版的范围；跨接缝的镇街在新增范围里的部分随原范围的片区，锁区沿镇街界线
+    seam: [0, 36, 280, 176],
+    rural: { pop: 800, jobs: 150, out: { box: [56, 36, 224, 152], k: 0.5 } },   // box 为第 3 版的范围（v4.0 起格坐标随原点北移 36 格）
     // 新增范围的增长倍率（v3.5）：嘉定、青浦、松江新城与闵行南部、南汇在 2000 年代起大规模建设（「一城九镇」与新城规划，史实）；倍率为估算，
     // 按新增范围 2020 年约 350 万人（嘉定约 70 万、青浦约 95 万、松江约 95 万、闵行南部约 55 万、南汇约 55 万）校准
-    growOut: { box: [56, 0, 224, 152], pop: [[1992, 1.4], [2001, 2.2], [2016, 2.2], [2028, 1.6]], jobs: [[1992, 1.3], [2001, 1.9], [2016, 1.9], [2028, 1.5]] },
+    growOut: { box: [56, 36, 224, 152], pop: [[1992, 1.4], [2001, 2.2], [2016, 2.2], [2028, 1.6]], jobs: [[1992, 1.3], [2001, 1.9], [2016, 1.9], [2028, 1.5]] },
     // 越江桥隧与高架道路通车年份（名称前缀匹配；1990 年已有的道路按所在区域开放年份出现）。1990 年黄浦江上还没有桥；
     // OSM 中杨浦、徐浦大桥分别并入「内环高架路」「外环高速」。越江桥隧、内环与南北高架为史实，部分高架与快速路为近似年份
     // 铁路通车年份（线路名或前缀 → 年份，或 [通车, 停运]）：开局后才通车或停运的线路，按公开通车时间整理
@@ -303,7 +325,7 @@
       { id: 'sh_jdkm', n: '嘉定孔庙·汇龙潭', t: 'scenic', at: llW(31.3810, 121.2490), w: 0.004 },
       { id: 'sh_xinchang', n: '新场古镇', t: 'scenic', at: llW(31.0282, 121.6492), w: 0.004 },
     ],
-    districtLabels: [['黄浦', ['黄浦区']], ['静安', ['静安区']], ['徐汇', ['徐汇区']], ['长宁', ['长宁区']], ['普陀', ['普陀区']], ['虹口', ['虹口区']], ['杨浦', ['杨浦区']], ['浦东', ['浦东新区']], ['宝山', ['宝山区']], ['闵行', ['闵行区']], ['嘉定', ['嘉定区']], ['青浦', ['青浦区']], ['松江', ['松江区']]],
+    districtLabels: [['黄浦', ['黄浦区']], ['静安', ['静安区']], ['徐汇', ['徐汇区']], ['长宁', ['长宁区']], ['普陀', ['普陀区']], ['虹口', ['虹口区']], ['杨浦', ['杨浦区']], ['浦东', ['浦东新区']], ['宝山', ['宝山区']], ['闵行', ['闵行区']], ['嘉定', ['嘉定区']], ['青浦', ['青浦区']], ['松江', ['松江区']], ['奉贤', ['奉贤区']], ['金山', ['金山区']]],
     // 纪事（只能在末尾追加：已发生记录按序号保存）
     events: [
       { y: 1990, m: 1, tag: '史实', title: '1990 年的上海', desc: '市区人口约 740 万，城市集中在黄浦江西岸；浦东大多是农田、工厂与码头，黄浦江上没有一座大桥；没有地铁，公交车厢严重超载。' },
@@ -336,11 +358,11 @@
       { id: 'sh1', appear: [1990, 3], deadline: [1995, 12], type: 'connect', reward: 250000, title: '南北主轴', desc: '连接上海站、人民广场、徐家汇与锦江乐园，为最拥挤的南北走廊建设第一条地铁。', anchors: [anchor('上海站', 31.2495, 121.4560, 3), anchor('人民广场', 31.2330, 121.4750, 3), anchor('徐家汇', 31.1940, 121.4370, 3), anchor('锦江乐园', 31.1420, 121.4140, 3)] },
       { id: 'sh2', appear: [1993, 1], deadline: [2000, 12], type: 'connect', reward: 300000, title: '越过黄浦江：东西主轴', desc: '连接中山公园、静安寺、人民广场、陆家嘴与龙阳路。过黄浦江需要建设越江隧道。', anchors: [anchor('中山公园', 31.2190, 121.4180, 3), anchor('静安寺', 31.2230, 121.4460, 3), anchor('人民广场', 31.2330, 121.4750, 3), anchor('陆家嘴', 31.2380, 121.5020, 3), anchor('龙阳路', 31.2030, 121.5570, 3)] },
       { id: 'sh3', appear: [1995, 1], deadline: [2001, 12], type: 'connect', reward: 250000, title: '西部高架环线', desc: '沿铁路线建设一条高架线路，连接漕溪路、宜山路、中山公园、上海站与江湾镇。', anchors: [anchor('漕溪路', 31.1730, 121.4330, 3), anchor('宜山路', 31.1860, 121.4230, 3), anchor('中山公园', 31.2190, 121.4180, 3), anchor('上海站', 31.2495, 121.4560, 3), anchor('江湾镇', 31.2930, 121.4800, 3)] },
-      { id: 'sh4', appear: [2000, 1], deadline: [2007, 12], type: 'coverage', target: 0.24, reward: 300000, title: '地铁覆盖近四分之一人口', desc: '2007 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 24%。' },   // v2.9 地图扩大后按人口比例由 30% 换算为 27%，v3.5 再换算为 24%，难度不变
+      { id: 'sh4', appear: [2000, 1], deadline: [2007, 12], type: 'coverage', target: 0.21, reward: 300000, title: '地铁覆盖逾两成人口', desc: '2007 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 21%。' },   // v2.9 地图扩大后按人口比例由 30% 换算为 27%，v3.5 再换算为 24%，v4.0 再换算为 21%，难度不变
       { id: 'sh5', appear: [2003, 1], deadline: [2010, 4], type: 'connect', reward: 300000, title: '世博会', desc: '世博会开幕前，连接世博园区、陆家嘴与人民广场。', anchors: [anchor('世博园', 31.1865, 121.4925, 3), anchor('陆家嘴', 31.2380, 121.5020, 3), anchor('人民广场', 31.2330, 121.4750, 3)] },
       { id: 'sh6', appear: [2005, 1], deadline: [2010, 12], type: 'connect', reward: 250000, title: '五角场与江湾', desc: '连接五角场、同济大学、四川北路与人民广场。', anchors: [anchor('五角场', 31.3000, 121.5145, 3), anchor('同济大学', 31.2830, 121.5025, 3), anchor('四川北路', 31.2610, 121.4840, 3), anchor('人民广场', 31.2330, 121.4750, 3)] },
       { id: 'sh7', appear: [2007, 1], deadline: [2010, 3], type: 'connect', reward: 250000, title: '虹桥综合交通枢纽', desc: '枢纽启用前，连接虹桥站、中山公园与人民广场。', anchors: [anchor('虹桥站', 31.1945, 121.3215, 3), anchor('中山公园', 31.2190, 121.4180, 3), anchor('人民广场', 31.2330, 121.4750, 3)] },
-      { id: 'sh8', appear: [2010, 1], deadline: [2016, 12], type: 'coverage', target: 0.44, reward: 300000, title: '地铁覆盖四成四人口', desc: '2016 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 44%。' },   // v2.9 地图扩大后按人口比例由 60% 换算为 52%，v3.5 再换算为 44%，难度不变
+      { id: 'sh8', appear: [2010, 1], deadline: [2016, 12], type: 'coverage', target: 0.38, reward: 300000, title: '地铁覆盖近四成人口', desc: '2016 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 38%。' },   // v2.9 地图扩大后按人口比例由 60% 换算为 52%，v3.5 再换算为 44%，v4.0 再换算为 38%，难度不变
       { id: 'sh9', appear: [2012, 1], deadline: [2020, 12], type: 'connect', reward: 200000, title: '浦东腹地', desc: '不经陆家嘴，连接金桥、张江与世纪公园。', anchors: [anchor('金桥', 31.2620, 121.5850, 3), anchor('张江', 31.2030, 121.5900, 3), anchor('世纪公园', 31.2170, 121.5485, 3)] },
       { id: 'sh10', appear: [2013, 1], deadline: [2016, 12], type: 'connect', reward: 200000, title: '迪士尼接驳', desc: '乐园开园前，连接上海迪士尼乐园、秀沿路与龙阳路，让游客从市区直达度假区。', anchors: [anchorW('上海迪士尼乐园', 31.1434, 121.6637, 3), anchorW('秀沿路', 31.1403, 121.5942, 3), anchor('龙阳路', 31.2030, 121.5570, 3)] },
       // v3.5 扩图新增范围的史实任务
@@ -381,32 +403,50 @@
   };
   // v3.5 地图向西、向南扩大：全图人口按新增范围的份额再抬高（约 12%–16%），提前开放的人口门槛同比放大，原有片区的开放时机不变（新片区的门槛也按扩图前的口径填写）
   for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) rg.pop = Math.round(rg.pop * 1.15 / 1e4) * 1e4;
+  // v4.0 扩图（第 5 版）：全图人口曲线为扩图前曲线（PRE5）÷（1 − 新增范围的人口份额），岗位比例按人口与岗位份额同样换算，原有范围的人口与岗位与扩图前一致。
+  // 份额按自由建造开局实测：人口 1990 年 17.4%、2000 年 14.8%、2010 年 12.4%、2020 年 13.2%、2030 年 13.5%（之后按 2030 年），岗位 8.5%、7.4%、6.5%、7.0%、7.3%；
+  // 新增范围 2020 年约 298 万人（奉贤约 110 万、临港约 31 万、金山北部、宝山北部、闵行与松江南部、嘉定北部等；江苏、浙江的部分不计人口）。
+  // 临港按产业新城（resind）而不是新市镇，增长倍率 0.9：新市镇的开发加速会让它在 2020 年长到近 200 万人，现实约 45 万（含 16 号线带来的增长）；奉贤 1.3（现实 2020 年约 114 万）。
+  // 片区提前开放的人口门槛按同一时刻的比例放大（新片区的门槛按扩图前的口径填写）
+  const PRE5 = [[1990, 10.877e6], [1995, 11.655e6], [2000, 13.468e6], [2005, 15.972e6], [2010, 19.559e6], [2015, 21.254e6], [2020, 22.445e6], [2030, 23.466e6], [2050, 24.024e6], [2300, 24.439e6]];
+  const POP5 = [[1990, 13.17e6], [1995, 13.895e6], [2000, 15.815e6], [2005, 18.492e6], [2010, 22.335e6], [2015, 24.38e6], [2020, 25.864e6], [2030, 27.122e6], [2050, 27.767e6], [2300, 28.246e6]];
+  (function () {
+    const yearAt = function (c, v) { if (v <= c[0][1]) return c[0][0]; for (let i = 1; i < c.length; i++) if (c[i][1] >= v) { const a = c[i - 1], b = c[i]; return a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]); } return c[c.length - 1][0]; };
+    for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) { const y = yearAt(PRE5, rg.pop); rg.pop = Math.round(rg.pop * CM.U.interp(POP5, y) / CM.U.interp(PRE5, y) / 1e4) * 1e4; }
+  })();
   // 位置校正：与 OSM 地铁站同名的设施与任务锚点，改用车站位置（相距 3 km 以内时；手填坐标的误差可达数百米）
   const ST = {}; for (const p of G.places || []) if (p[3] === 0 && !ST[p[0]]) ST[p[0]] = p;
   const nearSt = function (name, x, y) { const p = ST[name.replace(/（.*?）/g, '')]; return p && Math.hypot(p[1] - x, p[2] - y) < 12 ? p : null; };
   for (const f of data.facilities) if (f.at) { const p = nearSt(f.n, f.at[0], f.at[1]); if (p) f.at = [p[1], p[2]]; }
   for (const t of data.histTasks.concat(data.dynTasks)) for (const a of t.anchors || []) { const p = nearSt(a.name, a.x, a.y); if (p) { a.x = p[1]; a.y = p[2]; } }
 
+  const NEW5 = ['lingang', 'fengxian', 'jinshan', 'baoshan_n'];   // 西南角浙江平湖只有 3 格，不设锁区，按飞地规则并入金山
+  const V4_REGIONS = data.regions.map(function (r) { return r.id; }).filter(function (id) { return NEW5.indexOf(id) < 0; });
+  const V4_LANDMARKS = data.landmarks.map(function (l) { return l.id; });
+
   (CM.MAP_LIST = CM.MAP_LIST || []).push({
     id: 'sh', name: '上海', title: '上海 · 1990', sub: '真实地理 · 1990 年起 · 人民币',
     desc: '从 1990 年尚无地铁的上海开始：七百多万人挤在浦西，黄浦江上没有一座桥，浦东开发开放即将宣布。陆家嘴、虹桥枢纽与世博会将陆续到来，地铁要追上中国最大城市的扩张。',
-    facts: [['范围', '70 km × 44 km'], ['起始', '1990 年'], ['人口', '约 1088 万'], ['货币', '人民币（元）'], ['模式', '经营挑战 / 自由建造']],
+    facts: [['范围', '84 km × 72 km'], ['起始', '1990 年'], ['人口', '约 1317 万'], ['货币', '人民币（元）'], ['模式', '经营挑战 / 自由建造']],
     // 第 3 版（v2.9）：向东扩大 52 格到浦东机场，向西扩大 20 格到虹桥枢纽西侧；第 4 版（v3.5）：向西扩大 56 格到嘉定老城、安亭与青浦新城，向南扩大 24 格到松江新城、闵行南部与惠南；旧存档依次迁移（见 maps.js extentMigration）
-    modes: ['challenge', 'free'], kind: 'real', mapVersion: 4, extent: [{ from: 1, dx: 0, dy: 0, oldW: 124, oldH: 136, newW: 152, newH: 152, note: '地图向东扩大到川沙、曹路，向南扩大到梅陇、康桥一带', oldRegionIds: ['airport', 'lujiazui', 'hqcbd', 'huangpu', 'jingan', 'xuhui', 'changning', 'putuo', 'hongkou', 'yangpu', 'pdriver', 'jinqiao', 'waigaoqiao', 'beicai', 'pudong', 'wusong', 'dachang', 'xinzhuang', 'minhang', 'jiading', 'outer'], oldLandmarkIds: ['sh_bund', 'sh_park', 'sh_expoctr', 'sh_yuyuan', 'sh_jingan', 'sh_jade', 'sh_longhua', 'sh_xjh', 'sh_station', 'sh_fudan', 'sh_tongji', 'sh_sjtu', 'sh_ecnu', 'sh_pearl', 'sh_museum', 'sh_stadium', 'sh_gt', 'sh_jinmao', 'sh_hongkou', 'sh_sniec', 'sh_south', 'sh_swfc', 'sh_hqstation', 'sh_cnpav', 'sh_tower'] },
-      { from: 2, dx: 20, dy: 0, oldW: 152, oldH: 152, newW: 224, newH: 152, eventInsert: { index: 22, count: 1 }, note: '地图向东扩大到浦东机场，向西扩大到虹桥枢纽西侧的徐泾、华漕与马陆', oldRegionIds: ['airport', 'lujiazui', 'hqcbd', 'huangpu', 'jingan', 'xuhui', 'changning', 'putuo', 'hongkou', 'yangpu', 'pdriver', 'jinqiao', 'waigaoqiao', 'beicai', 'pudong', 'wusong', 'dachang', 'xinzhuang', 'minhang', 'chuansha', 'disney', 'jiading', 'outer'], oldLandmarkIds: ['sh_bund', 'sh_park', 'sh_expoctr', 'sh_yuyuan', 'sh_jingan', 'sh_jade', 'sh_longhua', 'sh_xjh', 'sh_station', 'sh_fudan', 'sh_tongji', 'sh_sjtu', 'sh_ecnu', 'sh_pearl', 'sh_museum', 'sh_stadium', 'sh_gt', 'sh_jinmao', 'sh_hongkou', 'sh_sniec', 'sh_south', 'sh_swfc', 'sh_hqstation', 'sh_cnpav', 'sh_tower', 'sh_disney'] },
-      { from: 3, dx: 56, dy: 0, oldW: 224, oldH: 152, newW: 280, newH: 176, note: '地图向西扩大到嘉定老城、安亭与青浦新城，向南扩大到松江新城、闵行南部、浦江与惠南', oldRegionIds: ['airport', 'lujiazui', 'hqcbd', 'huangpu', 'jingan', 'xuhui', 'changning', 'putuo', 'hongkou', 'yangpu', 'pdriver', 'jinqiao', 'waigaoqiao', 'beicai', 'pudong', 'wusong', 'dachang', 'xinzhuang', 'minhang', 'chuansha', 'disney', 'jiading', 'pvgair', 'outer'], oldLandmarkIds: ['sh_bund', 'sh_park', 'sh_expoctr', 'sh_yuyuan', 'sh_jingan', 'sh_jade', 'sh_longhua', 'sh_xjh', 'sh_station', 'sh_fudan', 'sh_tongji', 'sh_sjtu', 'sh_ecnu', 'sh_pearl', 'sh_museum', 'sh_stadium', 'sh_gt', 'sh_jinmao', 'sh_hongkou', 'sh_sniec', 'sh_south', 'sh_swfc', 'sh_hqstation', 'sh_cnpav', 'sh_tower', 'sh_disney'] }], scenario: 'sh-1990',
+    modes: ['challenge', 'free'], kind: 'real', mapVersion: 5, extent: [{ from: 1, zone: 4, dx: 0, dy: 0, oldW: 124, oldH: 136, newW: 152, newH: 152, note: '地图向东扩大到川沙、曹路，向南扩大到梅陇、康桥一带', oldRegionIds: ['airport', 'lujiazui', 'hqcbd', 'huangpu', 'jingan', 'xuhui', 'changning', 'putuo', 'hongkou', 'yangpu', 'pdriver', 'jinqiao', 'waigaoqiao', 'beicai', 'pudong', 'wusong', 'dachang', 'xinzhuang', 'minhang', 'jiading', 'outer'], oldLandmarkIds: ['sh_bund', 'sh_park', 'sh_expoctr', 'sh_yuyuan', 'sh_jingan', 'sh_jade', 'sh_longhua', 'sh_xjh', 'sh_station', 'sh_fudan', 'sh_tongji', 'sh_sjtu', 'sh_ecnu', 'sh_pearl', 'sh_museum', 'sh_stadium', 'sh_gt', 'sh_jinmao', 'sh_hongkou', 'sh_sniec', 'sh_south', 'sh_swfc', 'sh_hqstation', 'sh_cnpav', 'sh_tower'] },
+      { from: 2, zone: 4, dx: 20, dy: 0, oldW: 152, oldH: 152, newW: 224, newH: 152, eventInsert: { index: 22, count: 1 }, note: '地图向东扩大到浦东机场，向西扩大到虹桥枢纽西侧的徐泾、华漕与马陆', oldRegionIds: ['airport', 'lujiazui', 'hqcbd', 'huangpu', 'jingan', 'xuhui', 'changning', 'putuo', 'hongkou', 'yangpu', 'pdriver', 'jinqiao', 'waigaoqiao', 'beicai', 'pudong', 'wusong', 'dachang', 'xinzhuang', 'minhang', 'chuansha', 'disney', 'jiading', 'outer'], oldLandmarkIds: ['sh_bund', 'sh_park', 'sh_expoctr', 'sh_yuyuan', 'sh_jingan', 'sh_jade', 'sh_longhua', 'sh_xjh', 'sh_station', 'sh_fudan', 'sh_tongji', 'sh_sjtu', 'sh_ecnu', 'sh_pearl', 'sh_museum', 'sh_stadium', 'sh_gt', 'sh_jinmao', 'sh_hongkou', 'sh_sniec', 'sh_south', 'sh_swfc', 'sh_hqstation', 'sh_cnpav', 'sh_tower', 'sh_disney'] },
+      { from: 3, zone: 4, dx: 56, dy: 0, oldW: 224, oldH: 152, newW: 280, newH: 176, note: '地图向西扩大到嘉定老城、安亭与青浦新城，向南扩大到松江新城、闵行南部、浦江与惠南', oldRegionIds: ['airport', 'lujiazui', 'hqcbd', 'huangpu', 'jingan', 'xuhui', 'changning', 'putuo', 'hongkou', 'yangpu', 'pdriver', 'jinqiao', 'waigaoqiao', 'beicai', 'pudong', 'wusong', 'dachang', 'xinzhuang', 'minhang', 'chuansha', 'disney', 'jiading', 'pvgair', 'outer'], oldLandmarkIds: ['sh_bund', 'sh_park', 'sh_expoctr', 'sh_yuyuan', 'sh_jingan', 'sh_jade', 'sh_longhua', 'sh_xjh', 'sh_station', 'sh_fudan', 'sh_tongji', 'sh_sjtu', 'sh_ecnu', 'sh_pearl', 'sh_museum', 'sh_stadium', 'sh_gt', 'sh_jinmao', 'sh_hongkou', 'sh_sniec', 'sh_south', 'sh_swfc', 'sh_hqstation', 'sh_cnpav', 'sh_tower', 'sh_disney'] },
+      // 第 5 版（v4.0）：向北扩大 36 格、向南 76 格、向东 56 格，交通小区由 4 格改为 6 格（1.5 km），同一步迁移（zone、oldZone）；第 1–4 版的扩展按 4 格小区
+      { from: 4, zone: 6, oldZone: 4, dx: 0, dy: 36, oldW: 280, oldH: 176, newW: 336, newH: 288, note: '地图向北扩大到宝山罗泾、月浦，向南扩大到奉贤南桥、金山朱泾与亭林，向东扩大到临港新城；交通小区改为 1.5 km', oldRegionIds: V4_REGIONS, oldLandmarkIds: V4_LANDMARKS }], scenario: 'sh-1990',
     region: '中国内地', tagline: '浦江两岸，从零开始的超大网络', difficulty: 3, tags: ['无地铁开局', '越江', '超大城市'],
     intro: '1990 年的上海，七百多万人挤在黄浦江西岸，公交车厢里人贴着人；对岸的浦东还是农田与码头，江上一座桥也没有。4 月，浦东开发开放的消息传来。你要从第一条南北线开始，跨过黄浦江，跟上一座超大城市三十年的扩张。',
     features: [['building', '陆家嘴天际线', '东方明珠、金茂、环球金融中心与上海中心按年份出现']],
     highlights: [[1990, '浦东开发开放'], [1991, '南浦大桥通车'], [1994, '东方明珠落成'], [2010, '虹桥枢纽启用、世博会开幕'], [2015, '上海中心大厦落成']],
     geo: G, data: data,
     econ: { devOffset: 2, money: 1 },   // 出行选择参数：上海 1990 年约对应广州样本 1992 年的发展阶段
+    carAccess: 6,   // v4.0 交通小区 1.5 km：开车停车、取车的附加分钟由 4 提高到 6（与广州—佛山、北京相同）
     cfg: {
-      W: 280, H: 176, START: { y: 1990, m: 1, d: 1, minute: 360 },
+      W: 336, H: 288, ZONE: 6, START: { y: 1990, m: 1, d: 1, minute: 360 },   // v4.0 第 5 版：交通小区 6 格（1.5 km）
       // v3.5 再向西扩大到嘉定老城、安亭、青浦新城，向南扩大到松江新城、闵行南部、浦江与惠南：在第 3 版曲线上再按新增范围的份额（1990 年约 13%，2000 年约 12%，2020 年约 16%）抬高，岗位比例同样换算。
       // v2.9 地图向东扩大到浦东机场（祝桥、合庆与长兴、横沙岛的一部分），向西扩大到徐泾、华漕、马陆、泗泾一带。曲线为扩图前曲线 ÷（1 − 新增范围的人口份额），
       // 份额按开局生成与增长模型实测（1990 年约 12%，2000 年约 10%，2020 年约 14%），原有范围的人口与扩图前一致；新增范围约 115 万（1990）到 275 万（2020），为估算
-      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[1990, 10.877e6], [1995, 11.655e6], [2000, 13.468e6], [2005, 15.972e6], [2010, 19.559e6], [2015, 21.254e6], [2020, 22.445e6], [2030, 23.466e6], [2050, 24.024e6], [2300, 24.439e6]], histEnd: 2020, jobsRatio: [[1990, 0.474], [2000, 0.477], [2010, 0.506], [2020, 0.523]] }),   // 岗位比例同样按新增范围的份额由原值（0.56 / 0.55 / 0.58 / 0.6）换算，原有范围的岗位与扩图前一致
+      growth: Object.assign({}, CM.CFG.growth, { popCurve: POP5, histEnd: 2020, jobsRatio: [[1990, 0.428], [2000, 0.439], [2010, 0.474], [2020, 0.488]] }),   // 岗位比例同样按新增范围的份额由原值（0.56 / 0.55 / 0.58 / 0.6）换算，原有范围的岗位与扩图前一致
       money: { code: 'CNY', unit: '元', wan: '万元', yi: '亿元', sym: '¥' },
       econBase: 1990,
       // 造价（万元，1990 年价格；估算，参考地铁 1 号线约 16 km、总投资约 54 亿元的量级）：软土地基，越江隧道附加较高
@@ -420,9 +460,9 @@
       // 城市经济（macro.js）：1990 年地图范围 GDP 约 650 亿元（估算：上海全市约 780 亿元，地图覆盖中心城区与浦东主要开发区）；
       // 1994 年分税制改革前地方财政收入占比很高；浦东开发与金融、贸易中心建设带动 1990 年代起的高速增长
       macro: {
-        area: '地图范围（中心城区、浦东主要开发区、浦东机场与嘉定、青浦、松江、闵行、南汇的近郊）', region: '中国内地',
-        // gdp0：v2.9 地图扩大后按全图岗位增加的比例（约 4%）上调，v3.5 再上调约 6.5%，人均产出不变（估算）
-        gdp0: 8090000, revRatio: [[1990, 0.25], [1994, 0.15], [2003, 0.18], [2010, 0.2], [2020, 0.2], [2040, 0.18]], revElastic: 1.5,
+        area: '地图范围（中心城区、浦东大部、浦东机场与临港新城，以及嘉定、青浦、松江、闵行、宝山、奉贤与金山北部）', region: '中国内地',
+        // gdp0：v2.9 地图扩大后按全图岗位增加的比例（约 4%）上调，v3.5 再上调约 6.5%，v4.0 再按新增范围的岗位（1990 年约 8.5%）上调，人均产出不变（估算）
+        gdp0: 8840000, revRatio: [[1990, 0.25], [1994, 0.15], [2003, 0.18], [2010, 0.2], [2020, 0.2], [2040, 0.18]], revElastic: 1.5,
         prod: [[1990, 0.03], [1991, 0.08], [1993, 0.11], [1997, 0.09], [2000, 0.085], [2005, 0.085], [2008, 0.07], [2011, 0.06], [2015, 0.05], [2019, 0.045], [2025, 0.032], [2035, 0.02], [2050, 0.014], [2080, 0.012]],
         infl: 'cn', longRun: { infl: 0.02 }, histEnd: 2020, ref: 'cn',
         struct: { trade: 0.75, fin: 0.65, ind: 0.6, tour: 0.5, prop: 0.65 },

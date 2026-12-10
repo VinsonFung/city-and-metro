@@ -93,7 +93,7 @@ assert.equal(roundTrip.compiled.routes[0].sys,'lrt');
 assert.equal(roundTrip.compiled.routes[0].cap,route.cap);
 
 const gf=C.MAPS.gz, tj=C.MAPS.tj;
-assert.equal(gf.cfg.W,258);assert.equal(gf.cfg.H,300);assert.equal(gf.cfg.ZONE,6);
+assert.equal(gf.cfg.W,330);assert.equal(gf.cfg.H,318);assert.equal(gf.cfg.ZONE,6);
 assert.equal(new Set(gf.data.regions.map(r=>r.id)).size,gf.data.regions.length);
 assert.equal(new Set(gf.data.facilities.map(r=>r.id)).size,gf.data.facilities.length);
 assert.ok(['oldcity','guicheng','daliang','huadu_w','sanshui_e'].filter(id=>gf.data.regions.some(r=>r.id===id)).length>=4);

@@ -7,7 +7,7 @@
 // 接管的车站与玩家已有车站各自独立，换乘按步行换乘规则自动形成；边界站可以换乘，玩家的列车只在接管的轨道上运行。历史事件只写纪事，不改动接管的线路。
 // 玩法只读数据，不按城市判断
 (function (CM) {
-  const U = CM.U, h = U.h, ic = function (n, s) { return CM.icon(n, s); };
+  const U = CM.U, h = U.h;
   const T = {};
   CM.Takeover = T;
   const M = function () { return CM.Metro; };

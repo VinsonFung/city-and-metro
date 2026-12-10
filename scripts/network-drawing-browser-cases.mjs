@@ -4,7 +4,19 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
   await until('!CM.isLoading()&&CM.game?.mapId==="tutorial"&&!CM.game.pending',120000);
   await close();
   await E('CM.game.setSpeed(0);CM.Settings.set("gridSnap",false);CM.Settings.set("language","zh-CN");true');
+  const uncover=async (x,y)=>E(`(()=>{const R=CM.R,p=R.P(${x},${y},R.trackH('underground')),r=R.cv.getBoundingClientRect();
+    const sx=r.left+p.x,sy=r.top+p.y;
+    // Chromium adjusts nearby touch hits toward buttons, even if the center is on the map.
+    const clear=(x,y)=>[-18,0,18].every(dx=>[-18,0,18].every(dy=>document.elementFromPoint(x+dx,y+dy)===R.cv));
+    if(clear(sx,sy))return false;
+    for(const y0 of [0.5,0.53,0.56,0.47,0.44,0.59,0.62,0.39,0.34,0.67,0.28,0.73])for(const x0 of [0.5,0.4,0.6,0.28,0.72,0.18,0.82,0.12,0.88]){
+      const x=r.left+r.width*x0,y=r.top+r.height*y0;
+      if(clear(x,y)){R.panBy(x-sx,y-sy);return true;}
+    }
+    throw Error('No exposed map area for touch input');
+  })()`);
   const clickWorld=async (x,y,{touch=false,modifiers=0}={})=>{
+    if(touch&&await uncover(x,y))await settle();
     const p=await E('(()=>{const R=CM.R,p=R.P('+x+','+y+',R.trackH("underground")),r=R.cv.getBoundingClientRect();'
       +'const x=r.left+p.x,y=r.top+p.y;if(document.elementFromPoint(x,y)!==R.cv)throw Error("Map gesture is covered at "+x+","+y);return{x,y}})()');
     if(touch){
@@ -30,7 +42,7 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
     await settle();
     if(touch) await tap('[data-point=bend]');
     await clickWorld(loc.x-1.5,loc.y,touch?{touch}:{modifiers:2});
-    if(!await E('CM.tools.bends.length===1&&Object.values(CM.game.draft.net.stations).every(s=>!s.v)')) throw Error('Bend became a virtual node');
+    if(!await E('CM.tools.bends.length===1&&Object.values(CM.game.draft.net.stations).every(s=>!s.v)')) throw Error('Could not add a bend');
     if(touch){
       await tap('[data-bend-undo]');
       if(!await E('CM.tools.bends.length===0')) throw Error('Touch undo did not remove the pending bend');
@@ -50,19 +62,41 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       await clickWorld(loc.x,loc.y);
     }
     if(!await E('CM.tools.lineChoice==='+JSON.stringify(before.line)+'&&CM.tools.chain==='+JSON.stringify(before.id))) throw Error('Continuation did not reuse the same line');
-    if(touch && height<=320){
-      // On a short landscape screen the destination can sit under the tool stack.
-      // Pan from an exposed part of the map while keeping the line selected.
-      const p=await E('(()=>{const R=CM.R;for(const y of [178,168,155,195])for(const x of [120,145,180,430,480])'
-        +'if(document.elementFromPoint(x,y)===R.cv&&!R.pickStation(x,y)&&!R.pickSegment(x,y))return{x,y};throw Error("No exposed map area")})()');
-      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});
-      await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:p.y-50}]});
-      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-      await settle();
-    }
     await clickWorld(loc.x+3,loc.y,{touch});
     const result=await E('(()=>{const g=CM.game,M=CM.Metro,net=g.draft.net,tp=M.lineTopo(net,'+JSON.stringify(before.line)+');return{topo:tp.topo,stations:tp.stations.length,segments:Object.keys(net.segments).length,can:g.canConfirm()}})()');
     if(result.topo!=='path'||result.stations!==2||result.segments!==2||!result.can.ok) throw Error('Line cannot be confirmed '+JSON.stringify(result));
     console.log('PASS drawing, bend undo, virtual node continuation and confirmation', width, height, language);
+
+    await E('CM.game.cancelDraft();CM.ui.closePanel(true);CM.tools.setTool("station");CM.tools.platForm="spanish";CM.R.flyTo('+loc.x+','+loc.y+',64);true');
+    await until('!CM.R.cam.fly');
+    await settle();
+    if(touch&&await uncover(loc.x,loc.y))await settle();
+    const screen=await E(`(()=>{const R=CM.R,r=R.cv.getBoundingClientRect(),h=R.trackH('underground');
+      const a=R.P(${loc.x},${loc.y},h),b=R.P(${loc.x+0.62},${loc.y},h);
+      if(document.elementFromPoint(r.left+a.x,r.top+a.y)!==R.cv)throw Error('Platform fixture is covered');
+      return [a,b].map(p=>({x:r.left+p.x,y:r.top+p.y}));})()`);
+    const [start,end]=screen;
+    if(touch) await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
+    else await send('Input.dispatchMouseEvent',{type:'mousePressed',...start,button:'left',buttons:1,clickCount:1});
+    await until('CM.tools.ptr?.plat&&performance.now()-CM.tools.ptr.plat.start>=230',5000);
+    if(touch){
+      await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[end]});
+      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    }else{
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',...end,button:'left',buttons:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',...end,button:'left',buttons:0,clickCount:1});
+    }
+    if(!await E('(()=>{const s=Object.values(CM.game.draft?.net.stations||{})[0];return s?.pl==="L"&&s.pf==="spanish"&&s.ax===0&&!s.axAuto&&!CM.tools.platDrag})()'))
+      throw Error('Hold and drag did not create an east–west eight-car platform '+JSON.stringify({width,height}));
+    if(touch){
+      await E('CM.game.cancelDraft();CM.ui.closePanel(true);true');
+      const peer={x: start.x-38,y:start.y};
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...start,id:0}]});
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...start,id:0},{...peer,id:1}]});
+      await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...end,id:0},{...peer,id:1}]});
+      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      if(!await E('!CM.game.draft&&!CM.tools.platDrag&&!CM.tools.ptr'))throw Error('Pinching in construction mode created a station');
+    }
+    console.log('PASS platform hold and drag, with pinch cancellation on touch', width, height);
   }
 }

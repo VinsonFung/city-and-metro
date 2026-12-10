@@ -24,7 +24,7 @@
   const GF = jurisCurves(CM.DATA.juris.list);
   // 交通小区 6 格（1.5 km）：开车的出行按小区间的道路计时，小区越大，从住处到小区路网接入点的那一段少算得越多（格到小区中心平均多约 190 m，两端约 1.5 分钟），
   // 停车与取车附加分钟由 4 提高到 6。校准（实测，2015 年同一套三条线）：1 km 小区的原广州图约 75 万人次/日，本图约 76 万
-  const GF_CFG = Object.assign({}, GZ_CFG, { W: 258, H: 300, ZONE: 6, choice: Object.assign({}, GZ_CFG.choice, { carAccess: 6 }),
+  const GF_CFG = Object.assign({}, GZ_CFG, { W: 330, H: 318, ZONE: 6, choice: Object.assign({}, GZ_CFG.choice, { carAccess: 6 }),
     growth: Object.assign({}, GZ_CFG.growth, { popCurve: GF.pop, jobsRatio: GF.jobs }),
     economy: Object.assign({}, GZ_CFG.economy, { startFunds: 460000, grantBase: [[1990, 23000], [2000, 47000], [2010, 102000], [2020, 162000], [2050, 265000]], debtLimit: -310000 }) });
   // 出行选择参数按「发展阶段对应年份」平移并按本城货币缩放：devOffset 为广州曲线年份减本城年份，money 为本城货币相对广州曲线的倍数
@@ -41,13 +41,13 @@
     gz: {
       id: 'gz', name: '广州—佛山', title: '广州—佛山 · 1990', sub: '真实地理 · 1990 年起 · 人民币 · 一图两城',
       desc: '从 1990 年尚无地铁的广州和佛山开始：两座城市在同一张地图上、共用一个资金账户，地铁不设市界。珠江与东平水道等河网、道路与桥梁、街道边界和地标都来自真实地理，两城的片区按历史年份逐步开放，并有参考广州地铁与佛山发展的历史任务。',
-      facts: [['范围', '64.5 km × 75 km'], ['起始', '1990 年'], ['人口', '约 720 万'], ['货币', '人民币（元）'], ['模式', '经营挑战 / 自由建造']],
+      facts: [['范围', '82.5 km × 79.5 km'], ['起始', '1990 年'], ['人口', '约 758 万'], ['货币', '人民币（元）'], ['模式', '经营挑战 / 自由建造']],
       // 第 2 版（v2.1）：向北扩大 16 格到同和、京溪，向南扩大 32 格到市桥与广州南站；
       // 第 3 版（v2.9）：向北扩大 80 格到新白云机场与花都城区，向东扩大 32 格到知识城、永和与新塘西缘，向南扩大 4 格；
       // 第 4 版（v3.5）：向南扩大 76 格到南沙（黄阁、南沙街、东涌、大岗、榄核）与番禺南部，向西扩大 92 格到花都西部（炭步、赤坭、狮岭、秀全），
       // 与佛山图（同时向北扩大 84 格、向东扩大 32 格）合成整块方形，两图各自完整包含本城的区；
       // 第 5 版（v3.9）：与佛山图合成一张地图（一图两城，不再双城互联），258×300 格，交通小区 6 格（1.5 km）。旧存档载入时依次迁移（第 1–4 版的 extent 按 1 km 小区，见 merge）
-      modes: ['challenge', 'free'], kind: 'real', mapVersion: 5, scenario: 'gz-1990',
+      modes: ['challenge', 'free'], kind: 'real', mapVersion: 6, scenario: 'gz-1990',
       extent: [{ from: 1, dx: 0, dy: 16, oldW: 120, oldH: 96, newW: 120, newH: 144, note: '地图向北扩大到同和、京溪，向南扩大到市桥与广州南站',
         oldRegionIds: ['bys', 'hls', 'airport', 'oldcity', 'cbd', 'tianhe_w', 'sanyuanli', 'fangcun', 'haizhu_n', 'huangpu', 'changzhou', 'kaifaqu', 'tianhe_e', 'haizhu_s', 'tianhe_n', 'baiyun_n', 'baiyun_w', 'tonghe', 'panyu_n', 'pazhou', 'guanzhou', 'longdong', 'tianhe_ne', 'unicity', 'luogang', 'foshan', 'panyu_e', 'outer'],
         oldLandmarkIds: ['zsjnt', 'zhl', 'cjc', 'gxs', 'lrs', 'hss', 'wxg', 'sssx', 'sm', 'nyw', 'njs', 'lsly', 'hhg', 'yxst', 'hpjx', 'sysu', 'scut', 'jnu', 'thty', 'gzzhan', 'gzdz', 'tcity', 'citic', 'xhyyt', 'gdmsg', 'pzhz', 'bycc', 'gzt', 'ifc', 'opera', 'gdmus', 'gzlib', 'ctf'] },
@@ -70,10 +70,12 @@
             events: [[1990, 1, '1990 年的佛山'], [1992, 3, '顺德撤县设市'], [1992, 9, '南海撤县设市'], [2002, 12, '佛山行政区划调整'], [2003, 6, '东平新城开始建设'], [2006, 10, '世纪莲体育中心落成'], [2009, 3, '广佛同城化'], [2010, 11, '史实背景：广佛线首通段开通'], [2011, 1, '广珠城际铁路通车'], [2016, 10, '潭洲国际会展中心启用'], [2017, 12, '佛山西站启用'], [2018, 12, '史实背景：广佛线全线贯通'], [2020, 1, '新冠肺炎疫情'], [2021, 1, '进入模拟发展阶段'], [2021, 12, '史实背景：佛山地铁 2 号线一期开通'], [2022, 12, '史实背景：佛山地铁 3 号线首通段开通'],
               [1992, 6, '容桂家电集群兴起'], [1993, 11, '美的电器上市，北滘家电集群壮大'], [1993, 1, '南庄建筑陶瓷集群兴起'], [1995, 1, '大沥铝型材集群扩张'], [1995, 6, '乐从家具市场成片'], [1996, 1, '张槎针织集群兴起'], [1997, 1, '龙江家具制造集群'], [2004, 6, '狮山汽车零部件集群起步'], [2008, 1, '南庄陶瓷企业开始关停外迁'], [2012, 1, '南庄转向生态与总部经济']] },
         } },
+      postMerge: [{ from: 5, dx: 0, dy: 0, oldW: 258, oldH: 300, newW: 330, newH: 318, newRegionIds: ['zengcheng_m', 'longxue', 'shenzhen'],
+        note: '地图向东扩大到新塘、永宁、仙村、朱村与中新，向南扩大到横沥、龙穴岛北部与均安' }],
       // 地图选择页：地区、一句话特色、介绍、特色卡、大事年表、难度（1–4）
       region: '中国内地', tagline: '珠江两岸、广佛两城，从第一条线开始', difficulty: 2, tags: ['双城', '无地铁开局', '越江', '一图两城'],
       intro: '1990 年的广州还没有一公里地铁，隔壁的佛山也一样。广州老城的街巷挤满公交与自行车，天河才刚刚起步，珠江新城仍是一片农田；佛山市区挤在祖庙和石湾一带，南海、顺德的专业镇遍地开花。两座城市在同一张地图上、共用一个资金账户，地铁不设市界。你要在老城与天河之间画下第一条线，再跟着两座城市一路向东、向南跨过珠江，把广佛连成一张网。',
-      features: [['bridge', '珠江与河网', '珠江和东平水道、潭洲水道把两城切成几块，越江段可以建隧道或桥梁'], ['map', '55 个片区逐年开放', '珠江新城、番禺、大学城、花都、知识城、南沙与佛山新城、千灯湖按真实年份开放，新白云机场在图内'], ['building', '44 处真实地标', '中山纪念堂、广州塔、佛山祖庙、世纪莲按落成年份出现'], ['flag', '15 项历史任务', '参考广州地铁与佛山的发展需求，不要求复刻真实线路'], ['factory', '专业镇与多中心', '佛山的家电、家具、陶瓷、铝材各有自己的镇，岗位分散在几个中心']],
+      features: [['bridge', '珠江与河网', '珠江和东平水道、潭洲水道把两城切成几块，越江段可以建隧道或桥梁'], ['map', '57 个片区逐年开放', '珠江新城、番禺、大学城、花都、知识城、增城、南沙与佛山新城、千灯湖按真实年份开放，新白云机场在图内'], ['building', '44 处真实地标', '中山纪念堂、广州塔、佛山祖庙、世纪莲按落成年份出现'], ['flag', '16 项历史任务', '参考广州地铁与佛山的发展需求，不要求复刻真实线路'], ['factory', '专业镇与多中心', '佛山的家电、家具、陶瓷、铝材各有自己的镇，岗位分散在几个中心']],
       highlights: [[1992, '顺德、南海撤县设市'], [1996, '广州东站建成'], [2004, '新白云机场与大学城启用'], [2010, '亚运会与广佛线开通'], [2017, '佛山西站启用']],
       geo: CM.GEO, data: Object.assign({}, CM.DATA),
       cfg: GF_CFG,
@@ -86,6 +88,7 @@
     const cfg = Object.assign({}, GZ_CFG);
     if (m.econ) Object.assign(cfg, CM.deriveChoice(m.econ.devOffset || 0, m.econ.money || 1));
     Object.assign(cfg, m.cfg);
+    if (m.carAccess) cfg.choice = Object.assign({}, cfg.choice, { carAccess: m.carAccess });
     // 超大型站（v2.7）：各图的造价与运营费表只写到大型，按大型的倍数补齐（造价约 1.6 倍、运营费约 1.7 倍）。
     // 早期巴黎、伦敦的单价很小，这里保留有效数字而不是小数位，否则会被舍成 0
     { const CS = cfg.cost && cfg.cost.station, OP = cfg.ops && cfg.ops.stationDaily;
@@ -168,11 +171,14 @@
   // spec 也可以是按版本排列的数组（v2.2：香港第 2 版再向西扩大为第 3 版），旧存档依次迁移；每步的新格网尺寸为 newW / newH，缺省为当前地图尺寸
   CM.extentMigration = function (specs, zone = 4) {
     const ZN = zone, list = (Array.isArray(specs) ? specs : [specs]).slice().sort(function (a, b) { return a.from - b.from; });
-    for (const spec of list) if (spec.dx % ZN || spec.dy % ZN) throw new Error('地图扩展偏移须为交通小区边长的倍数');
+    for (const spec of list) {
+      const nz = spec.zone || ZN, oz = spec.oldZone || nz;
+      if (nz === oz && (spec.dx % nz || spec.dy % nz)) throw new Error('地图扩展偏移须为交通小区边长的倍数');
+    }
     return function (p, from) {
       const steps = list.filter(function (s) { return s.from >= from; });
       if (!steps.length || steps[0].from !== from) throw new Error('不支持从第 ' + from + ' 版迁移');
-      for (const spec of steps) migrateStep(p, spec, from, ZN);
+      for (const spec of steps) migrateStep(p, spec, from, spec.zone || ZN);
       return p;
     };
   };
@@ -230,7 +236,13 @@
       }));
       for (const find of p.finds || []) { find.x += dx; find.yy += dy; }
       // 片区编号
-      const oZW = oW / ZN, nZW = W / ZN, zmap = function (z) { return ((z / oZW) | 0) * nZW + (z % oZW) + dx / ZN + (dy / ZN) * nZW; };
+      const oz = spec.oldZone || ZN, oZW = oW / oz, nZW = W / ZN;
+      const zmap = function (z) {
+        if (!Number.isInteger(z) || z < 0 || z >= oZW * (oH / oz)) return z;
+        if (oz === ZN) return ((z / oZW) | 0) * nZW + z % oZW + dx / ZN + dy / ZN * nZW;
+        const x = (z % oZW + 0.5) * oz + dx, y = (((z / oZW) | 0) + 0.5) * oz + dy;
+        return Math.floor(y / ZN) * nZW + Math.floor(x / ZN);
+      };
       const shiftCool = function (key) {
         return key.replace(/^at:(-?[\d.]+),(-?[\d.]+)$/, (s, x, y) => 'at:' + (+x + dx).toFixed(1) + ',' + (+y + dy).toFixed(1));
       };
@@ -558,9 +570,18 @@
   const { gf: legacyContinuous, ...legacyCities } = MAPS.gz.merge.parts;
   const migrateCities = CM.mergeMigration('gz', { ...MAPS.gz.merge, parts: legacyCities });
   const migrateContinuous = CM.mergeMigration('gz', { ...MAPS.gz.merge, base: 'gf', parts: { gf: legacyContinuous } });
-  MAPS.gz.migrate = (payload, from) => (payload.meta.map === 'gf' ? migrateContinuous : migrateCities)(payload, from);
+  for (const step of MAPS.gz.postMerge) {
+    step.oldRegionIds = MAPS.gz.data.regions.map(r => r.id).filter(id => !step.newRegionIds.includes(id));
+    step.oldLandmarkIds = MAPS.gz.data.landmarks.map(l => l.id);
+  }
+  const expandGuangfo = CM.extentMigration(MAPS.gz.postMerge, MAPS.gz.cfg.ZONE);
+  MAPS.gz.migrate = (payload, from) => payload.meta.map === 'gf' ? migrateContinuous(payload, from)
+    : payload.meta.map === 'fs' || from <= MAPS.gz.merge.from ? migrateCities(payload, from) : expandGuangfo(payload, from);
   // 声明了范围扩展（extent）的地图：旧版本存档按扩展规格迁移
-  for (const id in MAPS) if (MAPS[id].extent && !MAPS[id].migrate) MAPS[id].migrate = CM.extentMigration(MAPS[id].extent, MAPS[id].cfg.ZONE);
+  for (const m of Object.values(MAPS)) if (m.extent && !m.migrate) {
+    const initialZone = [].concat(m.extent).find(step => step.oldZone)?.oldZone || m.cfg.ZONE;
+    m.migrate = CM.extentMigration(m.extent, initialZone);
+  }
   for (const m of Object.values(MAPS)) if (m.zoneChange && !m.migrate) m.migrate = zoneMigration(m, m.zoneChange);
   // 杭州、武汉：第 2→3 版只调整了展示（格网、区域编号与玩家线网不变），第 2 版存档按第 3 版继续迁移；
   // v2.2 起第 3→4 版向外扩大（萧山机场、天河机场，见各自的 extent）
@@ -579,21 +600,8 @@
   CM.MAP_ORDER = mapOrder.filter(function (id) { return MAPS[id]; }).sort(function (a, b) {
     return (MAPS[a].difficulty || 2) - (MAPS[b].difficulty || 2) || mapRank.get(a) - mapRank.get(b);
   });
-  // 双城组合（v3.2 玩家建议：选择地图与世界地图里合并成一张「广州-佛山」）：互为 twin 的两张地图在选择列表里只列排在前面的一张，
-  // 名称、缩略图（两图按真实相对位置拼在一起）与说明按组合显示；开局、存档仍按各自的地图。key 为缩略图的组合编号（'gz+fs'）
-  CM.mapGroup = function (id) {
-    const m = MAPS[id], T = m && m.twin, o = T && MAPS[T.map]; if (!o || !o.twin || o.twin.map !== id) return null;
-    const a = CM.MAP_ORDER.indexOf(id) <= CM.MAP_ORDER.indexOf(T.map) ? id : T.map, b = a === id ? T.map : id, Ta = MAPS[a].twin;
-    // 范围（主图格坐标）：主图加上对方地图（对方格坐标 + (ox, oy) = 主图格坐标）
-    const box = [Math.min(0, Ta.ox), Math.min(0, Ta.oy), Math.max(MAPS[a].cfg.W, Ta.ox + MAPS[b].cfg.W), Math.max(MAPS[a].cfg.H, Ta.oy + MAPS[b].cfg.H)];
-    // parts：两张图各自在并集范围里的位置（0–1），世界地图按它只画有地图的部分
-    const BW = box[2] - box[0], BH = box[3] - box[1], fr = function (x0, y0, w, h) { return [(x0 - box[0]) / BW, (y0 - box[1]) / BH, (x0 + w - box[0]) / BW, (y0 + h - box[1]) / BH]; };
-    const parts = [fr(0, 0, MAPS[a].cfg.W, MAPS[a].cfg.H), fr(Ta.ox, Ta.oy, MAPS[b].cfg.W, MAPS[b].cfg.H)];
-    return { key: a + '+' + b, ids: [a, b], primary: a, other: b, name: MAPS[a].name + '-' + MAPS[b].name, box: box, parts: parts };
-  };
-  CM.MAP_LIST = CM.MAP_ORDER.filter(function (id) { const gp = CM.mapGroup(id); return !gp || gp.primary === id; });
-  CM.mapSelectionId = id => CM.mapGroup(id)?.primary || CM.mapIdOf(id);
-  CM.mapDisplayName = id => CM.mapGroup(id)?.name || MAPS[CM.mapIdOf(id)]?.name || id;
+  CM.MAP_LIST = CM.MAP_ORDER.slice();
+  CM.mapDisplayName = id => MAPS[CM.mapIdOf(id)]?.name || id;
   // ---------------- 地理数据按需载入（v2.7.1 内存） ----------------
   // 开始界面背景（广州）的地理数据随页面载入；其他地图启动时只有索引（js/geo-index.js：投影、地名、名称表、要素数量），
   // 水系、道路、铁路、绿地等完整数据在进入该地图（开局、读档）或画缩略图时由 loadGeo 载入，补进同一个对象（各处持有的引用不变）。
@@ -665,7 +673,7 @@
   CM.unholdGeo = function (id) { geoHold[id] = Math.max(0, (geoHold[id] || 0) - 1); CM.releaseGeo(id); };
   CM.releaseGeo = function (id) {
     const m = MAPS[id], G = m && m.geo;
-    if (!G || !G.file || !G.water || id === CM.mapId || geoHold[id] > 0 || (CM.game && (CM.game.mapId === id || CM.game.twin?.map === id))) return;
+    if (!G || !G.file || !G.water || id === CM.mapId || geoHold[id] > 0 || CM.game?.mapId === id) return;
     for (const k of GEO_HEAVY) delete G[k];
     if (CM.Geo && CM.Geo.forget) CM.Geo.forget(G);   // 已解码的几何同样释放
   };

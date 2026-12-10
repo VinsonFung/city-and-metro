@@ -44,12 +44,17 @@
     const W = this.W, H = this.H, N = this.N, ds = (opts && opts.densityScale) || 1;
     this.seed = seed;
     // 各局独立持有随年代变化的片区规划。
-    this.regions = D.regions.concat([D.defaultRegion]).map(r => ({ ...r }));
+    this.regions = D.regions.concat([D.defaultRegion]).map(function (r) {
+      const rg = { ...r };
+      if (Array.isArray(rg.open)) { rg.openMonth = rg.open[1] || 1; rg.open = rg.open[0]; }
+      rg.openYm = Number.isFinite(rg.open) ? U.ymIndex(rg.open, rg.openMonth || 1) : Infinity;
+      return rg;
+    });
     this.regionOpen = new Uint8Array(this.regions.length);
     this.regionOpenDate = this.regions.map(function () { return null; });
     for (let k = 0; k < this.regions.length; k++) {
       const rg = this.regions[k];
-      if (rg.open != null && rg.open <= startYear) { this.regionOpen[k] = 1; this.regionOpenDate[k] = [startYear, 1]; }
+      if (rg.openYm <= U.ymIndex(startYear, 1)) { this.regionOpen[k] = 1; this.regionOpenDate[k] = [startYear, 1]; }
     }
     this.lu = new Uint8Array(N);
     this.plan = new Uint8Array(N);
@@ -649,7 +654,7 @@
     const def = regions.length - 1;
     this.region = new Uint8Array(N);
     for (let c = 0; c < N; c++) this.region[c] = rr[c] === NONE ? def : rr[c];
-    this.twinOutside();
+    if (D.seam) this.seamRegions(D.seam);
     this.mergeRegionFragments();
     this.buildHeritage();
     // 区域中心（标注与定位用）与范围
@@ -1069,14 +1074,14 @@
     if (lk && lk.v === this.lockVer && lk.t === this.terrainVer && lk.u === u && lk.reg === this.region) return lk;
     const R = this.regions, n = R.length, N = this.N, open = new Uint8Array(n);
     for (let k = 0; k < n; k++) open[k] = this.regionOpen[k] || (u && R[k].open != null && !R[k].lockNote && !R[k].scenic) ? 1 : 0;
-    const mask = this.lockMaskFor(open), year = new Uint16Array(N);
+    const mask = this.lockMaskFor(open), year = new Uint16Array(N), ym = new Int32Array(N);
     // 预计开放年份：按尚未开放区域的参考年份依次推演（开放只会让可建设范围变大）
-    const ys = Array.from(new Set(R.filter(function (rg, k) { return !open[k] && rg.open != null; }).map(function (rg) { return rg.open; }))).sort(function (a, b) { return a - b; });
+    const ys = Array.from(new Set(R.filter((rg, k) => !open[k] && Number.isFinite(rg.openYm)).map(rg => rg.openYm))).sort((a, b) => a - b);
     const sim = open.slice();
     for (const Y of ys) {
-      for (let k = 0; k < n; k++) if (!sim[k] && R[k].open != null && R[k].open <= Y) sim[k] = 1;
+      for (let k = 0; k < n; k++) if (!sim[k] && R[k].openYm <= Y) sim[k] = 1;
       const m = this.lockMaskFor(sim);
-      for (let c = 0; c < N; c++) if (mask[c] && !year[c] && !m[c]) year[c] = Y;
+      for (let c = 0; c < N; c++) if (mask[c] && !ym[c] && !m[c]) { year[c] = Math.floor(Y / 12); ym[c] = Y; }
     }
     // 各区域的未开放部分：格数、可建设格数、标注点（离未开放部分质心最近的格）与最常见的预计开放年份
     const info = R.map(function () { return { n: 0, b: 0, sx: 0, sy: 0, years: new Map(), x: null, y: null, year: 0, bd: Infinity }; });
@@ -1098,7 +1103,7 @@
       const f = info[rk[c]], x = c % W + 0.5, y = ((c / W) | 0) + 0.5, d = (x - f.cx) * (x - f.cx) + (y - f.cy) * (y - f.cy);
       if (d < f.bd) { f.bd = d; f.x = x; f.y = y; }
     }
-    this._lk = { v: this.lockVer, t: this.terrainVer, u: u, reg: this.region, mask: mask, year: year, info: info, over: this.lockOverlay(mask) };
+    this._lk = { v: this.lockVer, t: this.terrainVer, u: u, reg: this.region, mask, year, ym, info, over: this.lockOverlay(mask) };
     return this._lk;
   };
   // 旧存档兼容（v2.2）：区域开放年份调整、区域拆分或可建设范围改为按格计算后，旧存档里已有的车站与进行中任务的锚点
@@ -1124,34 +1129,6 @@
     return opened;
   };
   // 风景区按所在区域计（提示与标注用）
-  // 双城（v3.2，地图字段 twin）：本图里代表对方城市的片区，落在对方地图范围以外的格对方模拟不到（以前两城都不能建，
-  // 地面也一直是空地，与两侧的城区接不上），改由本城模拟：就近并入相邻的本城片区（多源广度优先）
-  City.prototype.twinOutside = function () {
-    const mp = CM.curMap && CM.curMap(), tw = mp && mp.twin, P = tw && CM.MAPS && CM.MAPS[tw.map];
-    if (!tw || !tw.region || !P || !P.cfg || !P.cfg.W) return;
-    const R = this.regions, tk = R.findIndex(function (r) { return r.id === tw.region; }); if (tk < 0) return;
-    const W = this.W, H = this.H, N = this.N, reg = this.region, PW = P.cfg.W, PH = P.cfg.H, out = new Uint8Array(N);
-    let any = 0;
-    for (let c = 0; c < N; c++) {
-      if (reg[c] !== tk) continue;
-      const px = c % W - tw.ox, py = ((c / W) | 0) - tw.oy;
-      if (px < 0 || py < 0 || px >= PW || py >= PH) { out[c] = 1; any++; }
-    }
-    if (!any) return;
-    this.twinOut = out.slice();   // 读旧存档时这些格还是空地，restoreGen 按存档年份补生成一次
-    const ok =R.map(function (r, k) { return k !== tk && !r.empty && !r.passOnly && !r.scenic ? 1 : 0; }), q = new Int32Array(N);
-    let h = 0, t = 0;
-    for (let c = 0; c < N; c++) if (ok[reg[c]]) q[t++] = c;
-    while (h < t) {
-      const c = q[h++], i = c % W, j = (c / W) | 0, k = reg[c];
-      for (let d = 0; d < 4; d++) {
-        const ii = i + (d === 0 ? 1 : d === 1 ? -1 : 0), jj = j + (d === 2 ? 1 : d === 3 ? -1 : 0);
-        if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
-        const n = jj * W + ii; if (!out[n]) continue;
-        out[n] = 0; reg[n] = k; q[t++] = n;
-      }
-    }
-  };
   City.prototype.lockRegion = function (c) { const k = this.region[c]; return this.regions[k].scenic && this.scenicHost && this.scenicHost[c] !== 255 ? this.scenicHost[c] : k; };
   City.prototype.cellLocked = function (c) { return c >= 0 && this.lockState().mask[c] === 1; };
   City.prototype.lockText = function (c) {
@@ -1178,6 +1155,44 @@
     const yr = f.year ? '参考 ' + f.year + ' 年开放' : (rg.lockNote || '不开放');
     return f.b ? '部分开放（其余' + yr + '）' : '尚未开放（' + yr + '）';
   };
+  // 扩图接缝（v4.0，地图数据 seam = [x, y, 宽, 高]，扩图前的原范围，格坐标）：跨接缝的镇街（8 级行政区）在新增范围里的部分，
+  // 归入它在原范围里占多数的片区——未开放范围与片区边界沿镇街界线走，不在原图边缘切出一条直线，原有片区的方框、纬度带也不再伸进新增范围；
+  // 原范围内每一格的归属不变。原范围里不足 6 格陆地的镇街不算跨接缝（行政界线栅格化的零星差异）。
+  // 只移动按街道与区划定的普通片区的格：风景区、公园、交通枢纽、空置与只能穿过的片区，以及按多边形划定的片区（校园、商务区等，
+  // 多边形本来就是它的真实范围）不动，也不参与「占多数」的统计；一图两城只在同一座城市的片区之间移动
+  City.prototype.seamRegions = function (box) {
+    const Geo = CM.Geo, W = this.W, N = this.N, reg = this.region, R = this.regions, LM = this.landMax;
+    const bx = box[0], by = box[1], bw = box[2], bh = box[3];
+    const plain = R.map(function (r) { return !r.scenic && !r.park && !r.hub && !r.empty && !r.passOnly && !(r.poly && !r.late) && !r.geo && !r.woodMin; });
+    const JL = D.juris && D.juris.list, jdef = JL ? (D.juris.def || JL[0].id) : null, jOf = R.map(function (r) { return JL ? (r.juris || jdef) : null; });
+    // 同名、范围相接的镇街算一处（扩图后原范围与新增部分各有一份行政界线）；不同区里重名的街道不合并
+    const groups = [];
+    for (const f of Geo.admin || []) {
+      if (f.level !== 8 || !f.name || !f.bbox) continue;
+      const b = f.bbox; let g = null;
+      for (const q of groups) if (q.name === f.name && b[0] <= q.b[2] + 1 && b[2] >= q.b[0] - 1 && b[1] <= q.b[3] + 1 && b[3] >= q.b[1] - 1) { g = q; break; }
+      if (g) { g.feats.push(f); g.b = [Math.min(g.b[0], b[0]), Math.min(g.b[1], b[1]), Math.max(g.b[2], b[2]), Math.max(g.b[3], b[3])]; }
+      else groups.push({ name: f.name, feats: [f], b: b.slice() });
+    }
+    const tmp = new Uint8Array(N);
+    for (const g of groups) {
+      const b = g.b;
+      if (b[2] <= bx || b[0] >= bx + bw || b[3] <= by || b[1] >= by + bh) continue;                 // 整个在原范围以外
+      if (b[0] >= bx && b[2] <= bx + bw && b[1] >= by && b[3] <= by + bh) continue;                 // 整个在原范围里
+      tmp.fill(0); Geo.fill(tmp, W, this.H, 1, g.feats);
+      const cnt = new Map(), out = []; let nIn = 0;
+      for (let c = 0; c < N; c++) {
+        if (!tmp[c]) continue;
+        const i = c % W, j = (c / W) | 0;
+        if (i >= bx && i < bx + bw && j >= by && j < by + bh) { if (LM[c] >= 0.5 && plain[reg[c]]) { nIn++; cnt.set(reg[c], (cnt.get(reg[c]) || 0) + 1); } }
+        else out.push(c);
+      }
+      if (nIn < 6 || !out.length) continue;
+      let best = -1, bn = 0; cnt.forEach(function (v, k) { if (v > bn) { bn = v; best = k; } });
+      if (best < 0) continue;
+      for (const c of out) { const k = reg[c]; if (k !== best && plain[k] && jOf[k] === jOf[best]) reg[c] = best; }
+    }
+  };
   // 区域连片（v2.2）：行政界线栅格化后零星的飞地（不是该区域最大连片且少于 12 格；山地林地划出的风景区少于 4 格）
   // 并入四周占多数的非风景区区域；随后为风景区的每一格记下最近的非风景区区域（scenicHost），开放状态随它
   City.prototype.mergeRegionFragments = function () {
@@ -1198,7 +1213,7 @@
       comps.push({ k: k, cells: cells });
       if (cells.length > largest[k]) largest[k] = cells.length;
     }
-    const twinRegion = CM.curMap()?.twin?.region, jOf = regions.map(r => CM.Juris?.regionOf(r) || 0);
+    const jOf = regions.map(r => CM.Juris?.regionOf(r) || 0);
     for (const p of comps) {
       const n = p.cells.length, rg = regions[p.k];
       if (n >= largest[p.k] || rg.empty || rg.passOnly || rg.hub || rg.lockNote || (rg.scenic ? n >= 4 || !rg.woodMin : n >= LOCK_FRAG)) continue;
@@ -1207,7 +1222,7 @@
         const i = c % W;
         for (const nb of [i > 0 ? c - 1 : -1, i < W - 1 ? c + 1 : -1, c - W, c + W]) {
           if (nb < 0 || nb >= N || comp[nb] === -2) continue;
-          const k2 = reg[nb]; if (k2 === p.k || regions[k2].id === twinRegion || jOf[k2] !== jOf[p.k]) continue;
+          const k2 = reg[nb]; if (k2 === p.k || jOf[k2] !== jOf[p.k]) continue;
           const m = regions[k2].scenic ? alt : cnt; m.set(k2, (m.get(k2) || 0) + 1);
         }
       }
@@ -1676,11 +1691,8 @@
     const rules = CFG.CELL_M + '|' + CFG.ZONE + '|' + CFG.road.speed.join(',') + '|' + CFG.road.cap.join(',');
     let same = !!(this.car && prior && prior.rules === rules && prior.ways === this.roadWays && prior.cls.length === nTot && prior.vx.length === V);
     if (same) for (let v = 0; v < V; v++) if (prior.vx[v] !== vx[v] || prior.vy[v] !== vy[v]) { same = false; break; }
-    // 图内不由本图模拟的土地（v3.5 性能）：双城里对方领土的片区（twin.region）与第三方城市（foreign）没有本城的人口岗位，
-    // 内部的道路不进本城的汽车网络（画面照常画路）。两端顶点四周都是这种格的路段才去掉，通到市界的路段保留；
-    // 广佛合成方形后两图各有约四分之一的路网在对方领土，本城出行用不到，最短路却要搜进去
-    const twR = CM.curMap && CM.curMap() && CM.curMap().twin ? CM.curMap().twin.region : null;
-    const offR = this.regions.map(function (r) { return (!!twR && r.id === twR) || !!r.foreign; });
+    // 第三方城市没有本城的人口岗位，内部道路不进本城汽车网络。保留通往市界的路段。
+    const offR = this.regions.map(r => !!r.foreign);
     let offV = null;
     if (offR.some(Boolean)) {
       const W = this.W, H = this.H;
@@ -2386,11 +2398,11 @@
     // 区域开放状态按 id 恢复；本版本新增、存档中没有的区域按存档年份判断是否已开放
     const rIds = this.regions.map(function (r) { return r.id; });
     const ro = byIds(s.regionIds, rIds, s.regionOpen || []), rd = byIds(s.regionIds, rIds, s.regionOpenDate || []);
-    const fy = s.fillYear || year;
+    const fy = s.fillYear || year, restoredYm = Math.round((s.fillT ?? fy) * 12);
     this.regionOpen = new Uint8Array(this.regions.length); this.regionOpenDate = this.regions.map(function () { return null; });
     for (let k = 0; k < this.regions.length; k++) {
       if (ro[k] !== undefined) { this.regionOpen[k] = ro[k] ? 1 : 0; this.regionOpenDate[k] = rd[k] || null; }
-      else { const rg = this.regions[k]; if (rg.open != null && rg.open <= fy && (rg.id !== 'airport' || !D.airport)) { this.regionOpen[k] = 1; this.regionOpenDate[k] = [rg.open, 1]; } }
+      else { const rg = this.regions[k]; if (rg.openYm <= restoredYm && (rg.id !== 'airport' || !D.airport)) { this.regionOpen[k] = 1; this.regionOpenDate[k] = [rg.open, rg.openMonth || 1]; } }
       // 同一网页版格网内的展示修订；不接受独立版扩图数据，也不平移玩家线网。
       const rg = this.regions[k];
       if (D.displayRevision && (s.displayRevision || 1) < D.displayRevision && ((CM.mapId === 'hz' && rg.id === 'jianqiao') || (!D.airport && rg.id === 'airport')) && rg.open != null && rg.open <= year && !this.regionOpen[k]) {

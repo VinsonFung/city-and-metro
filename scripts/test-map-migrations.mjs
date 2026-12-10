@@ -35,7 +35,9 @@ for(const [id,m]of Object.entries(C.MAPS)){
   assert.deepEqual(Array.from(p.net.stations.s1.site),[2.5+dx,3.5+dy],'Paid site must move with its station');
   assert.equal(p.net.stations.s1.name,'Custom name');assert.equal(p.net.stations.s1.angle,30);
   assert.deepEqual(Array.from(p.net.segments.g1.pts[0]),[4.5+dx,5.5+dy]);
-  const z=1+dx/4+dy/4*(m.cfg.W/4);assert.equal(p.tasks.active[0].zone,z);assert.equal(p.tasks.active[0].coolKey,'cong:'+z);assert.equal(p.tasks.cool['cov:'+z],20);
+  const zone=m.cfg.ZONE;
+  const z=Math.floor((6+dx)/zone)+Math.floor((2+dy)/zone)*(m.cfg.W/zone);
+  assert.equal(p.tasks.active[0].zone,z);assert.equal(p.tasks.active[0].coolKey,'cong:'+z);assert.equal(p.tasks.cool['cov:'+z],20);
   assert.equal(p.city.fillT,m.cfg.START.y+1/12);
   assert.equal(p.tasks.offers[0].parts[0].zone,z);
   assert.equal(p.tasks.offers[0].parts[0].anchors[0].y,9+dy);
@@ -76,7 +78,7 @@ for(const [id,m]of Object.entries(C.MAPS)){
 const nj = C.MAPS.nj;
 assert.equal(nj.mapVersion, 2);
 assert.equal(nj.cfg.ZONE, 4);
-assert.ok(Object.values(C.MAPS).every(map => map.cfg.ZONE === (map.id === 'gz' ? 6 : 4)));
+assert.ok(Object.values(C.MAPS).every(map => map.cfg.ZONE === (['gz','bj','sh'].includes(map.id) ? 6 : 4)));
 
 const gf = C.MAPS.gz;
 const pack = (w,h) => Object.fromEntries(keys.map(key => [key,C.U.packTyped(new Float32Array(w*h),'f32')]));
@@ -107,15 +109,21 @@ for(const [p,x,y] of [
   [guangfoSave('fs',1,156,220,1999),34,180],
   [guangfoSave('fs',2,188,304,2000),34,96],
   [archive,34,96],
+  [guangfoSave('gz',5,258,300,2000),36,100],
 ]){
   const migrated=migrate(p);
   assert.equal(migrated.meta.map,'gz');
-  assert.equal(migrated.meta.mapVersion,5);
+  assert.equal(migrated.meta.mapVersion,6);
   assert.equal(migrated.city.pop.n,gf.cfg.W*gf.cfg.H);
   assert.equal(migrated.net.stations.s1.x,x);
   assert.equal(migrated.net.stations.s1.y,y);
   assert.equal(migrated.econ.funds,p.econ.funds);
   assert.equal(migrated.econ.cityAccounts,undefined);
+  if(p.meta.map==='gz'&&p.meta.mapVersion===5){
+   const mask=C.U.unpackTyped(migrated.city.fillNew);
+   assert.equal(mask[257],0);assert.equal(mask[258],1);
+   assert.equal(mask[299*330],0);assert.equal(mask[300*330],1);
+  }
   assert.equal(migrate(migrated).net.stations.s1.y,y,'re-import must not shift coordinates twice');
 }
 const active = guangfoSave('gz',4,244,304,2000), other = guangfoSave('fs',2,188,304,1997);

@@ -9,7 +9,6 @@
   const P = G.proj, ll = function (lat, lon) { return [+((lon - P.lon0) * P.kx).toFixed(2), +((P.lat0 - lat) * P.ky).toFixed(2)]; };
   const poly = function (pts) { return pts.map(function (p) { return ll(p[0], p[1]); }); };
   const at = function (lat, lon, o) { const p = ll(lat, lon); return Object.assign({ x: p[0], y: p[1] }, o); };
-  const anchor = function (name, lat, lon, r) { const p = ll(lat, lon); return { name: name, x: p[0], y: p[1], r: r || 3 }; };
   // 车站位置以 OSM 为准：地铁与单轨车站（0 类）与铁路车站（1 类）分开查
   const ST0 = {}, ST1 = {};
   for (const p of G.places || []) { if (p[3] === 0 && !ST0[p[0]]) ST0[p[0]] = p; if (p[3] === 1 && !ST1[p[0]]) ST1[p[0]] = p; }

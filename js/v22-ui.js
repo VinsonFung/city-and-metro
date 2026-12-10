@@ -3,7 +3,6 @@
 (function (CM) {
   const UI = CM.UI, U = CM.U, CFG = CM.CFG, D = CM.DATA, h = U.h, ic = CM.icon;
   UI.ERA_COLORS = ['#2f9e8f', '#3a7bd5', '#c2410c', '#7c4dff', '#d6336c', '#0f8a5f', '#b7791f', '#5b6b8c'];
-  const snd = name => { if (CM.Sound) CM.Sound.play(name); };
   UI.prototype.updateEraChip = function (g) {
     const E = CM.Eras, chip = this.eraChip;
     if (!E || !E.enabled()) { chip.classList.add('gone'); return; }
@@ -39,13 +38,6 @@
   // 进度条以下与原先相同；进度由开局、读档与推演过程报告（CM.loadProgress），两次报告之间缓慢前移，不会停住不动
   // mapId（v2.2）：载入的城市——以该城市的地图画面为全屏背景（从选择地图放大过来时沿用放大的画面）
   UI.prototype.showLoading = function (text, kind, mapId) {
-    if (kind === 'twin') {
-      const progress = h('progress', { value:0, max:1, 'aria-label':text });
-      const stage = h('small', { 'aria-live':'polite' });
-      this.openScreen(h('div', { class:'card twin-load' }, h('b',null,text), progress, stage), null, 'twin-load-screen');
-      this._ld = { twin:true, progress, stage };
-      return;
-    }
     const self = this;
     const stops = kind === 'load' ? [[0.3, '城市'], [0.42, '交通'], [0.95, '出行']] : kind === 'pre' ? [[0.2, '城市'], [0.83, '推演'], [0.96, '出行']] : [[0.2, '城市'], [0.3, '交通'], [0.92, '出行']];
     this._loadNote = h('div', { class: 'ld-note' }, text);
@@ -114,11 +106,6 @@
   };
   UI.prototype.loadProgress = function (p, label) {
     const L = this._ld;
-    if (L?.twin) {
-      L.progress.value = Math.max(L.progress.value, U.clamp(p,0,1));
-      if (label && label !== L.stage.textContent) { L.stage.textContent = label; CM.I18n?.localize(L.stage); }
-      return;
-    }
     if (!L || !L.fill.isConnected) return;
     L.goal = Math.max(L.goal, U.clamp(p, 0, 1)); L.cap = Math.min(0.99, L.goal + 0.08);
     if (label && L.stage.textContent !== label) { L.stage.textContent = label; if (CM.I18n) CM.I18n.localize(L.stage); }
@@ -127,7 +114,7 @@
 
   UI.prototype.finishLoading = function (cb) {
     const L = this._ld;
-    if (!L || L.twin || !L.fill.isConnected || CM.Settings.reducedMotion()) { cb(); return; }
+    if (!L || !L.fill.isConnected || CM.Settings.reducedMotion()) { cb(); return; }
     this.loadProgress(1, '准备就绪');
     const self = this;
     setTimeout(function () { if (self._ld === L) { L.pct.textContent = '100%'; L.fill.style.transform = 'scaleX(1)'; L.head.style.left = '100%'; setTimeout(function () { if (self._ld === L) { self._ld = null; cb(); } }, 32); } }, 360);   // 期间又开始了新的载入时放弃这一次
@@ -170,7 +157,7 @@
         pop.textContent = U.fmtPeople(g.city.totals().pop); share.textContent = U.fmtPct((g.model.daily && g.model.daily.metroShare) || 0);
         if (g.events.length > J.evN) {
           const e = g.events[g.events.length - 1]; J.evN = g.events.length;
-          ev.textContent = e.y + '.' + e.m + ' · ' + e.title; if (CM.I18n) CM.I18n.localize(ev);
+          ev.textContent = e.y + '.' + e.m + ' · ' + (CM.I18n ? CM.I18n.text(e.title) : e.title);
           ev.classList.remove('flash'); void ev.offsetWidth; ev.classList.add('flash');
         }
       }

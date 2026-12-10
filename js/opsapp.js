@@ -79,11 +79,17 @@
     let moved = 0, bought = 0;
     for (const s of info) {
       let short = Math.max(0, s.peakNeed - s.avail); if (short <= 0) continue;
-      const use = [];
-      for (let i = idle.length - 1; i >= 0 && short > 0; i--) { const t = idle[i], need = s.rt.kmh > 80 ? s.rt.kmh : 0; if (t.cars <= s.rt.cars && F.model(t.model).kmh >= need) { use.push(t.id); idle.splice(i, 1); short--; } }
+      const use = [], sys = s.rt.sys ?? M.sysId(L), need = s.rt.kmh > 80 ? s.rt.kmh : 0;
+      for (let i = idle.length - 1; i >= 0 && short > 0; i--) {
+        const t = idle[i], model = F.model(t.model);
+        if (t.cars > s.rt.cars || model.kmh < need || !F.sysOk(g.mapId, model, sys)) continue;
+        use.push(t.id); idle.splice(i, 1); short--;
+      }
       if (use.length) { steps.push({ type: 'move', ids: use, line: lid, svc: s.id }); moved += use.length; }
       if (short > 0) {
-        const m = F.recommend(g.mapId, y, s.rt.kmh), cars = Math.min(s.rt.cars, m.max), each = F.price(g, m, cars, y);
+        const m = F.recommend(g.mapId, y, s.rt.kmh, sys);
+        if (!F.available(g.mapId, y, sys).includes(m) || m.kmh < need) return { ok: false, text: '当前没有符合本线制式与速度要求的车型' };
+        const cars = Math.min(s.rt.cars, m.max), each = F.price(g, m, cars, y);
         steps.push({ type: 'buy', line: lid, svc: s.id, model: m.id, cars: cars, n: short, name: F.shortOf(m) });
         cost += each * short; bought += short;
       }
