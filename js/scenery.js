@@ -11,7 +11,7 @@
     if (this.game) this.game.setSpeed(0);
     if (this.sceneDialog) return;
     const ui = CM.ui, h = CM.U.h;
-    ui.tools.cancelDrag();
+    ui.tools.cancelGesture();
     const dlg = this.sceneDialog = h('dialog', {class:'scene-error glass', 'aria-labelledby':'scene-title'});
     const again = () => { if (this.resumeScene() && retry) retry(); };
     const back = () => { dismiss(this); if (!CM.game) this.scenePaused = false; };

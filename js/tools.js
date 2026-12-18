@@ -56,15 +56,29 @@
   // ---------------- 事件绑定 ----------------
   Tools.prototype.bind = function () {
     const cv = this.R.cv, self = this;
+    // WebView 切出手势时可能没有抬起、取消或丢失捕获通知。新一轮首指落下时，
+    // 上一轮触点一定已结束。真实的第二、第三指仍交给 touchDown 处理。
+    window.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'touch' && e.isPrimary && self.touches.size) self.cancelGesture();
+    }, true);
     cv.addEventListener('pointerdown', function (e) { if (self.touchDown(e)) return; self.onDown(e); });
     window.addEventListener('pointermove', function (e) { if (self.touchMove(e)) return; self.onMove(e); });
-    window.addEventListener('pointerup', function (e) { if (self.touchUp(e)) return; self.onUp(e); });
+    window.addEventListener('pointerup', function (e) { if (self.touchUp(e)) return; self.onUp(e); }, true);
     const cancelPointer = function (e) {
       self.touchUp(e);
       if (self.ptr && self.ptr.id === e.pointerId) self.cancelDrag();
     };
-    window.addEventListener('pointercancel', cancelPointer);
+    window.addEventListener('pointercancel', cancelPointer, true);
     cv.addEventListener('lostpointercapture', cancelPointer);
+    // 部分宿主只送达触摸事件。等本轮 pointerup 完成，避免把正常抬手当成取消。
+    const touchEnded = function (e) {
+      if (e.touches.length || !self.touches.size) return;
+      const last = self.touches.values().next().value;
+      setTimeout(() => {
+        if (self.touches.values().next().value === last) self.cancelGesture();
+      }, 0);
+    };
+    for (const name of ['touchend', 'touchcancel']) window.addEventListener(name, touchEnded, { capture: true, passive: true });
     cv.addEventListener('wheel', function (e) { e.preventDefault(); if (!self.game()) return; const k = e.deltaMode === 1 ? 40 : 1; self.R.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * k * 0.0016)); }, { passive: false });
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     cv.addEventListener('dblclick', function (e) { self.onDbl(e); });
@@ -81,8 +95,9 @@
       self.keyMods = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
       previewPointInput(e);
     });
-    window.addEventListener('blur', function () { self.keys.clear(); self.keyMods = {}; self.cancelDrag(); self.resetTouches(); });
-    document.addEventListener('visibilitychange', function () { if (document.hidden) { self.cancelDrag(); self.resetTouches(); } });
+    const interrupt = function () { self.keys.clear(); self.keyMods = {}; self.cancelGesture(); };
+    for (const name of ['blur', 'pagehide', 'orientationchange']) window.addEventListener(name, interrupt);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) interrupt(); });
   };
   // 双指操作期间只跟踪地图上的触点。替换任一触点时，以新触点的位置重新计算起始距离。
   const touchPair = function (points) {
@@ -90,6 +105,13 @@
     return { a: a[0], b: b[0], angle: Math.atan2(q.y - p.y, q.x - p.x), d: Math.hypot(p.x - q.x, p.y - q.y) || 1, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
   };
   Tools.prototype.resetTouches = function () { this.touches.clear(); this.pinch = null; this.multiTouch = false; };
+  // 仅回滚被打断的那一次拖动。普通 cancelDrag 在切换延长工具或开始双指缩放时需要保留触点。
+  Tools.prototype.cancelGesture = function () {
+    this.resetTouches();
+    this.cancelDrag();
+    this.hover = this.cursor = this.snapPt = this.hint = this.portalHover = null;
+    this.ui.setTooltip(null);
+  };
   Tools.prototype.touchDown = function (e) {
     if (e.pointerType !== 'touch') return false;
     if (!this.game() || this.ui.blocking()) return true;
@@ -109,10 +131,20 @@
   Tools.prototype.touchMove = function (e) {
     const points = this.touches;
     if (e.pointerType !== 'touch') return false;
-    if (!points.has(e.pointerId)) return true;
+    const prev = points.get(e.pointerId);
+    if (!prev) return true;
+    if (this.ui.blocking()) { this.cancelGesture(); return true; }
+    // 捏合后只剩一指时可以继续平移，但直到全部抬手都不响应建站、点选或拖动手柄。
+    if (this.multiTouch && points.size === 1) {
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      if (!prev.pan && Math.hypot(dx, dy) <= 10) return true;
+      points.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: true });
+      this.R.panBy(dx, dy, e.clientX, e.clientY);
+      return true;
+    }
     points.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const p = this.pinch;
-    if (p && !this.ui.blocking() && (e.pointerId === p.a || e.pointerId === p.b)) {
+    if (p && (e.pointerId === p.a || e.pointerId === p.b)) {
       const next = touchPair(points);
       this.R.panBy(next.x - p.x, next.y - p.y, next.x, next.y);
       this.R.zoomAt(next.x, next.y, next.d / p.d);

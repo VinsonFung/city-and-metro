@@ -157,6 +157,7 @@
     const compass = this.compass;
     let spin = null;
     compass.addEventListener('pointerdown', e => {
+      if (e.isPrimary) spin = null;
       if (e.button !== 0 || spin) return;
       spin = { id:e.pointerId, x:e.clientX, y:e.clientY };
       compass.setPointerCapture(e.pointerId);
@@ -169,13 +170,16 @@
       R.orbitBy(-dx * 0.012, dy * 0.48);
       spin.x = e.clientX; spin.y = e.clientY;
     });
-    compass.addEventListener('lostpointercapture', () => { spin = null; });
+    const stopSpin = e => { if (spin?.id === e.pointerId) spin = null; };
+    compass.addEventListener('lostpointercapture', stopSpin);
+    compass.addEventListener('pointercancel', stopSpin);
     compass.addEventListener('pointerup', e => {
       if (spin?.id === e.pointerId && spin.moved) {
         const cancel = ev => { if (ev.detail) ev.stopImmediatePropagation(); };
         compass.addEventListener('click', cancel, {capture:true, once:true});
         setTimeout(() => compass.removeEventListener('click', cancel, true), 0);
       }
+      stopSpin(e);
     });
     this.dock = h('aside', { id: 'dock', class: 'hud glass hidden' },
       this.layerBtn,
@@ -1316,11 +1320,11 @@
     }
   };
   UI.prototype.toggleSound = function () { CM.Settings.set('sound', !CM.Settings.get('sound')); if (CM.Settings.get('sound')) snd('toggle'); this.toast(CM.Settings.get('sound') ? '音效已开启' : '音效已关闭', 'info'); };
-  UI.prototype.openStats = function (tab) { if (CM.Stats && this.g()) { this.toggleLayerPanel(false); this.closeTimeOptions(); this.tools.cancelDrag(); snd('open'); CM.Stats.open(this, typeof tab === 'string' ? tab : null); } };
+  UI.prototype.openStats = function (tab) { if (CM.Stats && this.g()) { this.toggleLayerPanel(false); this.closeTimeOptions(); this.tools.cancelGesture(); snd('open'); CM.Stats.open(this, typeof tab === 'string' ? tab : null); } };
   UI.prototype.openNetMap = function () {
     this.toggleLayerPanel(false); this.closeTimeOptions();
     if (!CM.NetMap || !this.g()) return;
-    this.tools.cancelDrag();
+    this.tools.cancelGesture();
     if (CM.NetMap.isOpen()) { CM.NetMap.close(); return; }
     this.closeSearch(); snd('open'); CM.NetMap.open(this);
   };
@@ -2719,7 +2723,7 @@
     this.toggleMetricsMore(false);
     this.closeTimeOptions();
     if (CM.Quick) CM.Quick.hide();
-    if (this.tools) this.tools.cancelDrag();
+    if (this.tools) this.tools.cancelGesture();
     // 载入背景（#stagebg）常驻在界面层里，切换界面时保留
     const sc = this.screen, bg = this._stageBg, kids = Array.from(sc.childNodes).filter(function (n) { return n !== bg; });
     const live = tr && sc.className.indexOf('hidden') < 0 && kids.length && !CM.Settings.reducedMotion();

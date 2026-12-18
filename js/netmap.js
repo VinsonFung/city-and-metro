@@ -999,7 +999,12 @@
     };
     canvas.addEventListener('pointerdown', function (e) {
       if (onControl(e) || e.button !== 0) return;
-      canvas.setPointerCapture(e.pointerId);
+      // 线网图也可能在系统手势中丢失抬手事件。首指开启新一轮操作。
+      if (e.isPrimary) {
+        points.clear(); drag = pinch = null; multiTouch = false;
+        canvas.classList.remove('grabbing');
+      }
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* 手指已经离开。 */ }
       tgt = null;
       if (e.pointerType === 'touch') {
         points.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1043,14 +1048,18 @@
           pinch = points.size >= 2 ? pair() : null;
           if (!pinch && !tgt) setView(true);
         }
-        if (!points.size) multiTouch = false;
+        if (points.size === 1) {
+          const [id, p] = points.entries().next().value;
+          drag = { id, x: p.x, y: p.y, vx: view.x, vy: view.y, moved: false, panOnly: true };
+          multiTouch = false;
+        } else if (!points.size) multiTouch = false;
         canvas.classList.remove('grabbing');
         return;
       }
       if (!drag || drag.id !== e.pointerId) return;
       const d = drag; drag = null; canvas.classList.remove('grabbing');
       if (d.moved && !tgt) setView(true);
-      if (e.type !== 'pointerup' || d.moved) return;
+      if (e.type !== 'pointerup' || d.moved || d.panOnly) return;
       const t = document.elementFromPoint(e.clientX, e.clientY);
       const el = t && t.closest ? t.closest('[data-st]') : null;
       if (el && !(CM.NetReplay && CM.NetReplay.active())) locate(el.getAttribute('data-st'));
