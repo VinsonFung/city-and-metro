@@ -1116,6 +1116,19 @@ button:focus-visible, [role="option"]:focus-visible, [role="tab"]:focus-visible,
 .corner-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .corner-btn .ico { width: 20px; height: 20px; position: relative; z-index: 1; }
 .corner-btn .ico.brand-wordmark { width: 30px; }
+.start-toy {
+  position: fixed; right: calc(var(--view-right) + var(--safe-right) + 18px);
+  bottom: calc(var(--view-bottom) + var(--safe-bottom) + 18px); z-index: 2;
+  display: flex; width: auto; gap: 8px; padding: 0 14px;
+  font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.start-toy .ico:first-child { color: #fb7299; }
+.start-toy .toy-external { width: 14px; height: 14px; color: var(--muted); }
+/* 窄屏让入口跟随菜单滚动，避免压住教程、存档提示或版权链接。 */
+@media (max-width: 760px) {
+  #screen.start { grid-template-rows: 1fr auto; row-gap: 16px; }
+  .start-toy { position: relative; inset: auto; justify-self: end; margin-right: calc(var(--safe-right) + 12px); }
+}
 .corner-btn.dot::after { content: ''; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--bad); border: 2px solid var(--surface-solid); animation: popIn .4s var(--spring); z-index: 2; }
 .start-learn { margin-top: 14px; display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px dashed var(--line-strong); background: rgba(255, 255, 255, 0.55); color: var(--text); cursor: pointer; font-size: 13px; text-align: left; transition: transform .22s var(--spring), border-color .2s, background .2s; }
 :root[data-theme="dark"] .start-learn { background: rgba(23, 33, 49, 0.6); }
@@ -2063,7 +2076,7 @@ html.vt-theme *, html.vt-theme *::before, html.vt-theme *::after { transition: n
   #rightPanel { --right-panel-top: calc(var(--mobile-hud-bottom, 130px) / var(--uiz, 1)); }
 }
 @media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse) {
-  .start-corner { top: calc(var(--view-top) + var(--safe-top) + 12px); right: calc(var(--view-right) + var(--safe-right) + 12px); }
+  .start-corner { position: absolute; top: calc(var(--view-top) + var(--safe-top) + 12px); right: calc(var(--view-right) + var(--safe-right) + 12px); }
   .celebrate .ribbon { left: calc(var(--view-left) + var(--safe-left) + (var(--view-width) - var(--safe-left) - var(--safe-right)) / 2); top: calc(var(--mobile-hud-bottom, 110px) + 8px); width: min(540px, calc(var(--view-width) - var(--safe-left) - var(--safe-right) - 24px)); max-height: max(0px, calc(var(--mobile-controls-top, 100dvh) - var(--mobile-hud-bottom, 110px) - 24px)); }
 }
 @media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse) {

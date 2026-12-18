@@ -41,7 +41,7 @@ if(process.env.CM_V34_INTERCHANGE){
  await check3D({evaluate,send,until,delay,errors,screenshot});
 }else if(process.env.CM_SAVE_NOTE_ONLY){
   const {checkSaveNote}=await import('./save-note-browser-cases.mjs');
-  await checkSaveNote({evaluate,send,until,delay});
+  await checkSaveNote({evaluate,send,until,delay,screenshot});
 }else{
 await evaluate('CM.Settings.set("autosave",false);CM.Settings.set("sound",false);CM.newGame({map:"bj",mode:"challenge",seed:19900101});true');await until('!CM.isLoading()&&!!CM.game&&!CM.game.pending');await evaluate('CM.ui.closeScreen();CM.ui.closePanel(true);CM.game.setSpeed(0);CM.ui.toasts.replaceChildren();CM.ui.clearCelebrations();true');
 if(geoFixture){const{runGeoLoadChecks}=await import('./geo-loader-browser-cases.mjs');await runGeoLoadChecks({E:evaluate,send,until,task,fs,path,geoFixture,localIndex:pathToFileURL(path.join(root,'index.html')).href});}else await runV27Checks({evaluate,send,until,screenshot,delay,task,fs,path});if(output)await fs.copyFile(path.join(task,'report.json'),path.join(output,'report.json'));

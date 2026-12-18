@@ -151,8 +151,10 @@
     const corner = h('div', { class: 'start-corner' }, news,
       social('bilibili', '游戏官方 B站', 'https://b23.tv/H18TUXD'),
       social('xiaohongshu', '游戏官方小红书', 'https://xhslink.cn/o/5eRdolGBwyK'),
-      social('douyin', '游戏官方抖音', 'https://v.douyin.com/XdxVSS5NHK8/'), this.startTheme);
-    this.openScreen(h('div', { class: 'start-root' }, wrap, corner), null, 'start' + (calm ? ' calm' : ''), tr || null);
+      this.startTheme);
+    const toy = h('a', { class: 'corner-btn start-toy', href: 'https://www.bilibili.com/toy/city-and-metro/', target: '_blank', rel: 'noopener noreferrer' },
+      ic('bilibili'), h('span', null, 'B站 Toy 版'), ic('external', 14, 'toy-external'));
+    this.openScreen(h('div', { class: 'start-root' }, wrap, corner, toy), null, 'start' + (calm ? ' calm' : ''), tr || null);
     this.renderThemeBtns();
   };
 
