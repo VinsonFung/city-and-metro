@@ -15,10 +15,9 @@ for(const [,src]of(await readFile(path.join(root,'index.html'),'utf8')).matchAll
   if(src==='js/save.js')break;
 }
 const C=context.CM;
-const sizes = { tutorial:[48,40,1], gz:[244,304,4], hz:[228,200,6], wh:[216,216,6],
-  hk:[240,180,6], tp:[200,172,3], pa:[228,152,4], sh:[280,176,4], bj:[220,200,3],
-  tk:[248,168,5], ld:[272,164,3], sz:[352,164,2], sg:[220,124,1], ny:[228,212,3], sy:[180,164,2], nj:[180,252,2], mi:[120,172,1] };
-for (const [id,[width,height,mapVersion]] of Object.entries(sizes)) {
+const {maps}=JSON.parse(await readFile(path.join(root,'game-manifest.json'),'utf8'));
+assert.deepEqual(maps.map(m=>m.id).sort(),Object.keys(C.MAPS).sort());
+for (const {id,width,height,mapVersion} of maps) {
   const m=C.MAPS[id];assert.equal(m.cfg.W,width);assert.equal(m.cfg.H,height);assert.equal(m.mapVersion,mapVersion);
   assert.ok(m.data.eras.length>=3);
   const regions=new Set([...m.data.regions.map(r=>r.id),m.data.defaultRegion?.id].filter(Boolean));
@@ -69,36 +68,23 @@ const display={clock:{y:1970},city,year:()=>1970,visualRate:()=>0};C.BgTransit.u
 assert.ok(C.BgTransit.trains.length>0);assert.ok(C.BgTransit.boats.length>0);
 const positions=JSON.stringify([C.BgTransit.trains,C.BgTransit.boats]);C.BgTransit.update(.5,display);assert.equal(JSON.stringify([C.BgTransit.trains,C.BgTransit.boats]),positions);
 
-// A missing 2.5D actor entry point or missing projection variables used to
-// abort the frame before the renderer could finish ground / building caches.
-for(const name of ['render','agents'])vm.runInContext(await readFile(path.join(root,'js/'+name+'.js'),'utf8'),context,{filename:name+'.js'});
-assert.equal(typeof C.Agents.prototype.drawList,'function','2.5D chunk rendering needs the shared actor entry point');
-const actors=new C.Agents();actors.roadRef={links:[]};
-actors.cars=['car','taxi','bus','truck','bike','moto','horse','tram'].map((kind,k)=>({kind,alpha:1,color:'#5893bc',brake:true,horse:kind==='horse',frozen:{x:2+k*.3,y:2,ang:.4}}));
-actors.peds=[{pts:[[3,3],[4,3]],cum:[0,1],s:.5,alpha:1,color:'#644a82'}];
-actors.walkers=[{alpha:1,color:'#725746',frozen:{x:4,y:4,ang:0}}];
-let strokes=0;
-const numeric=(...values)=>{for(const v of values)assert.ok(Number.isFinite(v),'Actor coordinates must stay finite');};
-const canvas={beginPath(){},moveTo:numeric,lineTo:numeric,fillRect:numeric,arc:numeric,fill(){},stroke(){strokes++;}};
-for(const iso of [false,true])for(const night of [false,true]){
-  const view={z:32,tEase:iso?1:0,w:1600,h:900,th:{night},detail:{tier:0},P(x,y,h,out={}){return Object.assign(out,{x:400+(iso?x-y:x)*32,y:150+(iso?(x+y)*.5:y)*32-h});}};
-  const before=strokes;
-  if(iso)for(const list of actors.bucket(8).values())actors.drawList(canvas,view,list,1);
-  else actors.drawAll(canvas,view,1);
-  assert.ok(strokes>before,'Vehicles must actually draw in each view / theme');
-  assert.equal(canvas.globalAlpha,1);
+// Run the live 3D batches with real Three.js geometry and no graphics context.
+for(const name of ['vendor/three/three.min','actors3d'])vm.runInContext(await readFile(path.join(root,'js/'+name+'.js'),'utf8'),context,{filename:name+'.js'});
+const actors=new C.Actors3D({scene:new context.THREE.Scene()});
+actors.t=1;
+for(const night of [false,true])for(const detail of [false,true]){
+  actors.reset();
+  const e={x:1,y:0,z:1,s:1/C.CFG.CELL_M,a:.4,fade:1};
+  for (const kind of ['car','taxi','bus','truck','bike','moto','horse','tram']) {
+    const count=()=>Array.from(actors.pools.values()).reduce((n,p)=>n+p.used,0), before=count();
+    actors.car(e,{kind,s:1,brake:true,color:'#5893bc'},night,detail);
+    assert.ok(count()>before,kind);
+  }
+  actors.person(e,'#644a82',.5);
+  assert.ok(actors.pools.get('people-head').used);
+  for (const p of actors.pools.values()) {
+    assert.ok(p.mesh.instanceMatrix.array.subarray(0,p.used*16).every(Number.isFinite));
+  }
 }
-console.log('PASS actor rendering: shared 2D / 2.5D entry point, all vehicle types, pedestrians and day / night');
-// Regional building facades must render at both detail levels without leaving
-// an interrupted chunk generator in the live renderer.
-for(const name of ['sites','scenery'])vm.runInContext(await readFile(path.join(root,'js/'+name+'.js'),'utf8'),context,{filename:name+'.js'});
-let lighting=true,facadeFills=0;C.Settings={get:()=>lighting};
-const facade={...canvas,closePath(){},fill(){facadeFills++;}};
-const project=(x,y,h)=>[(x-y)*32,(x+y)*16-h*32];
-for(const night of [false,true])for(const light of [false,true])for(const scale of [16,32])for(const kind of ['qilou','cross','setback','rotunda','deco','rows','jiangnan']){
-  lighting=light;const before=facadeFills;
-  C.Renderer.prototype.drawSignature.call({th:{night}},facade,project,2,2,[.1,.1,.9,.9,24],kind,scale);
-  assert.ok(facadeFills>before,'Regional building must draw: '+kind);
-}
-console.log('PASS regional Canvas buildings: all styles, detail levels, day / night and lighting settings');
-console.log('PASS v2.2: expanded nine maps, phase targets, event boundaries, settlement, backups, upgrade preservation, stage transitions and sandbox round trip');
+console.log('PASS 3D vehicle and pedestrian geometry, both detail levels and themes');
+console.log('PASS v2.2: all city extents, phase targets, event boundaries, settlement, backups, upgrade preservation, stage transitions and sandbox round trip');

@@ -27,6 +27,7 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       await send('Input.dispatchMouseEvent',{type:'mouseReleased',...p,button:'left',buttons:0,clickCount:1,modifiers});
     }
   };
+  const checked=[];
   for(const [width,height,touch,language] of [[1100,800,false,'zh-CN'],[390,844,true,'zh-TW'],[568,320,true,'en']]){
     await send('Emulation.setTouchEmulationEnabled',{enabled:touch});
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:touch});
@@ -40,7 +41,15 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       +'throw Error("No legal construction fixture")})()');
     await until('!CM.R.cam.fly');
     await settle();
-    if(touch) await tap('[data-point=bend]');
+    if(touch){
+      await tap('#toolopts .to-fold');
+      if(!await E('CM.tools.chain==='+JSON.stringify(loc.start)+'&&CM.ui.toolopts.querySelector(".to-fold").getAttribute("aria-expanded")==="false"&&!CM.ui.toolopts.querySelector("select").getClientRects().length'))
+        throw Error('Folding construction settings interrupted the line or left options visible');
+      await tap('#toolbar [data-act="tool.line"]');
+      if(!await E('CM.tools.chain==='+JSON.stringify(loc.start)+'&&CM.ui.toolopts.querySelector("select").getClientRects().length'))
+        throw Error('Tapping the active tool did not restore settings and preserve the line');
+      await tap('[data-point=bend]');
+    }
     await clickWorld(loc.x-1.5,loc.y,touch?{touch}:{modifiers:2});
     if(!await E('CM.tools.bends.length===1&&Object.values(CM.game.draft.net.stations).every(s=>!s.v)')) throw Error('Could not add a bend');
     if(touch){
@@ -54,9 +63,15 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
     if(!before.virtual||before.can||!before.unfinished||before.points!==1) throw Error('Unfinished line has unexpected geometry '+JSON.stringify({before,viewport:[width,height,language]}));
     if(touch){
       await tap('[data-act="build.finish"]');
+      await until('!CM.tools.chain',5000);
+      const hint=await E('(()=>{const ui=CM.ui;ui.setTooltip({title:"Platform",lines:["Track ".repeat(24)]},innerWidth/2,innerHeight-12);const r=ui.tip.getBoundingClientRect(),v=ui.viewport();return r.width>0&&r.left>=v.left&&r.right<=v.right&&r.top>=v.top&&r.bottom<=v.bottom})()');
+      if(!hint)throw Error('Construction hint outside the viewport');
       await E('CM.ui.openObj("station",'+JSON.stringify(before.id)+');true');
+      if(await E('CM.ui.tip.classList.contains("on")'))throw Error('Map hint remained on top of station details');
       await settle();
+      await until('!CM.ui.right.getAnimations().some(a=>a.playState==="running")',5000);
       await tap('[data-resume-drawing]');
+      await until('CM.tools.chain==='+JSON.stringify(before.id),5000);
     }else{
       await E('CM.tools.endChain();true');
       await clickWorld(loc.x,loc.y);
@@ -89,14 +104,37 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
     if(!await E('(()=>{const s=Object.values(CM.game.draft?.net.stations||{})[0];return s?.pl==="L"&&s.pf==="spanish"&&s.ax===0&&!s.axAuto&&!CM.tools.platDrag})()'))
       throw Error('Hold and drag did not create an east–west eight-car platform '+JSON.stringify({width,height}));
     if(touch){
-      await E('CM.game.cancelDraft();CM.ui.closePanel(true);true');
+      if(!await E('CM.ui.right.classList.contains("closed")'))throw Error('Station details covered the map after placement');
+      await E('CM.game.cancelDraft();true');
+      await settle();
+      const overTool=await E('(()=>{const r=CM.ui.tbtns.station.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2}})()');
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
+      await until('CM.tools.ptr?.plat&&performance.now()-CM.tools.ptr.plat.start>=230',5000);
+      await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[end]});
+      await until('!!CM.tools.platDrag',3000);
+      await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[overTool]});
+      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      if(!await E('!CM.game.draft&&!CM.tools.platDrag&&!CM.tools.ptr'))throw Error('Releasing over the toolbar placed a station');
       const peer={x: start.x-38,y:start.y};
       await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...start,id:0}]});
       await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...start,id:0},{...peer,id:1}]});
       await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...end,id:0},{...peer,id:1}]});
       await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       if(!await E('!CM.game.draft&&!CM.tools.platDrag&&!CM.tools.ptr'))throw Error('Pinching in construction mode created a station');
+      await clickWorld(loc.x,loc.y,{touch});
+      await settle();
+      if(!await E('Object.keys(CM.game.draft?.net.stations||{}).length===1&&CM.ui.right.classList.contains("closed")'))
+        throw Error('A tap should place one station without opening its details');
+      await clickWorld(loc.x,loc.y,{touch});
+      await settle();
+      if(!await E('CM.ui.topIs(["station"])&&Object.keys(CM.game.draft.net.stations).length===1'))
+        throw Error('A second tap should inspect the station instead of placing another');
+      await tap('#rightPanel .p-head button:last-child');
+      await E('CM.game.cancelDraft();true');
+      console.log('PASS touch placement, inspection, toolbar cancellation and folding',width,height);
     }
+    checked.push({width,height,language,touch});
     console.log('PASS platform hold and drag, with pinch cancellation on touch', width, height);
   }
+  return checked;
 }

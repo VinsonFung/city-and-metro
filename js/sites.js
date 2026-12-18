@@ -1,118 +1,427 @@
 'use strict';
-// Campus / exhibition sites use the existing web coordinates and Canvas style.
-// Only display geometry changes; population, protection and travel demand do not.
-(function (CM) {
-  const U = CM.U, C = CM.CFG.CELL_M;
-  const complex = lm => ['campus', 'expo', 'conference'].includes(lm.kind);
-  let serial = 0;
-  function version(R) {
-    const c = R.game.city, old = R._siteStamp;
-    if (old && old.city === c && old.road === c.roadVersion && old.terrain === c.terrainVer && old.ways === c.roadWays) return old.id;
-    const built = c.roadsBuilt.join('');
-    const same = old && old.city === c && old.terrain === c.terrainVer && old.ways === c.roadWays && old.built === built;
-    R._siteStamp = { city: c, road: c.roadVersion, terrain: c.terrainVer, ways: c.roadWays, built, id: same ? old.id : ++serial };
-    return R._siteStamp.id;
+// 正式地图的场地与楼群，单位为地图原点起算的米。仅引用地理要素与当期设施，不写入城市模拟和存档。
+(function(CM) {
+  const api=CM.NativeMap,{box,contains,near,area,intersects,space,random,overlap}=api.Land;
+  const E=api.Estate,cell=CM.CFG.CELL_M,rad=Math.PI/180;
+  const styles={campus:'college',hospital:'clinic',garden:'garden',park:'garden',stadium:'sports',
+    expo:'halls',conference:'halls',mall:'retail',rail:'station',station2:'station',station:'station',
+    cluster:'office',themepark:'themepark',memorial:'memorial'};
+  const hypot=Math.hypot,clamp=(x,l,r)=>Math.max(l,Math.min(r,x));
+  const dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]);
+  const anchors=new WeakMap();
+  function frame(x,y,angle) {
+    const c=Math.cos(angle),s=Math.sin(angle);
+    return (u,v)=>[x+u*c-v*s,y+u*s+v*c];
   }
-  // Road clearance and actual-world site bounds adapted from the standalone site planner.
-  function plan(R, lm) {
-    const id = version(R), cache = R._sitePlans || (R._sitePlans = new WeakMap()), old = cache.get(lm);
-    if (old && old.version === id) return old;
-    const city = R.game.city, angle = (lm.rot || 0) * Math.PI / 180, ca = Math.cos(angle), sa = Math.sin(angle);
-    const local = (x, y) => { const dx = (x - lm.x) * C, dy = (y - lm.y) * C; return [dx * ca + dy * sa, -dx * sa + dy * ca]; };
-    const world = (x, y) => [lm.x + (x * ca - y * sa) / C, lm.y + (x * sa + y * ca) / C];
-    const radius = Math.hypot(lm.w, lm.d) / C / 2 + .2, roads = [];
-    for (const k of CM.Geo.query(city.roadWayBk, lm.x - radius, lm.y - radius, lm.x + radius, lm.y + radius)) {
-      const way = city.roadWays[k], g = city.roadGroups[way.g];
-      if (!city.roadsBuilt[way.g] || (g.flags & 2)) continue;
-      const margin = ((g.flags & 4) ? .04 : g.cls === 4 ? .1 : g.cls === 3 ? .075 : .05) * C + 3;
-      for (let j = 0; j + 3 < way.p.length; j += 2) roads.push({ a: local(way.p[j], way.p[j + 1]), b: local(way.p[j + 2], way.p[j + 3]), margin });
-    }
-    const crosses = (a, b, x0, y0, x1, y1) => {
-      let lo = 0, hi = 1; const dx = b[0] - a[0], dy = b[1] - a[1];
-      for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) {
-        if (Math.abs(p) < 1e-10) { if (q < 0) return false; }
-        else { const t = q / p; if (p < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t); if (lo > hi) return false; }
-      } return true;
-    };
-    const value = { version: id, world, parts: [], trees: [], clear(x, y, w, d, plots = []) {
-      const x0 = x - w / 2, y0 = y - d / 2, x1 = x + w / 2, y1 = y + d / 2;
-      if (x0 < -lm.w * .47 || x1 > lm.w * .47 || y0 < -lm.d * .47 || y1 > lm.d * .47) return false;
-      if (plots.some(p => Math.abs(x - p.x) < (w + p.w) / 2 + 4 && Math.abs(y - p.y) < (d + p.d) / 2 + 4)) return false;
-      const nx = Math.max(2, Math.ceil(w / 20)), ny = Math.max(2, Math.ceil(d / 20));
-      for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) if (city.waterAt(...world(x0 + w * i / nx, y0 + d * j / ny))) return false;
-      return !roads.some(r => crosses(r.a, r.b, x0 - r.margin, y0 - r.margin, x1 + r.margin, y1 + r.margin));
-    } };
-    const add = (x, y, w, d, h, main) => {
-      for (const scale of [1, .85, .65]) for (const [dx, dy] of [[0, 0], [24, 0], [-24, 0], [0, 24], [0, -24]]) {
-        const p = { x: x + dx, y: y + dy, w: w * scale, d: d * scale, h, main };
-        if (value.clear(p.x, p.y, p.w, p.d, value.parts)) { value.parts.push(p); return; }
-      }
-    };
-    const campus = lm.kind === 'campus', w = campus ? 82 : lm.kind === 'expo' ? Math.min(170, lm.w * .35) : Math.min(150, lm.w * .4), d = campus ? 38 : lm.kind === 'expo' ? Math.min(65, lm.d * .23) : Math.min(70, lm.d * .4);
-    add(0, 0, w, d, campus ? 24 : lm.kind === 'expo' ? 22 : 30, true);
-    const cols = Math.max(1, Math.min(7, Math.floor(lm.w / (w + 22)))), rows = Math.max(1, Math.min(7, Math.floor(lm.d / (d + 32))));
-    for (let j = 0; j < rows && value.parts.length < 36; j++) for (let i = 0; i < cols && value.parts.length < 36; i++) {
-      const x = (i - (cols - 1) / 2) * (w + 22), y = (j - (rows - 1) / 2) * (d + 32);
-      add(x, y, w, d, campus ? 14 + (i + j) % 3 * 3 : lm.kind === 'expo' ? 22 : 24, false);
-    }
-    // Small sites may have a road through their centre. Search the remaining
-    // actual site area before omitting its identifying building altogether.
-    if (!value.parts.length) {
-      const candidates = [];
-      for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) candidates.push([i * lm.w / 9, j * lm.d / 9]);
-      candidates.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
-      outer: for (const scale of [.65, .5, .35]) for (const [x, y] of candidates) {
-        if (value.clear(x, y, w * scale, d * scale)) { value.parts.push({ x, y, w: w * scale, d: d * scale, h: campus ? 24 : 22, main: true }); break outer; }
-      }
-    }
-    for (let i = 0; i < 30; i++) {
-      const x = (U.hash2(i, 61, 3) - .5) * lm.w * .88, y = (U.hash2(i, 61, 4) - .5) * lm.d * .88;
-      if (value.clear(x, y, 10, 10, value.parts)) value.trees.push([x, y]);
-    }
-    cache.set(lm, value); return value;
+  function indexes(city) {
+    const geo=CM.Geo;
+    let old=anchors.get(city);
+    if (old && old.raw===city.roadWays && old.water===geo.water) return old;
+    const index=list=>geo.buckets(list,4,city.W,city.H);
+    old={raw:city.roadWays,water:geo.water,roads:CM.RoadPlan.geometry(city),rail:index(geo.rail),
+      banks:index(geo.view("water")),streams:index(geo.waterLines),parks:index(geo.parks),prepared:new Map()};
+    anchors.set(city,old);
+    return old;
   }
-  CM.Sites = { complex, version, plan };
-  const R = CM.Renderer.prototype;
-  R.drawSiteFloor = function (ctx, lm) {
-    const a = (lm.rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-    ctx.fillStyle = lm.kind === 'campus' ? (this.th.night ? '#293d3a' : '#d6e2cf') : (this.th.night ? '#374246' : '#e2dfd6');
-    ctx.beginPath();
-    for (const [i, p] of [[-1, -1], [1, -1], [1, 1], [-1, 1]].entries()) {
-      const u = p[0] * lm.w / 2 / C, v = p[1] * lm.d / 2 / C, x = lm.x + u * ca - v * sa, y = lm.y + u * sa + v * ca;
-      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    } ctx.closePath(); ctx.fill();
-  };
-  R.drawComplexSite = function (ctx, pj, lm, scale, flat) {
-    const site = plan(this, lm), night = this.th.night, campus = lm.kind === 'campus';
-    const E = 2 / C * 1.6, roof = night ? '#527666' : '#729c80', wall = night ? '#58616f' : campus ? '#cdbfa9' : '#d2dee8';
-    const pt = (x, y, h) => { const p = site.world(x, y); return pj(p[0], p[1], h * E); };
-    const fill = (points, color) => { ctx.fillStyle = color; ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath(); ctx.fill(); };
-    const parts = site.parts.slice().sort((a, b) => { const A = site.world(a.x, a.y), B = site.world(b.x, b.y); return A[0] + A[1] - B[0] - B[1]; });
-    for (const p of parts) {
-      const x0 = p.x - p.w / 2, x1 = p.x + p.w / 2, y0 = p.y - p.d / 2, y1 = p.y + p.d / 2;
-      if (flat) { fill([pt(x0, y0, 0), pt(x1, y0, 0), pt(x1, y1, 0), pt(x0, y1, 0)], night ? '#3a4a5c' : '#d4e1ec'); continue; }
-      const a = pt(x0, y0, p.h), b = pt(x1, y0, p.h), c = pt(x1, y1, p.h), d = pt(x0, y1, p.h);
-      fill([a, b, c, d], campus ? roof : night ? '#8fa6c0' : '#eef3f7');
-      const face = campus && p.main && lm.id === 'sysu' ? (night ? '#724b48' : '#b85c46') : wall;
-      fill([d, c, pt(x1, y1, 0), pt(x0, y1, 0)], face);
-      fill([b, c, pt(x1, y1, 0), pt(x1, y0, 0)], night ? '#465262' : '#b9c7d3');
-      if (campus) { const h = p.h + (p.main ? 6 : 3), mid0 = pt(x0 + p.w * .08, p.y, h), mid1 = pt(x1 - p.w * .08, p.y, h); fill([d, c, mid1, mid0], roof); fill([a, b, mid1, mid0], night ? '#426052' : '#60866d'); }
-      if (campus && p.main && lm.id === 'sysu') {
-        const a = pt(p.x - 5, y1 - 10, 32), b = pt(p.x + 5, y1 - 10, 32), c = pt(p.x + 5, y1, 32), d = pt(p.x - 5, y1, 32);
-        fill([d, c, pt(p.x + 5, y1, 0), pt(p.x - 5, y1, 0)], face); fill([a, b, c, d], roof);
+  // 将邻近线段的投影与方向留给院门、建筑朝向和站房。道路与轨道在场地之外不延伸。
+  function nearest(p,a,b) {
+    const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;
+    const t=clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(l||1),0,1);
+    return [a[0]+dx*t,a[1]+dy*t];
+  }
+  function polyline(p) {
+    const out=[];
+    for (let j=0;j<p.length;j+=2) out.push([p[j]*cell,p[j+1]*cell]);
+    if (out.length>2 && dist(out[0],out.at(-1))<.01) out.pop();
+    return out;
+  }
+  function surroundings(city,index,center,radius,year,station) {
+    const geo=CM.Geo,[x,y]=center,bounds=[x-radius,y-radius,x+radius,y+radius];
+    const nearby=bk=>geo.query(bk,...bounds.map(v=>v/cell));
+    const obstacles=space(),roads=[],tracks=[];
+    let hasWater=false;
+    function lines(p,pad,kind,weight=0,closed=false,access=true) {
+      for (let j=closed?0:2;j<p.length;j+=2) {
+        const k=j?j-2:p.length-2, ax=p[k]*cell,ay=p[k+1]*cell,bx=p[j]*cell,by=p[j+1]*cell;
+        if (Math.min(ax,bx)>bounds[2] || Math.max(ax,bx)<bounds[0] ||
+            Math.min(ay,by)>bounds[3] || Math.max(ay,by)<bounds[1] || (ax===bx && ay===by)) continue;
+        const a=[ax,ay],b=[bx,by];
+        const source=obstacles.reserve(null,kind,[a,b],pad);
+        if (!weight) continue;
+        const q=nearest(center,a,b),d=dist(q,center),angle=Math.atan2(by-ay,bx-ax);
+        const edge={source,access,a,b,pad,q,d,angle,weight,len:dist(a,b)};
+        if (kind==='track') tracks.push(edge);
+        else {roads.push(edge);source.road=edge;}
       }
-      if (lm.kind === 'expo') {
-        const edge = []; for (let i = 0; i <= 16; i++) edge.push(pt(x0 + p.w * i / 16, p.y, p.h + 4 * Math.abs(Math.sin(i / 16 * Math.PI * 3))));
-        ctx.strokeStyle = night ? '#a6bed4' : '#ffffff'; ctx.lineWidth = Math.max(.6, scale / 65); ctx.beginPath(); edge.forEach((v, i) => i ? ctx.lineTo(...v) : ctx.moveTo(...v)); ctx.stroke();
+    }
+    for (const i of nearby(city.roadWayBk)) {
+      const w=index.roads.ways[i],g=city.roadGroups[w.g];
+      if (index.roads.duplicate.has(i) || g.flags&2 || g.sim) continue;
+      const road=CM.RoadPlan,half=cell*road.width(g.cls,g.flags)*road.scale(w.one,g.flags)/2;
+      lines(w.p,half+3,'road',g.flags&4?1.4:g.cls,false,!(g.flags&5));
+    }
+    for (const i of nearby(geo.streetBk)) lines(geo.streets[i].p,5.8,'street',1);
+    for (const i of nearby(index.rail)) {
+      const rail=geo.rail[i];
+      if (rail.flags&2) continue;
+      lines(rail.p,station?6:10,'track',station && CM.City.railActiveAt(rail,year)?1:0);
+    }
+    for (const i of nearby(index.banks)) {
+      const water=geo.view("water")[i];
+      if (!intersects(water.bbox,bounds.map(v=>v/cell))) continue;
+      hasWater=true;
+      for (const r of water.rings) lines(r.p,4,'bank',0,true);
+    }
+    for (const i of nearby(index.streams)) {
+      const r=geo.waterLines[i];
+      lines(r.p,Math.max(4,r.w*cell/2+2),'bank');
+    }
+    // 除岸线碰撞外还检查整栋落在水中的情况，保留河心岛的内环。
+    function submerged(p) {
+      const x=p[0]/cell,y=p[1]/cell;
+      return city.cellAt(x,y)<0 || city.waterAt(x,y)>0 || (hasWater && CM.Buildings.inWater(x,y));
+    }
+    const score=r=>r.d+Math.max(0,52-r.len)*.55+(r.weight===1?25:0);
+    roads.sort((a,b)=>score(a)-score(b));
+    tracks.sort((a,b)=>score(a)-score(b));
+    return {obstacles,roads,tracks,submerged};
+  }
+
+  function parkRing(index,p,lm) {
+    const x=p[0]/cell,y=p[1]/cell;
+    let best=null,rank=-Infinity;
+    for (const i of CM.Geo.query(index.parks,x-.75,y-.75,x+.75,y+.75)) {
+      const park=CM.Geo.parks[i];
+      for (const r of park.rings) if (r.outer) {
+        const poly=polyline(r.p),m2=Math.abs(area(poly));
+        if (m2<4000 || m2>3300000) continue;
+        const named=park.name && (park.name===lm.name || lm.name?.includes(park.name));
+        const inside=contains(poly,p);
+        if (!inside && !(named && near(poly,p,180))) continue;
+        const v=(inside?2:0)+(named?3:0)-Math.abs(Math.log(m2/(lm.w*lm.d)))*.24;
+        if (v>rank) {best=poly;rank=v;}
       }
-      if (scale >= 16) for (let i = 0; i < Math.min(18, Math.floor(p.w / 7)); i++) {
-        const x = x0 + p.w * (i + .5) / Math.min(18, Math.floor(p.w / 7));
-        for (let j = 0; j < Math.max(1, Math.floor(p.h / 5)); j++) {
-          const q = pt(x, y1 + .1, 3 + j * 5); ctx.fillStyle = lm.kind === 'conference' ? ['#ce6759', '#cda757', '#5984ad', '#5b9a8b'][i % 4] : night ? '#f6ce8e' : '#829cad';
-          ctx.fillRect(q[0] - .6, q[1] - .7, Math.max(1, scale / 48), Math.max(1.4, scale / 38));
+    }
+    return best;
+  }
+  // 仅在已有街区内划出院落。沿近邻路缘退界，避免把道路延长成一条横穿城市的假街道。
+  function clip(poly,p,n,min) {
+    const side=a=>(a[0]-p[0])*n[0]+(a[1]-p[1])*n[1]-min;
+    const out=[];
+    for (let i=0,j=poly.length-1;i<poly.length;j=i++) {
+      const a=poly[j],b=poly[i],u=side(a),v=side(b);
+      if ((u>=0)!==(v>=0)) {
+        const t=u/(u-v);
+        out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);
+      }
+      if (v>=0) out.push(b);
+    }
+    return out;
+  }
+  function boundary(env,center,angle,w,d,rng) {
+    const xy=frame(...center,angle);
+    let poly=[[-.5,-.29],[-.36,-.48],[.16,-.5],[.49,-.41],[.5,.34],[.35,.49],[-.26,.5],[-.48,.38]]
+      .map(([u,v])=>xy(w*(u+.1*(rng()-.5)),d*(v+.1*(rng()-.5))));
+    const min=Math.min(w,d)*.19,span=hypot(w,d)*.6;
+    for (const {q,d:gap,pad,weight,len} of env.roads) {
+      if (gap>span || gap-pad<min || len<12 || (weight<2 && span>330)) continue;
+      const n=[(center[0]-q[0])/gap,(center[1]-q[1])/gap];
+      const cut=clip(poly,q,n,pad);
+      if (cut.length>=3 && Math.abs(area(cut))>w*d*.27) poly=cut;
+    }
+    return poly;
+  }
+  function platforms(source,env,site) {
+    const {width,p,gap,angle}=source,xy=frame(...p,angle);
+    const rows=[],links=[],step=8,limit=Math.floor(width*.52/step);
+    const matches=q=>env.tracks.some(tr=>Math.abs(Math.cos(tr.angle-angle))>.95 && dist(q,nearest(q,tr.a,tr.b))<7.5);
+    const safe=r=>{
+      const poly=E.footprint(r);
+      return poly.every(p=>contains(site.poly,p)) && !env.obstacles.hit(poly,.15,null,null,
+        it=>it.kind==='track'?3.8:it.pad) && !env.submerged(r);
+    };
+    // 并行股道间距不等。先找靠站房这一侧的连续空隙，必要时用窄站台，弯道处提前收尾。
+    let best=0,chosen=[];
+    for(const depth of [7.8,4.6]) {
+      for(let v=4.5+depth/2;v<gap-depth/2;v+=1.5) {
+        const runs=[];let first=null,merit=0;
+        for(let k=-limit;k<=limit+1;k++) {
+          const u=k*step;
+          const ok=k<=limit && matches(xy(u,v-depth/2-5)) && safe([...xy(u,v),step,depth,angle/rad]);
+          if (ok && first==null) first=k;
+          if (!ok && first!=null) {
+            const w=(k-first)*step,offset=(k-1+first)*step/2;
+            if (w>=24) {
+              runs.push({w,depth,offset,v});
+              merit+=w*(depth>=7?1:.85)*(1-(gap-v)*.003);
+            }
+            first=null;
+          }
+        }
+        if(merit>best){chosen=runs;best=merit;}
+      }
+    }
+    for(const {w,depth,offset,v} of chosen) {
+      rows.push([...xy(offset,v),w,depth,angle/rad]);
+      for(const dx of w>100?[-w*.25,w*.25]:[0]) {
+        const d=gap-v-depth/2;
+        if(d<.8)continue;
+        const link=[...xy(offset+dx,gap-d/2),9,d,angle/rad];
+        if (!env.obstacles.hit(E.footprint(link),.1,it=>it.kind==='building') && !env.submerged(link)) links.push(link);
+      }
+    }
+    for(const r of rows.concat(links)) env.obstacles.reserve(r,'platform',E.footprint(r),1);
+    return {rows,links};
+  }
+
+  function build(city,index,lm,year,reserved) {
+    const data=CM.DATA.groundSites?.[lm.id],style=data?.style || styles[lm.kind];
+    if (!style) return;
+    const campus=E.campus.has(style),garden=style==='garden',clinic=style==='clinic',station=style==='station';
+    const center=[lm.x*cell,lm.y*cell],rng=random('site:'+lm.id);
+    const ring=data?.ring || (garden && parkRing(index,center,lm));
+    const w=clamp(lm.w*(clinic?1.65:campus?1.12:1.28),100,1800);
+    const d=clamp(lm.d*(clinic?1.7:campus?1.1:1.3),85,1450);
+    const span=ring ? Math.max(...ring.map(q=>dist(q,center))) : hypot(w,d)*.7;
+    const env=surroundings(city,index,center,Math.max(span+85,station?850:220),year,station);
+    const {roads,tracks,obstacles,submerged}=env;
+    const primary=roads.find(r=>r.weight>=2 && r.len>18 && r.d<span+50) || roads[0];
+    const heading=primary ? primary.angle-Math.round(primary.angle/(Math.PI/2))*(Math.PI/2) : 0;
+    let angle=data?.main ? data.main[4]*rad : lm.rot ? lm.rot*rad : heading;
+    let poly=ring,main=null,platform=null;
+    const wings=[],yards=[],placed=[];
+    const fixed=r=>r.slice(0,5);
+    function clear(r,inside=true,margin=2) {
+      const q=E.footprint(r);
+      if (inside && (!q.every(p=>contains(poly,p)) || near(poly,r,2))) return false;
+      if (obstacles.hit(q,margin) || submerged(r)) return false;
+      return true;
+    }
+    function occupy(r,kind) {
+      const p=E.footprint(r);
+      obstacles.reserve(r,kind,p,2.8); placed.push(r);
+      return r;
+    }
+    function fit(r,factors,step,inside=true) {
+      for (const scale of factors) {
+        const count=step?13:1;
+        for(let j=0;j<count;j++) {
+          const a=j*2.399963,move=j?step*Math.sqrt(j/12):0;
+          const p=[r[0]+Math.cos(a)*move,r[1]+Math.sin(a)*move,r[2]*scale,r[3]*scale,...r.slice(4)];
+          if (clear(p,inside)) return p;
         }
       }
     }
-    if (!flat) for (const [x, y] of site.trees) { const q = pt(x, y, 7); ctx.fillStyle = night ? '#426154' : '#94b78b'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1, scale * .018), 0, Math.PI * 2); ctx.fill(); }
-  };
+    // 已有铁路是站房的基准。站房后墙平行站台，轨道始终从站房外通过。
+    if (station) {
+      for (const item of reserved.nearby([center[0]-950,center[1]-950,center[0]+950,center[1]+950]))
+        obstacles.reserve(item.id,'earlier',item.poly,item.pad);
+      let score=Infinity;
+      for (const tr of tracks.slice(0,40)) {
+        if (tr.d>800) continue;
+        for (const side of [1,-1]) for (const scale of [1,.76,.54,.36]) {
+          const a=tr.angle+(side<0?Math.PI:0),xy=frame(...tr.q,a);
+          const width=clamp(lm.w*.61,98,330)*scale,depth=clamp(lm.d*.38,45,106)*scale;
+          for (const shift of [0,-.28,.28]) for (const gap of [18,33,51,74]) {
+            const u=width*shift,p=xy(u,gap+depth/2),s=dist(p,center)+tr.d*.3+Math.abs(u)*.42+gap*.84+(1-scale)*230;
+            if (s>=score) continue;
+            const r=[...p,width,depth,a/rad];
+            if (!clear(r,false,3)) continue;
+            score=s;main=r;angle=a;
+            platform={p:xy(u,0),angle:a,gap,width};
+          }
+        }
+      }
+      if (main) {
+        const xy=frame(main[0],main[1],angle),half=main[2]*.62,back=-main[3]/2-platform.gap+4,front=main[3]/2+clamp(main[2]*.27,24,80);
+        poly=[[-half,back],[half,back],[half,front-14],[half-12,front],[-half+18,front],[-half,front-8]].map(q=>xy(...q));
+      }
+    }
+    if (station && !main) return; // 没有启用中的地面铁路，保留原有地下或远期站点的表达。
+    if (!poly) {
+      // 先在邻近可建位置选中心，防止把十字路口直接当作场地中心。
+      let anchor=center;
+      for(let i=0;i<64;i++) {
+        const a=i*2.4,r=Math.sqrt(i)*Math.min(w,d)*.061,p=[center[0]+Math.cos(a)*r,center[1]+Math.sin(a)*r];
+        if (!submerged(p) && !obstacles.hit(api.Mesh.rect(...p,w*.21,d*.18,angle),3)) {anchor=p;break;}
+      }
+      poly=boundary(env,anchor,angle,w,d,rng);
+    }
+    const bounds=box(poly);
+    if (!station) for (const item of reserved.nearby(bounds)) obstacles.reserve(item.id,'earlier',item.poly,item.pad);
+    const square=Math.abs(area(poly)),extent=box(poly);
+    const site={poly,gates:[],barriers:[],feature:{id:lm.id,kind:garden?'park':'landmark',name:lm.name,bounds,
+      z:[0,Math.max(8,lm.h||20)],site:{style,paths:[],trunks:0,wings,yards,main:null}}};
+    if (station) {
+      site.station={hall:lm.year<1990?'clock':'glass',platform};
+      site.feature.z[1]=Math.max(lm.h||18,30);
+      site.station.platform=platforms(platform,env,site);
+    }
+    const dims=campus?[Math.min(95,w*.21),Math.min(42,d*.15)] : clinic?[Math.min(102,w*.44),Math.min(43,d*.26)] :
+        style==='halls'?[w*.41,d*.52]:style==='sports'?[Math.min(lm.w,w*.73,310),Math.min(lm.d,d*.7,245)] :
+        style==='office'?[Math.min(lm.w*.5,84),Math.min(lm.d*.52,64)] :
+        [Math.min(330,lm.w*.82),Math.min(250,lm.d*.79)];
+    if (!main && !garden) {
+      const ref=data?.main || [...center,...dims,angle/rad];
+      main=fit(ref,[1,.84,.68,.52,.4],Math.min(160,Math.min(w,d)*.33));
+      if (!main) {
+        // 密集街区按真实街廓再找空处，不以重叠的大体量填满整个地块。
+        for (let i=0;i<80 && !main;i++) {
+          const u=rng(),v=rng(),p=[extent[0]+(extent[2]-extent[0])*u,extent[1]+(extent[3]-extent[1])*v];
+          main=fit([...p,dims[0],dims[1],heading/rad],[.65,.45,.32],0);
+        }
+      }
+    }
+    if (main) {
+      site.feature.site.main=occupy(fixed(main),'building');
+      if (station) {
+        const xy=frame(main[0],main[1],angle);
+        const plaza=[...xy(0,main[3]/2+17),Math.min(110,main[2]*.62),20,angle/rad,0];
+        if (clear(plaza)) yards.push(occupy(plaza,'yard'));
+      }
+    }
+    function add(r,kind,factors=[1,.84],step=0) {
+      const p=fit(r,factors,step);
+      if (p) (kind==='yard'?yards:wings).push(occupy(p,kind));
+      return !!p;
+    }
+    for (const r of data?.yards||[]) add(r,'yard',[1,.87,.72],22);
+    for (const r of data?.wings||[]) add(r,'building',[1,.87,.72],18);
+    const sample=()=>[extent[0]+(extent[2]-extent[0])*rng(),extent[1]+(extent[3]-extent[1])*rng()];
+    if (campus && !yards.some(q=>q[5]===1) && square>56000) {
+      for (let i=0;i<90;i++) {
+        const p=sample(),a=angle/rad+(i%2?90:0);
+        if (add([...p,173,96,a,1],'yard',[1,.82])) break;
+      }
+    }
+    if (campus && square>36000 && !yards.some(q=>q[5]===2)) {
+      for(let i=0;i<40;i++) if(add([...sample(),42,24,angle/rad,2],'yard')) break;
+    }
+    // 楼群跟随最接近的街道并成组变化，同一场地跨缩放、日期、读档不重新掷点。
+    let count=campus?clamp(Math.round(square/10500),4,112):clinic?clamp(Math.round(square/8200),3,15):
+      style==='halls'?clamp(Math.round(square/26000),2,15):garden?clamp(Math.floor(square/97000),0,7):
+      style==='sports'?3:style==='office'?4:style==='retail'?2:0;
+    if (data?.wings?.length) count=Math.min(count,Math.ceil(data.wings.length*1.07));
+    for (let attempt=0;attempt<count*10 && wings.length<count;attempt++) {
+      const p=sample();
+      if (!contains(poly,p)) continue;
+      let a=angle,ds=Infinity;
+      for (const road of roads) {
+        const d=dist(p,nearest(p,road.a,road.b));
+        if (d<ds && road.len>20) {ds=d;a=road.angle;}
+      }
+      a=(ds<105?a:angle)/rad+(rng()-.5)*(garden?28:8)+(rng()<.18?90:0);
+      const long=style==='halls',office=style==='office';
+      const width=garden?14+rng()*14:long?65+rng()*65:office?33+rng()*22:35+rng()*42;
+      const depth=garden?10+rng()*6:long?36+rng()*17:office?25+rng()*14:15+rng()*10;
+      const h=garden?6+rng()*4:long?17+rng()*7:office?(lm.h||86)*(.35+rng()*.52):clinic?18+rng()*29:11+rng()*15;
+      const kind=campus?(rng()<.42?1:rng()<.52?2:3):clinic?8:long?6:garden?1:4;
+      add([...p,width,depth,a,h,kind],'building',[1,.81]);
+    }
+    if (!garden && !main && !wings.length) return;
+    api.siteWalks(site,env,placed,rng);
+    return site;
+  }
+
+  function catalog(R,facilities,hubs,previous) {
+    const g=R.game,city=g.city,yr=g.clock.y;
+    if (!city.roadWays || !city.roadWayBk) return null;
+    const index=indexes(city),items=[];
+    CM.DATA.landmarks.forEach((lm,i)=>{if(city.landmarkOn[i]) items.push(lm);});
+    for(const o of facilities) items.push(o.lm);
+    for(const h of hubs) if(h.lm.kind==='station2') items.push(h.lm);
+    const ids=items.filter(l=>styles[l.kind] || CM.DATA.groundSites?.[l.id]);
+    const stamp=ids.map(l=>l.id+':'+l.x+','+l.y).join('|');
+    const net=g.netVersion,terrain=city.terrainVer;
+    if (previous && previous.stamp===stamp && previous.net===net && previous.terrain===terrain && previous.yr===yr) return previous;
+    // 医院等小院区可能在大学或公园内。先保留站场与内院，外围楼栋再绕开它们。
+    const priority=lm=>styles[lm.kind]==='station'?0:lm.kind==='hospital'?1:CM.DATA.groundSites?.[lm.id]?2:lm.fac?4:3;
+    ids.sort((a,b)=>priority(a)-priority(b));
+    const metro=space();
+    for(const o of api.reserveMetro(R,g.compiled,cell)) metro.reserve(o.id,o.kind,o.poly,o.pad);
+    const reserved=space(),byId=new Map(),cells=new Map(),trees=new Map(),list=[];
+    for (const lm of ids) {
+      const a=lm.x*cell,b=lm.y*cell,h=styles[lm.kind]==='station'?910:hypot(lm.w,lm.d)+(lm.generated?cell:0);
+      const key=[lm.x,lm.y,lm.w,lm.d,terrain,styles[lm.kind]==='station'?yr:0,
+        ...reserved.nearby([a-h,b-h,a+h,b+h]).map(o=>o.id)].join('/');
+      let rec=index.prepared.get(lm.id);
+      if (!rec || rec.key!==key) {
+        let base=build(city,index,lm,yr,reserved);
+        if (!base && lm.generated && !CM.DATA.groundSites?.[lm.id]) {
+          // 片区生成的商场和医院可能挤在同一格。只为这类虚拟设施搜索同片区的邻近空地。
+          const c=city.cellAt(lm.x,lm.y);
+          for (let j=1;j<=24 && !base;j++) {
+            const r=Math.sqrt(j)*.19, a=j*2.399963;
+            const x=lm.x+r*Math.cos(a),y=lm.y+r*Math.sin(a),k=city.cellAt(x,y);
+            if (k<0 || city.region[k]!==city.region[c] || city.protectedId[k] ||
+                city.landFrac[k]<.7 || city.waterAt(x,y) || city.lu[k]===CM.LU.AIRPORT || city.lu[k]===CM.LU.HILL) continue;
+            base=build(city,index,{...lm,x,y},yr,reserved);
+          }
+        }
+        index.prepared.set(lm.id,rec={key,base});
+      }
+      const base=rec.base;
+      if (!base) continue;
+      const bounds=base.feature.bounds,blocks=metro.nearby(bounds);
+      const signature=blocks.map(v=>v.id+'/'+v.pad+'/'+v.poly.join(',')).join('|');
+      if (rec.barriers!==signature) {
+        rec.barriers=signature;
+        const barriers=blocks.map(({poly,pad})=>({poly,pad}));
+        rec.site=barriers.length ? {...base,barriers} : base;
+      }
+      const site=rec.site;
+      byId.set(lm.id,site);list.push(site);
+      reserved.reserve(lm.id,'plot',site.poly,3);
+      const [l,t,r,d]=box(site.poly,site.gates.length?28:3).map(v=>Math.floor(v/cell));
+      for(let y=Math.max(t,0);y<=Math.min(d,city.H-1);y++) for(let x=Math.max(l,0);x<=Math.min(r,city.W-1);x++) {
+        const c=y*city.W+x;
+        if(!cells.has(c))cells.set(c,[]);
+        cells.get(c).push(site);
+      }
+      for (const p of site.trees||[]) {
+        if (site.barriers.some(o=>overlap([p],o.poly,o.pad+5)))continue;
+        const x=p[0]/cell,y=p[1]/cell,c=city.cellAt(x,y);
+        if (c<0) continue;
+        if (!trees.has(c)) trees.set(c,[]);
+        trees.get(c).push([x,y]);
+      }
+    }
+    // 底色从外到内铺，防止大院覆盖内部独立医院的平面。
+    list.sort((a,b)=>Math.abs(area(b.poly))-Math.abs(area(a.poly)));
+    if (previous && previous.list.length===list.length && previous.list.every((v,i)=>v===list[i])) {
+      previous.net=net;previous.yr=yr;previous.stamp=stamp;previous.terrain=terrain;
+      return previous;
+    }
+    for(const c of previous?.cells.keys()||[]) city.dirty.add(c);
+    for(const c of cells.keys()) city.dirty.add(c);
+    return {yr,net,stamp,terrain,byId,list,cells,trees,version:(previous?.version||0)+1};
+  }
+  function conflict(sites,rect) {
+    if (!sites) return false;
+    const p=api.Mesh.rect(rect.cx*cell,rect.cy*cell,2*rect.hl*cell,2*rect.hw*cell,rect.a);
+    return sites.some(s=>overlap(p,s.poly,3) || s.gates.some(g=>overlap(p,[g.p,g.stop],3)));
+  }
+  function inside(sites,x,y) {
+    return sites?.some(s=>contains(s.poly,[x*cell,y*cell])) || false;
+  }
+  function model(R,it,V) {
+    const site=it.plot;
+    if (!site) return;
+    const lm=it.k!=null?CM.DATA.landmarks[it.k]:it.it.lm;
+    const T=V.T,night=!!R.th.night;
+    const rec=api.estate(site,lm,CM.Models3D,T,night,R.styleYear||R.game.clock.y,true);
+    const group=rec.group,materials=new Set();
+    group.scale.set(1/cell,1.55/cell,1/cell);
+    group.traverse(o=>{
+      if (!o.isMesh || !o.material) return;
+      for (const m of Array.isArray(o.material)?o.material:[o.material]) materials.add(m);
+    });
+    return {group,custom:true,plot:site,night,ownedMaterials:[...materials],animate:rec.model?.animate};
+  }
+  function stationLandmark(city,f) {
+    if (f.t!=='rail' || !f.name) return;
+    return CM.DATA.landmarks.find((lm,i)=>city.landmarkOn[i] && styles[lm.kind]==='station' &&
+      lm.name===f.name && hypot(lm.x-f.x,lm.y-f.y)<3.2);
+  }
+  CM.GroundSites={stationLandmark,usesPlot:kind=>!!styles[kind],catalog,conflict,inside,model};
 })(window.CM);

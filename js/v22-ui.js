@@ -205,10 +205,10 @@
   };
   UI.settingsExtra.display.push(function () {
     const S=CM.Settings, b=h('button',{class:'switch'+(S.get('lighting')?' on':''),role:'switch','aria-label':'统一光照','aria-checked':String(S.get('lighting')!==false),onclick:function(){const on=S.get('lighting')===false;S.set('lighting',on);b.classList.toggle('on',on);b.setAttribute('aria-checked',String(on));}},h('i'));
-    return h('div',{class:'set-row'},h('span',{class:'set-ico'},ic('sun')),h('div',{class:'grow'},h('div',{class:'set-t'},'统一光照'),h('div',{class:'set-d'},'山体与建筑使用同一光向，白天与夜晚随主题切换')),b);
+    return h('div',{class:'set-row'},h('span',{class:'set-ico'},ic('sun')),h('div',{class:'grow'},h('div',{class:'set-t'},'统一光照'),h('div',{class:'set-d'},'显示建筑投影，白天与夜晚随主题切换')),b);
   });
   UI.settingsExtra.display.push(function () {
     const S=CM.Settings, b=h('button',{class:'switch'+(S.get('stationModels')?' on':''),role:'switch','aria-label':'车站模型','aria-checked':String(S.get('stationModels')!==false),onclick:function(){const on=S.get('stationModels')===false;S.set('stationModels',on);b.classList.toggle('on',on);b.setAttribute('aria-checked',String(on));}},h('i'));
-    return h('div',{class:'set-row'},h('span',{class:'set-ico'},ic('station')),h('div',{class:'grow'},h('div',{class:'set-t'},'车站模型'),h('div',{class:'set-d'},'在 2.5D 近景显示站台、出入口与车站装修')),b);
+    return h('div',{class:'set-row'},h('span',{class:'set-ico'},ic('station')),h('div',{class:'grow'},h('div',{class:'set-t'},'车站模型'),h('div',{class:'set-d'},'在三维地图上显示车站、轨道与桥梁模型')),b);
   });
 })(window.CM);

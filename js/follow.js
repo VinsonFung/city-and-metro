@@ -20,7 +20,9 @@
     const nextIdx = rt.loop ? (L.rev ? rt.stIdx[L.k] : rt.stIdx[(L.k + 1) % n]) : (L.rev ? rt.stIdx[L.k] : rt.stIdx[L.k + 1]);
     const prevIdx = rt.loop ? (L.rev ? rt.stIdx[(L.k + 1) % n] : rt.stIdx[L.k]) : (L.rev ? rt.stIdx[L.k + 1] : rt.stIdx[L.k]);
     const term = rt.loop ? null : C.stations[L.rev ? rt.stIdx[0] : rt.stIdx[n - 1]];
-    const seg = rt.segRefs[L.k], sd = seg && C.segs.get(seg.id), type = sd ? sd.seg.type : 'underground';
+    // 快车、虚拟节点可能让同一停站区间包含多段不同的轨道。
+    const sd = CM.RailView.segment(C, rt, pos.d, pos.fwd ? 1 : -1);
+    const type = sd?.seg.type || 'underground';
     const hh = A.heightAt(rt, p);
     const v = A.trainSpeed(t);
     const dwell = t.t >= L.T, hold = t.t < 0;
@@ -28,7 +30,9 @@
     const rg = g.city.regionAt(p.x, p.y);
     const pax = A.trainPassengers(t), capT = CM.Agents.trainCapacity(t);
     return {
-      x: p.x, y: p.y, h: hh, rt: rt, line: rt.line, type: type, v: v, dwell: dwell, hold: hold, water: water,
+      x: p.x, y: p.y, h: hh, pos: pos, rt: rt, line: rt.line, type: type, v: v, dwell: dwell, hold: hold, water: water,
+      k: L.k, rev: !!L.rev, route: t.g.r,
+      frac: hold ? 0 : dwell ? 1 : U.clamp(Math.abs(pos.d - L.d0) / Math.max(1e-6, Math.abs(L.d1 - L.d0)), 0, 1),
       next: C.stations[nextIdx], prev: C.stations[prevIdx], term: term, loopDir: rt.loop ? (t.g.dir === 0 ? '顺行' : '逆行') : null,
       toNext: Math.abs(L.d1 - pos.d) * CFG.CELL_M, region: rg ? rg.name.replace(/（.*）/, '') : '', lf: capT > 0 ? pax / capT : 0, cars: t.cars || rt.cars,
       pax: pax, cap: capT, model: t.mdl ? CM.Fleet.shortOf(t.mdl) + ' · ' + (t.cars || rt.cars) + ' 节' : null,
@@ -51,28 +55,74 @@
     const txt = function (cls) { return h('span', { class: cls }); };
     el = { num: txt('fc-num'), line: txt('fc-line'), dir: txt('fc-dir'), paused: h('span', { class: 'tag', style: { display: 'none' } }, '已暂停'), status: h('div', { class: 'fc-status' }),
       next: h('b'), speed: h('b'), type: h('b'), lf: h('b') };
-    el.under = h('button', { class: 'btn sm ghost', onclick: function () { autoUnder = !autoUnder; if (!autoUnder) setUnder(under0); el.under.textContent = autoUnder ? '自动地下视图：开' : '自动地下视图：关'; localize(el.under); } });
+    // 图标按钮保留说明与可访问名称。
+    const underTip = function () { el.under.dataset.tip = autoUnder ? '自动地下视图：开（进入地下区间自动切到地下视图）' : '自动地下视图：关'; el.under.setAttribute('aria-pressed', autoUnder ? 'true' : 'false'); el.under.classList.toggle('on', autoUnder); localize(el.under); };
+    el.under = h('button', { class: 'iconbtn sm fc-ib', 'aria-label': '自动地下视图', onclick: function () { autoUnder = !autoUnder; if (!autoUnder) setUnder(under0); underTip(); } }, ic('under', 16));
     el.play = h('button', { class: 'btn sm', style: { display: 'none' }, onclick: function () { ui.togglePause(); } }, ic('play', 14), '继续');
+    el.pids = h('div', { class: 'fc-pids' }); el.pidsKey = null;
     card.replaceChildren(
+      el.pids,
       h('div', { class: 'fc-head' }, el.num, el.line, el.dir, h('span', { class: 'grow' }), el.paused),
       el.status,
       h('div', { class: 'fc-grid' }, h('div', null, '下一站', el.next), h('div', null, '速度', el.speed), h('div', null, '线路', el.type), h('div', null, '载客', el.lf)),
-      h('div', { class: 'fc-hint' }, h('span', null, (CM.Keys.hint('ui.hideUI') || '未绑定') + ' 显示界面 · Esc 暂停并打开菜单'), h('button', { class: 'btn sm fc-restore', onclick: function () { Follow.toggleUI(false); } }, '显示界面')),
+      h('div', { class: 'fc-hint' }, h('span', null, (CM.Keys.hint('ui.hideUI') || '未绑定') + ' 显示界面 · Esc 退出跟随'), h('button', { class: 'btn sm fc-restore', onclick: function () { Follow.toggleUI(false); } }, '显示界面')),
       h('div', { class: 'fc-acts' },
-        h('button', { class: 'btn sm ghost', 'data-tip': '同一线路的上一列车', onclick: function () { Follow.cycle(-1); } }, ic('back', 14), '上一列'),
-        h('button', { class: 'btn sm ghost', 'data-tip': '同一线路的下一列车', onclick: function () { Follow.cycle(1); } }, '下一列', ic('chev', 14)),
+        h('button', { class: 'btn sm primary', 'aria-label': '退出跟随', 'data-tip': '退出跟随', onclick: function () { Follow.stop(); } }, ic('close', 14), '退出'),
+        h('button', { class: 'iconbtn sm fc-ib', 'aria-label': '上一列', 'data-tip': '同一线路的上一列车', onclick: function () { Follow.cycle(-1); } }, ic('arrowL', 16)),
+        h('button', { class: 'iconbtn sm fc-ib', 'aria-label': '下一列', 'data-tip': '同一线路的下一列车', onclick: function () { Follow.cycle(1); } }, ic('arrowR', 16)),
         el.under, h('span', { class: 'grow' }), el.play,
-        h('button', { class: 'btn sm', onclick: function () { Follow.toggleUI(); } }, '隐藏界面', CM.Keys.hint('ui.hideUI') ? h('kbd', null, CM.Keys.hint('ui.hideUI')) : null),
-        h('button', { class: 'btn sm primary', onclick: function () { Follow.stop(); } }, '退出', h('kbd', null, 'Esc'))));
-    el.under.textContent = autoUnder ? '自动地下视图：开' : '自动地下视图：关';
+        h('button', { class: 'iconbtn sm fc-ib', 'aria-label': '隐藏界面', 'data-tip': '隐藏界面', onclick: function () { Follow.toggleUI(); } }, ic('eyeOff', 16))));
+    underTip();
+    localize(card);
     localize(card);
   }
   const localize = function (node) { if (CM.I18n) CM.I18n.localize(node); };
   // 只在文字真的变化时写入（并翻译这一处），不触动其他节点
   const put = function (node, text) { if (node._t !== text) { node._t = text; node.textContent = text; localize(node); } };
+  // 环线从刚经过的站起排，非环线按行驶方向取附近的站。只在窗口变化时重建站牌。
+  function updateStops(o) {
+    const C = CM.agents.netRef.C, rt = o.rt, n = rt.stIdx.length;
+    if (n < 2) return;
+    const total = rt.loop ? n + 1 : n;
+    const limit = Math.min(9, Math.max(3, Math.floor((el.width || 480) / 57)));
+    const count = Math.min(total, limit), prev = rt.loop ? 0 : o.rev ? n - 2 - o.k : o.k;
+    const start = U.clamp(prev - Math.min(2, count - 3), 0, total - count);
+    const col = AX.line(o.line), key = [o.route, o.rev, rt.loop ? o.k : start, count, col, CM.Settings.get('language')].join(':');
+    if (el.network !== C || el.pidsKey !== key) {
+      el.network = C; el.pidsKey = key;
+      const stops = [];
+      for (let i = start; i < start + count; i++) {
+        const index = rt.loop ? (o.rev ? o.k + 1 - i + n : o.k + i) % n : (o.rev ? n - 1 - i : i);
+        const k = rt.stIdx[index], station = C.stations[k];
+        const lines = Array.from(CM.Metro.xferLines(C, k), id => CM.game.net.lines[id]).filter(l => l && l.id !== o.line.id);
+        const tip = [station.name].concat(lines.map(l => l.name)).join(' · ');
+        const badges = lines.slice(0, 3).map(l => {
+          const color = AX.line(l);
+          return h('em', { style: { background: color, color: AX.ink(color) } }, CM.Metro.lineBadge(l));
+        });
+        stops.push(h('div', {class: 'fp-st', 'data-tip': tip, style: {left: (i - start) / (count - 1) * 100 + '%'}},
+          h('i', {class: 'fp-dot'}), h('span', {class: 'fp-name'}, station.name),
+          badges.length ? h('span', {class: 'fp-x'}, badges) : null));
+      }
+      el.stops = stops;
+      el.train = h('i', { class: 'fp-train', style: { background: col } });
+      const track = 'fp-track' + (start ? ' more-l' : '') + (start + count < total ? ' more-r' : '');
+      el.pids.replaceChildren(h('div', { class: track }, h('i', {class:'fp-bar',style:{background:col}}), stops, el.train));
+      el.pids.style.setProperty('--fp-col', col);
+      localize(el.pids);
+    }
+    el.stops.forEach((stop, j) => {
+      const i = start + j;
+      stop.classList.toggle('passed', i < prev || (i === prev && !o.hold));
+      stop.classList.toggle('here', (o.hold && i === prev) || (o.dwell && i === prev + 1));
+      stop.classList.toggle('next', !o.dwell && i === prev + 1);
+    });
+    el.train.style.left = ((prev + o.frac - start) / (count - 1) * 100).toFixed(2) + '%';
+  }
   function render(o) {
     if (!card) return;
     if (!el) build();
+    updateStops(o);
     const g = CM.game, paused = !g || g.speed === 0, L = o.line, col = AX.line(L);
     put(el.num, CM.Metro.lineBadge(L));
     if (el.num._c !== col) { el.num._c = col; el.num.style.background = col; el.num.style.color = AX.ink(col); }
@@ -87,7 +137,7 @@
     // 显隐用 display（按钮与标签的样式会覆盖 hidden 属性）
     const disp = paused ? '' : 'none';
     if (el.paused.style.display !== disp) { el.paused.style.display = disp; el.play.style.display = disp; }
-    if (ui) ui.queueLayout();
+    if (!ui.layoutObserver) ui.queueLayout();
   }
   function setUnder(v) { if (R.cam.tu !== v) { R.setUnder(v === 1); if (ui) ui.renderToolbar(); } }
 
@@ -95,6 +145,11 @@
     used: false,
     init: function (u) { ui = u; R = u.R; },
     active: function () { return !!t; },
+    layout: function (width, centerY) {
+      if (!el) return;
+      el.width = width;
+      el.offsetY = R.h / 2 - centerY;
+    },
     // 屏幕坐标处的列车（只认本帧画出的）
     pick: function (sx, sy) {
       if (!R) return null;
@@ -123,6 +178,7 @@
       if (!was && R.cam.tz < 30) { R.cam.tz = 32; R.cam.anchor = null; }
       R.follow = tr;
       if (!card) { card = h('div', { id: 'followCard', class: 'hud glass' }); el = null; document.getElementById('app').appendChild(card); }
+      if (!was) { ui.layoutObserver?.observe(card); ui.queueLayout(); }
       document.body.classList.add('following');
       if (!was) ui.closePanel(true);
       if (ui.tools && ui.tools.tool !== 'select') ui.tools.setTool('select');
@@ -133,8 +189,8 @@
     // quiet：换地图、返回菜单等场合，不恢复视图、不提示
     stop: function (quiet) {
       if (!t && !card) return;
-      t = null; if (R) R.follow = null;
-      if (card) { card.remove(); card = null; el = null; }
+      t = null; if (R) { R.follow = null; R.railFocus = null; }
+      if (card) { ui.layoutObserver?.unobserve(card); card.remove(); card = null; el = null; ui.queueLayout(); }
       document.body.classList.remove('following');
       if (!quiet && R) { if (autoUnder) setUnder(under0); snd('soft'); }
     },
@@ -158,12 +214,17 @@
         Follow.stop(); ui.toast('这列车已结束运营（夜间停运或线路调整），已退出跟随', 'info'); return;
       }
       const o = info(); if (!o) return;
-      const c = R.cam, k = dt > 0 ? 1 - Math.exp(-dt * 7) : 1;
+      const c = R.cam;
+      const focus = R.railFocus = CM.RailView.focus(CM.agents, t, o.pos, R);
       c.fly = null; c.anchor = null;
-      c.cx += (o.x - c.cx) * k; c.cy += (o.y - c.cy) * k;
-      if (autoUnder) setUnder(o.type === 'underground' && o.h < -0.01 ? 1 : 0);
+      const shift = R.screenToWorldDelta(0, el?.offsetY || 0);
+      const dx = focus.x + shift.x - c.cx, dy = focus.y + shift.y - c.cy;
+      const lag = Math.min(30, R.w * 0.05, R.h * 0.07) / c.zoom;
+      const k = dt > 0 ? Math.max(1 - Math.exp(-dt * 7), 1 - lag / Math.max(1e-6, Math.hypot(dx, dy))) : 1;
+      c.cx += dx * k; c.cy += dy * k;
+      if (autoUnder) setUnder(focus.h < (c.tu ? -0.005 : -0.018) ? 1 : 0);
       const now = performance.now();
-      if (now - lastInfo > 250) { lastInfo = now; render(o); }
+      if (!lastInfo || now - lastInfo > 250) { lastInfo = now; render(o); }
     },
   };
   CM.Follow = Follow;

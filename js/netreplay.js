@@ -350,11 +350,11 @@
     }
     return null;
   }
-  function paint(dt) {
-    const D = S.D, cv = S.cv, c = S.ctx, host = A.canvas(); if (!host) return;
-    const cw = host.clientWidth, ch = host.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+  function paint(dt, R) {
+    const D = S.D, cv = S.cv, c = R ? R.c : S.ctx, host = A.canvas(); if (!host && !R) return;
+    const cw = R ? R.cw : host.clientWidth, ch = R ? R.ch : host.clientHeight, dpr = R ? 1 : Math.min(2, window.devicePixelRatio || 1);
     if (!cw || !ch) return;
-    if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+    if (!R && (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr))) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
     const p = S.p, T = Math.min(D.H.now, D.W.p2t(p)), F = D.layout, P = S.P, H = D.H;
     const stationPos = function (sid) { return F.pos.get(sid); };
     // 可见区段和车站
@@ -372,7 +372,7 @@
     }
     // 运镜（v3.4）：有变化时镜头只跟这一组（一条线），跟着生长的线头平移、逐渐收进整段新线，变化结束后稍作停留；
     // 两次变化之间退回能看见全部已建线网的远景。玩家拖动或缩放后不再自动运镜
-    const V = A.view(), shot = shotAt(D, p);
+    const V = R ? R.V : A.view(), shot = shotAt(D, p);
     S.cameraMoving = false;
     if (S.follow && V) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -392,11 +392,12 @@
         const k = S.snap || !S.cameraMoving || CM.Settings.reducedMotion() ? 1 : 1 - Math.exp(-dt * (shot ? 2.2 : 1.3));
         if (k === 1) S.cameraMoving = false;
         V.x += (tx - V.x) * k; V.y += (ty - V.y) * k; V.w += (tw - V.w) * k; V.h += (th - V.h) * k; S.snap = false;
-        A.setView(S.cameraMoving);
+        if (!R) A.setView(S.cameraMoving);
       }
     }
     const sc = Math.min(cw / V.w, ch / V.h), ox = (cw - V.w * sc) / 2 - V.x * sc, oy = (ch - V.h * sc) / 2 - V.y * sc;
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, cw, ch);
+    if (R && R.bg) R.bg(c, sc, ox, oy);
     c.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
     const kz = Math.min(1, (cw / 1200) / sc);
     const geo = A.geographic(), LW = (geo ? 8.5 : 11) * kz;
@@ -495,6 +496,15 @@
     }
     // 信息
     const ym = Math.floor(T * 12 + 1e-6);
+    const lineSet = new Set(), spans = new Map();
+    for (const o of vis) { lineSet.add(o.x.line); spans.set(o.x.base, Math.max(spans.get(o.x.base) || 0, o.g)); }
+    let km = 0; for (const [id, progress] of spans) km += (D.km.get(id) || 0) * progress;
+    if (R) {   // 导出视频：年份、阶段、规模与播报交给视频画面自己画
+      const er = eraAt(D.eras, T);
+      R.info = { y: Math.floor(ym / 12), m: ym % 12 + 1, era: er ? er.name : '', lines: lineSet.size, st: stLines.size, km: D.kmOK ? km : null };
+      while (S.ni < D.news.length && D.news[S.ni].p <= p) { const e = D.news[S.ni++]; R.news.push({ text: e.text, color: lineColor(H.lines[e.line]) }); }
+      return;
+    }
     if (ym !== S.lastYM) {
       S.lastYM = ym;
       const y = Math.floor(ym / 12), m = ym % 12 + 1, er = eraAt(D.eras, T);
@@ -502,9 +512,6 @@
       if (er && er !== S.lastEra) { S.lastEra = er; S.hud.era.textContent = er.name; S.hud.era.classList.remove('flash'); void S.hud.era.offsetWidth; S.hud.era.classList.add('flash'); }
       if (CM.I18n) { CM.I18n.localize(S.hud.box); }
     }
-    const lineSet = new Set(), spans = new Map();
-    for (const o of vis) { lineSet.add(o.x.line); spans.set(o.x.base, Math.max(spans.get(o.x.base) || 0, o.g)); }
-    let km = 0; for (const [id, progress] of spans) km += (D.km.get(id) || 0) * progress;
     const stat = lineSet.size + ' 条线路 · ' + stLines.size + ' 座车站' + (D.kmOK ? ' · ' + km.toFixed(0) + ' km' : '');
     if (stat !== S.lastStat) { S.lastStat = stat; S.hud.stat.textContent = stat; if (CM.I18n) CM.I18n.localize(S.hud.stat); }
     // 播报：播放经过的事件；拖动进度时只跳过，不补报
@@ -521,11 +528,165 @@
   function tick(now) {
     if (!S) return;
     S.raf = requestAnimationFrame(tick);
+    if (video) return;
     const dt = Math.min(0.05, (now - (S.last || now)) / 1000); S.last = now;
     if (S.playing && !S.dragging) { S.p = Math.min(1, S.p + dt / S.D.W.dur); S.dirty = true; if (S.p >= 1) { S.playing = false; S.ended = true; syncBtn(); } }
     if (S.dirty || S.cameraMoving) { S.dirty = false; try { paint(dt); } catch (e) { console.error(e); stop(true); } }
   }
   function syncBtn() { if (!S) return; S.btn.innerHTML = ''; S.btn.appendChild(CM.icon(S.playing ? 'pause' : 'play')); S.btn.setAttribute('aria-label', S.playing ? '暂停' : '播放'); S.btn.dataset.tip = S.playing ? '暂停' : (S.ended ? '重播' : '播放'); if (CM.I18n) CM.I18n.localize(S.btn); }
+
+  // ---------------- 导出回放视频（v4.1）：1920×1080、60 帧的 MP4（H.264） ----------------
+  // 在离屏画布上从头逐帧重放，每帧固定 1/60 秒（画法、运镜与播放时相同，不受电脑实时帧率影响）；底图是线路图 SVG
+  // （回放状态，只留地形、水面与点阵）按全图画成的一张大图，每帧按镜头取用；年份、阶段、规模、播报与游戏名画进画面。
+  // WebCodecs 编码 H.264（High 4.2，12 Mbps，每 2 秒一个关键帧），下面的 muxMP4 封装成单路视频轨的 MP4
+  const VID = { w: 1920, h: 1080, fps: 60, bitrate: 12e6 };
+  let video = null;
+  function toast(msg, kind) { const u = A && A.ui(); if (u) u.toast(msg, kind || 'info'); }
+  // ---- MP4 封装：ftyp + mdat（全部帧，一个块）+ moov（mvhd、tkhd、mdhd、hdlr、vmhd、dref、stsd/avc1/avcC、stts、stss、stsz、stsc、stco/co64） ----
+  function muxMP4(samples, avcC, w, h, fps) {
+    const parts = [], u8 = function (n) { return new Uint8Array(n); };
+    const be = function (n, v, a) { a = a || u8(n); for (let i = n - 1; i >= 0; i--) { a[i] = v % 256; v = Math.floor(v / 256); } return a; };
+    const str = function (s) { const a = u8(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
+    const cat = function (list) { let n = 0; for (const x of list) n += x.length; const o = u8(n); let k = 0; for (const x of list) { o.set(x, k); k += x.length; } return o; };
+    const box = function (type, list) { const body = cat(list); return cat([be(4, body.length + 8), str(type), body]); };
+    const full = function (type, ver, flags, list) { return box(type, [u8(1).fill(ver), be(3, flags)].concat(list)); };
+    const N = samples.length, dur = N * 1000, ms = Math.round(N * 1000 / fps);
+    const ftyp = box('ftyp', [str('isom'), be(4, 512), str('isom'), str('iso2'), str('avc1'), str('mp41')]);
+    let dataLen = 0; for (const s of samples) dataLen += s.data.length;
+    const big = dataLen + 16 > 0xffffffff;
+    const mdatHead = big ? cat([be(4, 1), str('mdat'), be(8, dataLen + 16)]) : cat([be(4, dataLen + 8), str('mdat')]);
+    const dataStart = ftyp.length + mdatHead.length;
+    const matrix = cat([be(4, 0x00010000), be(4, 0), be(4, 0), be(4, 0), be(4, 0x00010000), be(4, 0), be(4, 0), be(4, 0), be(4, 0x40000000)]);
+    const mvhd = full('mvhd', 0, 0, [be(4, 0), be(4, 0), be(4, 1000), be(4, ms), be(4, 0x00010000), be(2, 0x0100), u8(10), matrix, u8(24), be(4, 2)]);
+    const tkhd = full('tkhd', 0, 3, [be(4, 0), be(4, 0), be(4, 1), u8(4), be(4, ms), u8(8), be(2, 0), be(2, 0), be(2, 0), u8(2), matrix, be(4, w * 65536), be(4, h * 65536)]);
+    const mdhd = full('mdhd', 0, 0, [be(4, 0), be(4, 0), be(4, fps * 1000), be(4, dur), be(2, 0x55c4), u8(2)]);
+    const hdlr = full('hdlr', 0, 0, [u8(4), str('vide'), u8(12), str('VideoHandler'), u8(1)]);
+    const vmhd = full('vmhd', 0, 1, [u8(8)]);
+    const dinf = box('dinf', [full('dref', 0, 0, [be(4, 1), full('url ', 0, 1, [])])]);
+    const avc1 = box('avc1', [u8(6), be(2, 1), u8(16), be(2, w), be(2, h), be(4, 0x00480000), be(4, 0x00480000), u8(4), be(2, 1), u8(32), be(2, 0x18), be(2, 0xffff), box('avcC', [avcC])]);
+    const stsd = full('stsd', 0, 0, [be(4, 1), avc1]);
+    const stts = full('stts', 0, 0, [be(4, 1), be(4, N), be(4, 1000)]);
+    const keys = []; samples.forEach(function (s, i) { if (s.key) keys.push(be(4, i + 1)); });
+    const stss = full('stss', 0, 0, [be(4, keys.length)].concat(keys));
+    const sizes = u8(4 * N); samples.forEach(function (s, i) { be(4, s.data.length, sizes.subarray(4 * i, 4 * i + 4)); });
+    const stsz = full('stsz', 0, 0, [be(4, 0), be(4, N), sizes]);
+    const stsc = full('stsc', 0, 0, [be(4, 1), be(4, 1), be(4, N), be(4, 1)]);
+    const stco = big ? full('co64', 0, 0, [be(4, 1), be(8, dataStart)]) : full('stco', 0, 0, [be(4, 1), be(4, dataStart)]);
+    const stbl = box('stbl', [stsd, stts, stss, stsz, stsc, stco]);
+    const moov = box('moov', [mvhd, box('trak', [tkhd, box('mdia', [mdhd, hdlr, box('minf', [vmhd, dinf, stbl])])])]);
+    parts.push(ftyp, mdatHead); for (const s of samples) parts.push(s.data); parts.push(moov);
+    return new Blob(parts, { type: 'video/mp4' });
+  }
+  // 视频画面上的信息：左上年份、阶段与规模，左下最近的播报（出现 2.6 秒后淡出，最多 3 条），右下游戏名
+  function drawVideoHud(c, info, news, t, P) {
+    const T = CM.I18n ? CM.I18n.text : function (s) { return s; }, en = CM.I18n && CM.I18n.get() === 'en', font = A.mapFont();
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const panel = function (x, y, w, hh, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, hh, r) : c.rect(x, y, w, hh); };
+    c.setTransform(1, 0, 0, 1, 0, 0); c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+    const dark = P.paper && /^#1/.test(P.paper), fg = P.text, card = dark ? 'rgba(19,27,41,.86)' : 'rgba(255,255,255,.9)', sh = dark ? 'rgba(0,0,0,.35)' : 'rgba(30,45,70,.14)';
+    if (info) {
+      const year = en ? MON[info.m - 1] + ' ' + info.y : info.y + ' 年 ' + info.m + ' 月';
+      const stat = en ? info.lines + (info.lines === 1 ? ' line' : ' lines') + ' · ' + info.st + (info.st === 1 ? ' station' : ' stations') + (info.km != null ? ' · ' + info.km.toFixed(0) + ' km' : '') : T(info.lines + ' 条线路 · ' + info.st + ' 座车站' + (info.km != null ? ' · ' + info.km.toFixed(0) + ' km' : ''));
+      c.font = '800 54px ' + font; const yw = c.measureText(year).width;
+      c.font = '600 24px ' + font; const ew = info.era ? c.measureText(T(info.era)).width + 32 : 0;
+      c.font = '500 24px ' + font; const sw = c.measureText(stat).width;
+      const w = Math.max(yw + (ew ? ew + 18 : 0), sw) + 56;
+      c.fillStyle = sh; panel(42, 46, w, 132, 22); c.fill(); c.fillStyle = card; panel(40, 40, w, 132, 22); c.fill();
+      c.fillStyle = fg; c.font = '800 54px ' + font; c.fillText(year, 68, 108);
+      if (ew) { c.fillStyle = dark ? '#2d4a72' : '#e6eefb'; panel(68 + yw + 18, 72, ew, 40, 20); c.fill(); c.fillStyle = dark ? '#cfe0f7' : '#28508f'; c.font = '600 24px ' + font; c.fillText(T(info.era), 68 + yw + 34, 101); }
+      c.fillStyle = P.sub || fg; c.font = '500 24px ' + font; c.fillText(stat, 68, 150);
+    }
+    const live = news.filter(function (e) { return t - e.t0 < 2.6; }).slice(-3);
+    live.forEach(function (e, k) {
+      const age = t - e.t0, a = Math.min(1, age / 0.25) * Math.min(1, (2.6 - age) / 0.5), txt = T(e.text);
+      c.font = '600 26px ' + font; const w = c.measureText(txt).width + 76, y = VID.h - 64 - (live.length - 1 - k) * 66;
+      c.globalAlpha = Math.max(0, a);
+      c.fillStyle = sh; panel(42, y - 44, w, 54, 16); c.fill(); c.fillStyle = card; panel(40, y - 46, w, 54, 16); c.fill();
+      c.fillStyle = e.color; c.beginPath(); c.arc(66, y - 19, 9, 0, 7); c.fill();
+      c.fillStyle = fg; c.fillText(txt, 88, y - 10);
+      c.globalAlpha = 1;
+    });
+    c.font = '800 26px ' + font; c.textAlign = 'right'; c.fillStyle = P.sub || fg; c.globalAlpha = 0.75;
+    c.fillText(T('城市与地铁') + ' · ' + T(CM.DATA.city || ''), VID.w - 44, VID.h - 40); c.globalAlpha = 1; c.textAlign = 'left';
+  }
+  // 底图：线路图 SVG 的回放状态（隐藏线路、站名，只留地形、水面与点阵）按全图画成一张图，长边不超过 8192 像素
+  function videoBackdrop(P) {
+    return new Promise(function (resolve) {
+      const svg = A.svg(), V = A.view(); if (!svg || !V) { resolve(null); return; }
+      const W = V.W, H = V.H, k = Math.min(8192 / Math.max(W, H), 4), cl = svg.cloneNode(true);
+      cl.classList.add('replaying'); cl.classList.remove('focusing', 'lod-a', 'lod-b'); cl.removeAttribute('style');
+      cl.setAttribute('viewBox', V.fullX + ' ' + V.fullY + ' ' + W + ' ' + H); cl.setAttribute('width', Math.round(W * k)); cl.setAttribute('height', Math.round(H * k));
+      const st = document.createElementNS('http://www.w3.org/2000/svg', 'style'); st.textContent = A.mapCSS(); cl.insertBefore(st, cl.firstChild);
+      const img = new Image();
+      img.onload = function () { resolve({ img: img, x: V.fullX, y: V.fullY, w: W, h: H }); };
+      img.onerror = function () { resolve(null); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(cl));
+    });
+  }
+  async function exportVideo() {
+    if (!S || video) return;
+    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') { toast('当前浏览器不支持视频编码，无法导出视频', 'bad'); return; }
+    const live = S;
+    let config = null;
+    for (const codec of ['avc1.64002A', 'avc1.4D402A', 'avc1.42E02A']) {
+      const cfg = { codec: codec, width: VID.w, height: VID.h, bitrate: VID.bitrate, framerate: VID.fps, latencyMode: 'realtime', avc: { format: 'avc' } };
+      try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { config = cfg; break; } } catch (e) { /* 试下一种 */ }
+    }
+    if (S !== live || video) return;
+    if (!config) { toast('当前浏览器不支持 H.264 视频编码，无法导出视频', 'bad'); return; }
+    const D = live.D, P = live.P, g = CM.game;
+    live.playing = false; syncBtn();
+    const job = video = { cancel: false };
+    const pct = h('b', null, '0%'), bar = h('i'), cancel = h('button', { class: 'btn sm', onclick: function () { job.cancel = true; } }, '取消');
+    const box = h('div', { class: 'nr-vexp' }, h('div', null, CM.icon('camera', 18), h('span', null, '正在导出回放视频（1080P · 60 帧）'), pct), h('div', { class: 'nr-vbar' }, bar), cancel);
+    A.canvas().appendChild(box); if (CM.I18n) CM.I18n.localize(box);
+    let enc = null;
+    try {
+      const back = await videoBackdrop(P);
+      if (job.cancel || S !== live) return;
+      const cv = document.createElement('canvas'); cv.width = VID.w; cv.height = VID.h;
+      const c = cv.getContext('2d');
+      const V0 = A.view(), cam = { x: V0.fullX, y: V0.fullY, w: V0.W, h: V0.H };
+      const VS = { D: D, p: 0, P: P, follow: true, snap: true, tw: new Map(), side: new Map(), ni: 0, playing: true, dragging: false, range: { value: 0 }, lastYM: -1, lastEra: null };
+      const bg = function (cc, sc, ox, oy) {
+        cc.setTransform(1, 0, 0, 1, 0, 0); cc.fillStyle = P.paper; cc.fillRect(0, 0, VID.w, VID.h);
+        if (back) { cc.setTransform(sc, 0, 0, sc, ox, oy); cc.drawImage(back.img, back.x, back.y, back.w, back.h); }
+      };
+      const samples = []; let avcC = null, failed = null;
+      enc = new VideoEncoder({
+        output: function (chunk, meta) { const buf = new Uint8Array(chunk.byteLength); chunk.copyTo(buf); samples.push({ data: buf, key: chunk.type === 'key' }); if (!avcC && meta && meta.decoderConfig && meta.decoderConfig.description) avcC = new Uint8Array(meta.decoderConfig.description); },
+        error: function (e) { failed = e; },
+      });
+      enc.configure(config);
+      const N = Math.max(2, Math.ceil(D.W.dur * VID.fps)), news = [];
+      for (let f = 0; f < N; f++) {
+        if (job.cancel || failed) break;
+        VS.p = f / (N - 1);
+        const R = { c: c, cw: VID.w, ch: VID.h, V: cam, bg: bg, news: [] };
+        const keep = S; S = VS; try { paint(1 / VID.fps, R); } finally { S = keep; }
+        for (const e of R.news) news.push({ text: e.text, color: e.color, t0: f / VID.fps });
+        drawVideoHud(c, R.info, news, f / VID.fps, P);
+        const frame = new VideoFrame(cv, { timestamp: Math.round(f * 1e6 / VID.fps), duration: Math.round(1e6 / VID.fps) });
+        try { enc.encode(frame, { keyFrame: f % (VID.fps * 2) === 0 }); } finally { frame.close(); }
+        while (enc.encodeQueueSize > 6 && !failed && !job.cancel) await new Promise(function (r) { setTimeout(r, 4); });
+        if (f % 20 === 0) { const v = Math.floor(f / N * 100); pct.textContent = v + '%'; bar.style.width = v + '%'; await new Promise(function (r) { setTimeout(r, 0); }); }
+      }
+      if (!job.cancel && !failed) await enc.flush();
+      if (failed) throw failed;
+      if (job.cancel) { toast('已取消导出视频'); return; }
+      if (!avcC || !samples.length) throw new Error('编码器没有输出');
+      pct.textContent = '100%'; bar.style.width = '100%';
+      const blob = muxMP4(samples, avcC, VID.w, VID.h, VID.fps);
+      const T = CM.I18n ? CM.I18n.text : function (s) { return s; };
+      const name = T('线网成长回放') + '-' + T(CM.DATA.city || '城市') + '-' + U.fileDate(g.clock.y, g.clock.m) + '.mp4';
+      U.downloadBlob(blob, name);
+      toast('已导出回放视频', 'good');
+    } catch (e) { console.error(e); toast('导出视频失败：' + (e && e.message || e), 'bad'); }
+    finally {
+      try { if (enc && enc.state !== 'closed') enc.close(); } catch (e) { /* 已关闭 */ }
+      box.remove(); video = null; if (S) S.dirty = true;
+    }
+  }
 
   function buildUI(D) {
     const host = A.canvas(), cv = document.createElement('canvas'); cv.className = 'nr-canvas';
@@ -541,7 +702,9 @@
     const ticks = h('div', { class: 'nr-ticks' });
     for (const e of D.eras) { if (e.from <= D.H.T0 || e.from >= D.H.T1) continue; ticks.appendChild(h('i', { style: { left: (D.W.t2p(e.from) * 100).toFixed(2) + '%' }, 'data-tip': e.name + ' · ' + Math.floor(e.from) + ' 年起' })); }
     // 只有一种速度（v2.7 玩家反馈：去掉倍速）；没有变化的月份自动快速过去
-    const bar = h('div', { class: 'nr-bar' }, btn, h('div', { class: 'nr-track' }, ticks, range), h('button', { class: 'btn sm', onclick: function () { stop(); } }, '退出回放'));
+    // 导出视频（v4.1）：1920×1080、60 帧的 MP4
+    const vbtn = h('button', { class: 'btn sm nr-video', 'data-tip': '导出 1080P、60 帧的回放视频（MP4）', onclick: function () { exportVideo(); } }, CM.icon('camera', 15), h('span', null, '导出视频'));
+    const bar = h('div', { class: 'nr-bar' }, btn, h('div', { class: 'nr-track' }, ticks, range), vbtn, h('button', { class: 'btn sm nr-exit', onclick: function () { stop(); } }, '退出回放'));
     host.append(hud.box, hud.news, bar);
     return { cv: cv, hud: hud, btn: btn, range: range, bar: bar, finishScrub: finishScrub };
   }
@@ -579,7 +742,8 @@
     if (S) { cancelAnimationFrame(S.raf); window.removeEventListener('resize', S.onResize); window.removeEventListener('blur', S.onBlur); if (S.observer) S.observer.disconnect(); }
     const svg = A.svg(); if (svg) svg.classList.remove('replaying');
     const host = A.canvas();
-    if (host) host.querySelectorAll('.nr-canvas, .nr-hud, .nr-bar, .nr-newsbox').forEach(function (el) { el.remove(); });
+    if (video) video.cancel = true;
+    if (host) host.querySelectorAll('.nr-canvas, .nr-hud, .nr-bar, .nr-newsbox, .nr-vexp').forEach(function (el) { el.remove(); });
     S = null;
     A.setBusy(false);
     const R = A.root() && A.root().querySelector('.nm-replay'); if (R) R.disabled = false;
@@ -592,5 +756,6 @@
     info: function () { if (!S) return null; const F = S.D.layout; return { dur: S.D.W.dur, p: S.p, t: Math.min(S.D.H.now, S.D.W.p2t(S.p)), news: S.D.news.map(function (e) { return e.text; }), pieces: S.D.H.segs.length, relabel: S.D.H.segs.filter(function (x) { return x.relabel; }).length, frames: [[+F.t.toFixed(3), F.n, +S.D.W.t2p(F.t).toFixed(3)]], morph: 0, frame: 0 }; },
     userMoved: function () { if (S) { S.follow = false; S.dirty = true; } },
     dirty: function () { if (S) S.dirty = true; },
+    exportVideo: function () { return exportVideo(); }, exporting: function () { return !!video; },
   };
 })(window.CM);

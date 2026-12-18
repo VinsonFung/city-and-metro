@@ -147,5 +147,5 @@
     g._trafficCacheTarget=null;put(t.checksum,capture(g));
   }
   async function flush(){let timer;try{return await Promise.race([chain,new Promise(r=>{timer=setTimeout(()=>r(false),1500);})]);}finally{clearTimeout(timer);}}
-  CM.TrafficCache={capture,put,get,restore,track,tick,discard,keyFor,flush};
+  CM.TrafficCache={guard,capture,put,get,restore,track,tick,discard,keyFor,flush};
 })(window.CM);

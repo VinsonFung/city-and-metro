@@ -24,8 +24,8 @@ const CM = context.CM, C = CM.CFG;
 CM.UI = function () {};
 for (const file of ['settings', 'corp', 'fleet']) await load('js/' + file + '.js');
 const fixture = {
-  gz: { oldPop: [[1990, 3.78e6], [2020, 10.9e6]], oldJobs: [[1990, .464], [2020, .532]], pop: 14e6, jobs: .62, fac: 'gz_thl', weight: .1 },
-  hz: { oldJobs: [[2000, .47], [2020, .544]], pop: 9.33e6, jobs: .60, fac: 'hz_qjxc', weight: .07 },
+  gz: { oldPop: [[1990, 3.78e6], [2020, 10.9e6]], oldJobs: [[1990, .464], [2020, .532]], pop: 24.97e6, jobs: .608, fac: 'gz_thl', weight: .065 },
+  hz: { oldJobs: [[2000, .47], [2020, .544]], pop: 10.226e6, jobs: .575, fac: 'hz_qjxc', weight: .07 },
 };
 for (const [id, spec] of Object.entries(fixture)) {
   CM.useMap(id);
@@ -36,7 +36,7 @@ for (const [id, spec] of Object.entries(fixture)) {
   if (id === 'gz') {
     assert.equal(CM.DATA.facPopRef, 11.7e6);
     const huadu = CM.DATA.regions.find(r => r.id === 'huadu');
-    assert.equal(huadu.pop, 6.55e6);
+    assert.equal(huadu.pop, 7.52e6);
     assert.equal(huadu.open, 2000);
     assert.equal(huadu.growK[0], 2.2);
   }

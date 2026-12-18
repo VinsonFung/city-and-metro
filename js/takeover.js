@@ -419,6 +419,103 @@
   // 显卡小地图（v3.1）：底图（绿地、水面、河流、道路、既有地铁）与主地图一样由显卡按矢量绘制（groundgl.js 的构件），缩放、拖动时始终清楚，
   // 不再先拉伸缓存图、停下再重画。WebGL 画布是单例，各次打开、每次刷新页面时移到新的小地图里复用；几何按地图、年份、地形与道路版本、线网版本缓存。
   // WebGL 不可用时用下面的 Canvas 矢量底图
+  const MiniGL = (function () {
+    let st = null;
+    const objectIds = new WeakMap(), contextListeners = new WeakMap();
+    let nextId = 1;
+    const objectId = function (o) {
+      if (!objectIds.has(o)) objectIds.set(o, nextId++);
+      return objectIds.get(o);
+    };
+    const disable = function (S, err) {
+      if (S.failed) return;
+      S.failed = true;
+      if (err) console.error('小地图显卡底图出错，改用 Canvas：', err);
+      S.gg.dispose();
+      S.r.dispose();
+    };
+    const init = function () {
+      if (st) return st.failed ? null : st;
+      if (!window.THREE || !CM.GroundGL || !CM.GroundGL.kit) { st = { failed: true }; return null; }
+      const THREE = window.THREE, cv = document.createElement('canvas');
+      let r;
+      try { r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false, stencil: true, powerPreference: 'low-power' }); }
+      catch (e) { st = { failed: true }; return null; }
+      r.outputColorSpace = THREE.LinearSRGBColorSpace; r.debug.checkShaderErrors = false;
+      const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 400), bg = new THREE.Color();
+      cam.rotation.set(-Math.PI / 2, 0, 0); scene.background = bg;
+      st = { r: r, cv: cv, scene: scene, cam: cam, bg: bg, gg: new CM.GroundGL({ gGround: scene, r: r, pr: 1, camera: { fov: 35, near: 1 } }), geoKey: '', netKey: '', colKey: '', metro: [] };
+      cv.className = 'tk-bgc';
+      cv.addEventListener('webglcontextlost', function (e) {
+        e.preventDefault();
+        disable(st);
+        const redraw = contextListeners.get(cv.parentNode);
+        if (redraw) redraw();
+      });
+      return st;
+    };
+    const use = function (g) {
+      const S = init(); if (!S) return null;
+      try {
+        const K = CM.GroundGL.kit, Geo = CM.Geo, city = g.city, net = g.net, gg = S.gg, yr = Math.floor(g.year());
+        const geoKey = objectId(city) + ':' + yr + ':' + city.terrainVer + ':' + city.roadVersion;
+        if (S.geoKey !== geoKey) {
+          S.geoKey = geoKey; S.netKey = ''; S.colKey = ''; gg.clear(); S.metro = [];
+          const fan = function (list) { const b = new K.FanBuf(); for (const f of list) b.feature(f); return b.n ? b.geometry() : null; };
+          gg.fill('green', -50, fan([].concat(Geo.view('reserves'), Geo.view('woods'), Geo.view('parks'))));
+          gg.fill('water', -49, fan([].concat(Geo.view('water'), city.reclaimWater ? city.reclaimWater() : [])));
+          const rv = new K.LineBuf(); for (const l of Geo.waterLines || []) rv.poly(l.p, 0, l.w, false); gg.lines('rivers', -48, rv, { wp: 1 });
+          const r3 = new K.LineBuf(), r4 = new K.LineBuf();
+          for (const gr of city.roadGroups || []) { if (gr.cls < 3 || (gr.year != null && gr.year > yr)) continue; for (const p of gr.ways) (gr.cls >= 4 ? r4 : r3).poly(p, 0, 0, false); }
+          gg.lines('r3', -47, r3, { wp: 0.8 }); gg.lines('r4', -46, r4, { wp: 1.5 });
+        }
+        // 既有地铁（接管来的区段由上层的铁路图画）：每条线一层，3 像素；车站为灰边圆点
+        const netKey = objectId(net) + ':' + g.netVersion;
+        if (S.netKey !== netKey) {
+          S.netKey = netKey; S.colKey = ''; for (const n of S.metro) gg.drop(n); S.metro = [];
+          const MM = M(), by = new Map(), dots = new K.LineBuf();
+          for (const id in net.segments) {
+            const sg = net.segments[id]; if (sg.tk) continue;
+            const L = net.lines[sg.line]; if (!L || !net.stations[sg.a] || !net.stations[sg.b]) continue;
+            const pts = MM.segGeom(net, sg, city).pts; if (!pts || pts.length < 2) continue;
+            let b = by.get(sg.line); if (!b) by.set(sg.line, b = new K.LineBuf());
+            const flat = []; for (const p of pts) flat.push(p[0], p[1]); b.poly(flat, 0, 0, false);
+          }
+          for (const id in net.stations) { const s0 = net.stations[id]; if (s0.v || s0.tk) continue; dots.seg(s0.x, s0.y, s0.x + 1e-4, s0.y, 0, 0, 0); }
+          let k = 0;
+          by.forEach(function (b, lid) { const n = 'm:' + lid; if (gg.lines(n, -40 + k * 0.001, b, { wp: 3 })) S.metro.push(n); k++; });
+          if (gg.lines('dotEdge', -30, dots, { wp: 6.4 })) S.metro.push('dotEdge');
+          if (gg.lines('dotFill', -29, dots, { wp: 4 })) S.metro.push('dotFill');
+        }
+        return S;
+      } catch (e) { disable(S, e); return null; }
+    };
+    const render = function (el, g, W, H, F, v, col) {
+      const S = st, rw = el.clientWidth, rh = el.clientHeight; if (!S || S.failed || !rw || !el.isConnected) return false;
+      const K = CM.GroundGL.kit, gg = S.gg, dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (S.pr !== dpr || S.w !== rw || S.h !== rh) { S.pr = dpr; S.w = rw; S.h = rh; S.r.setPixelRatio(dpr); S.r.setSize(rw, rh, false); }
+      const AXc = CM.Accessibility;
+      const ck = col.land + col.water + col.green + col.road + (AXc ? AXc.flag() + document.documentElement.dataset.theme : '');
+      if (S.colKey !== ck) {
+        S.colKey = ck; S.bg.set(col.land);
+        const set = function (n, c, a) { const L = gg.layers.get(n); if (!L) return; const q = K.parseColor(c); L.mat.uniforms.uColor.value.set(q[0], q[1], q[2], q[3] * a); };
+        set('green', col.green, 0.55); set('water', col.water, 0.55); set('rivers', col.water, 0.55); set('r3', col.road, 0.55); set('r4', col.road, 0.55);
+        for (const n of S.metro) {
+          const L = n.startsWith('m:') && g.net.lines[n.slice(2)];
+          if (L) set(n, AXc ? AXc.line(L) : L.color, 0.42);
+        }
+        set('dotEdge', '#6b7280', 0.42); set('dotFill', col.land, 1);
+      }
+      // 小地图坐标：底图单位 u = (x − cell[0]) × sc，屏幕 = 底图 × k + (tx, ty)；正交相机覆盖当前视图
+      const sc = F.sc, xl = F.cell[0] + (0 - v.tx) / v.k / sc, xr = F.cell[0] + (W - v.tx) / v.k / sc, yt = F.cell[1] + (0 - v.ty) / v.k / sc, yb = F.cell[1] + (H - v.ty) / v.k / sc, c = S.cam;
+      c.left = -(xr - xl) / 2; c.right = (xr - xl) / 2; c.top = (yb - yt) / 2; c.bottom = -(yb - yt) / 2; c.updateProjectionMatrix();
+      c.position.set((xl + xr) / 2, 200, (yt + yb) / 2); c.updateMatrixWorld(true);
+      S.r.getDrawingBufferSize(gg.S.uRes.value); gg.S.uLW.value = dpr; gg.S.uPPC.value = 1; gg.S.uAlpha.value = 1;
+      S.r.render(S.scene, c);
+      return true;
+    };
+    return { use: use, render: render, disable: disable, watch: function (el, redraw) { contextListeners.set(el, redraw); } };
+  })();
   T.mapView = function (g, R, sel, plan, view, onPick) {
     const G = T.graph(R), t = g.year(), cov = T.covered(g.net, R), on = new Set(), F = frameOf(R), W = F.W, H = F.H;
     if (plan && plan.path) for (let i = 0; i + 1 < plan.path.length; i++) on.add(ekey(plan.path[i], plan.path[i + 1]));
@@ -461,9 +558,9 @@
     }
     const svg = '<svg class="tk-svg" viewBox="0 0 ' + W + ' ' + H + '" xmlns="' + SVGNS + '" role="group">' +
       '<g class="tk-zoom">' + lines + '</g><g class="tk-stops">' + stops + '</g></svg>';
+    let GL = MiniGL.use(g);
     const el = h('div', { class: 'tk-map', html: svg });
-    const cv = document.createElement('canvas');
-    let BG = null, MT = null;
+    let cv = GL ? GL.cv : document.createElement('canvas'), BG = null, MT = null;
     cv.className = 'tk-bgc'; el.insertBefore(cv, el.firstChild);
     const svgEl = el.querySelector('svg'), zg = svgEl.querySelector('.tk-zoom'), stG = Array.from(svgEl.querySelectorAll('.tk-st'));
     const base0 = stG.map(function (n) { return [+n.getAttribute('data-x'), +n.getAttribute('data-y')]; });
@@ -493,11 +590,17 @@
     const readCol = function () { if (!col) { const cs = getComputedStyle(el); col = { land: cs.getPropertyValue('--tk-land').trim() || '#f6f3ec', water: cs.getPropertyValue('--tk-water').trim() || '#cfe3f3', green: cs.getPropertyValue('--tk-green').trim() || '#dcebd3', road: cs.getPropertyValue('--tk-road').trim() || '#b9b2a5' }; } return col; };
     const paintBg = function (fast) {
       const rw = el.clientWidth, rh = el.clientHeight; if (!rw || !el.isConnected) return false;
+      const palette = document.documentElement.dataset.theme;
+      if (theme !== palette) { theme = palette; col = full = base = null; }
+      if (GL) {
+        try { if (MiniGL.render(el, g, W, H, F, v, readCol())) return true; }
+        catch (e) { MiniGL.disable(GL, e); }
+        const next = document.createElement('canvas'); next.className = 'tk-bgc'; cv.replaceWith(next); cv = next;
+        GL = null;
+      }
       if (!BG) { BG = bgPaths(g, R, F); MT = metroPaths(g, R, F); }
       const dpr = Math.min(2, window.devicePixelRatio || 1), pw = Math.round(rw * dpr), ph = Math.round(rh * dpr), s0 = pw / W;
       if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; full = base = null; }
-      const palette = document.documentElement.dataset.theme;
-      if (theme !== palette) { theme = palette; col = full = base = null; }
       readCol();
       const c = cv.getContext('2d');
       if (fast && base) {
@@ -553,6 +656,7 @@
     el.appendChild(h('div', { class: 'tk-zctl' },
       btn('+', '放大', function () { zoomAt([W / 2, H / 2], 1.6); }), btn('−', '缩小', function () { zoomAt([W / 2, H / 2], 1 / 1.6); }),
       btn('⤢', '显示整条线路', function () { goal.k = 1; goal.tx = 0; goal.ty = 0; animate(); })));
+    if (GL) MiniGL.watch(el, function () { paintBg(false); });
     paint();
     el.view = v;
     return el;

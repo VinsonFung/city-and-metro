@@ -254,7 +254,7 @@
   };
   CM.UI.prototype.showOpsPop = function (x) {
     const self = this; if (!this.g()) return;
-    this.toast(x.kind === 'station' ? '车站过载' : '线路过载', x.level === 'bad' ? 'bad' : 'warn', { label: '查看待办', fn: function () { self.taskTab = 'todo'; self.openPage('tasks', 'todo', { root: true }); } });
+    this.toast('地铁芯：' + x.title + (x.sub ? '（' + x.sub + '）' : ''), x.level === 'bad' ? 'bad' : 'warn', { label: '查看待办', fn: function () { self.taskTab = 'todo'; self.openPage('tasks', 'todo', { root: true }); } });
   };
   // 随界面刷新调用：换月且当月交通结果已发布时做一次月度检查，打开的 App 随之刷新
   CM.UI.prototype.tickOps = function (g) {
@@ -737,8 +737,8 @@
         h('div', { class: 'mc-dh-t' },
           nameInput(L.name, 14, '线路名称', function (el) { const v = el.value.trim(); if (v && v !== L.name) self.setLineLook(lid, { name: v }); else el.value = L.name; }),
           h('div', { class: 'mc-meta' }, official ? tag(lineState(row)) : tag(['', '草案']), h('span', null, M.TOPO_NAME[tp.topo]), h('span', null, ends(row, net)))),
-        official ? h('button', { class: 'btn sm', 'data-tip': '在地图上定位这条线路', onclick: then(function () { A.locate(g, self, { kind: 'line', id: lid }); }) }, ic('locate', 14), '定位') : null,
-        h('button', { class: 'btn sm', 'data-tip': '贯通、拆开、支线与区段调整', onclick: then(function () { self.openObj('line', lid, 'build'); }) }, ic('pencil', 14), '线路编辑'));
+        official ? h('button', { class: 'iconbtn sm', 'aria-label': '在地图上定位这条线路', 'data-tip': '在地图上定位这条线路', onclick: then(function () { A.locate(g, self, { kind: 'line', id: lid }); }) }, ic('locate', 16)) : null,
+        h('button', { class: 'iconbtn sm', 'aria-label': '线路编辑', 'data-tip': '贯通、拆开、支线与区段调整', onclick: then(function () { self.openObj('line', lid, 'build'); }) }, ic('pencil', 16)));
       const lrows = A.rows(g, 'l', lid), prevRow = lrows.length > 1 ? lrows[lrows.length - 2] : null;
       const kpis = h('div', { class: 'mc-kpis' },
         kpi('长度', U.fmtNum(row.km, 1) + ' km'), kpi('车站', row.st + ' 座'), kpi('运行速度', row.kmh + ' km/h'),
@@ -896,7 +896,7 @@
           nameInput(s.name, 16, '车站名称', function (el) { const r = self.setStationName(sid, el.value); if (r && r.error) { self.toast(r.error, 'bad'); el.value = s.name; } }),
           h('div', { class: 'mc-meta' }, official ? tag(stationState({ live: serviced, load: load })) : tag(['', '草案']), h('span', null, CFG.metro.sizeName[s.size] + '站厅 · ' + cars + ' 节站台'), h('span', null, kind),
             ls.map(function (L) { return h('button', { class: 'mc-chip', 'data-tip': '打开线路', onclick: function () { openLine(L.id); } }, lb(L), L.name); }))),
-        official ? h('button', { class: 'btn sm', 'data-tip': '在地图上定位这座车站', onclick: then(function () { A.locate(g, self, { kind: 'station', id: sid }); }) }, ic('locate', 14), '定位') : null);
+        official ? h('button', { class: 'iconbtn sm', 'aria-label': '在地图上定位这座车站', 'data-tip': '在地图上定位这座车站', onclick: then(function () { A.locate(g, self, { kind: 'station', id: sid }); }) }, ic('locate', 16)) : null);
       const kpis = live ? h('div', { class: 'mc-kpis' },
         kpi('日进站', U.fmtPeople(sd.inn[k])), kpi('日出站', U.fmtPeople(sd.out[k])), kpi('日换乘', U.fmtPeople(sd.xfer[k])),
         kpi('高峰负荷', U.fmtPct(load, 0), (wk ? KN[wk.kind] + ' ' : '') + U.fmtInt(peak) + ' / ' + U.fmtInt(cap) + ' 人次/时', loadCls(load)),
@@ -1014,7 +1014,7 @@
         const parts = [h('div', { class: 'mc-gate-row' },
           h('div', { class: 'grow' }, h('b', null, f.name), h('small', null, CM.Fac.extText(f) + (q.link ? ' · 经「' + q.link.st.name + '」站' : ' · 把线路修到接驳口即接通'))),
           tag(state),
-          h('button', { class: 'btn sm', 'data-tip': '在地图上定位接驳口', onclick: then(function () { self.select({ kind: 'facility', id: f.id }); self.flyTo(f.x, f.y); }) }, ic('locate', 14), '定位'))];
+          h('button', { class: 'iconbtn sm', 'aria-label': '在地图上定位接驳口', 'data-tip': '在地图上定位接驳口', onclick: then(function () { self.select({ kind: 'facility', id: f.id }); self.flyTo(f.x, f.y); }) }, ic('locate', 16)))];
         if (q.link) {
           const out = h('b', { class: 'num' }), est = h('small', { class: 'mc-gate-est' }), s = h('input', { type: 'range', min: 0, max: R.max, step: R.step, value: toShow(q.fee), 'aria-label': f.name + '跨境附加费' });
           const show = function (v) { out.textContent = money(v); est.textContent = q.riders > 0 ? '按现在的客流估算，每天约 ' + U.fmtMoney(v * q.riders / 1e4) : '客流计算中'; };

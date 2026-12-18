@@ -491,6 +491,33 @@
     for (const p of pts) { ax += p[0]; ay += p[1]; for (const q of pts) far = Math.max(far, U.dist(p[0], p[1], q[0], q[1])); }
     return { x: ax / pts.length, y: ay / pts.length, r: Math.max(geographic ? 11 : 12.5, far / 2 + (geographic ? 7 : 9)) };
   }
+  function geoPlatform(cx, cy, dx, dy, color, mate) {
+    const length = Math.max(10, Math.hypot(dx, dy)), angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    const colors = mate ? [color, mate] : [color];
+    let out = '<g transform="translate(' + cx.toFixed(2) + ' ' + cy.toFixed(2) + ') rotate(' + angle.toFixed(2) + ')">';
+    for (let j = 0; j < colors.length; j++) {
+      const y = mate ? (j ? 4 : -4) : 0;
+      out += '<path d="M' + -length + ' ' + y + 'h' + (2 * length) + '" stroke="' + colors[j] + '" stroke-width="' + (mate ? 8 : 14) + '" stroke-opacity=".36" stroke-linecap="round"/>';
+      out += '<path d="M' + -length + ' ' + y + 'h' + (2 * length) + '" stroke="' + colors[j] + '" stroke-width="3"/>';
+    }
+    return out + '<circle fill="white" r="3.6" stroke="#263c51" stroke-opacity=".5" stroke-width=".9"/></g>';
+  }
+  function geoHub(s, net, lines, base, tip) {
+    const color = lid => AX.line(net.lines[lid]);
+    let out = '<g class="nm-x nm-platforms" data-st="' + s.id + '" data-lines="' + lines.join(' ') + '"><title>' + U.esc(tip) + '</title>';
+    for (const p of CM.Renderer.platformsOf(net, s, lines)) {
+      const ca = Math.cos(p.a), sa = Math.sin(p.a), x = s.x + ca * p.al - sa * p.off, y = s.y + sa * p.al + ca * p.off;
+      const len = M.platHalfOf(s, CM.R.lineFormOf(p.lid, net));
+      const q = base(x, y), end = base(x + ca * len, y + sa * len);
+      if (p.lane) {
+        const origin = base(...M.platPt(s, p.lid));
+        const gap = Math.max(0, 15 * Math.abs(p.lane) - Math.hypot(q[0] - origin[0], q[1] - origin[1])) * Math.sign(p.lane);
+        q[0] -= sa * gap; q[1] += ca * gap; end[0] -= sa * gap; end[1] += ca * gap;
+      }
+      out += geoPlatform(q[0], q[1], end[0] - q[0], end[1] - q[1], color(p.lid), p.mate && color(p.mate));
+    }
+    return out + '</g>';
+  }
   function stationMark(s, x, y, lines, net, inter, tip, anchors, levels) {
     const attrs = 'data-st="' + s.id + '" data-lines="' + lines.join(' ') + '"', f = function (v) { return v.toFixed(1); };
     // 分层站台至少有两条线路，总是换乘站标志
@@ -718,6 +745,12 @@
     const px = function (i) { return positions[i][0]; }, py = function (i) { return positions[i][1]; };
     const linesOf = lay.st.map(function () { return []; });
     for (const e of lay.edges) for (const l of e.lines) { if (linesOf[e.a].indexOf(l.lid) < 0) linesOf[e.a].push(l.lid); if (linesOf[e.b].indexOf(l.lid) < 0) linesOf[e.b].push(l.lid); }
+    if (geographic) lay.st.forEach(function (sid, i) {
+      const s = net.stations[sid], ls = linesOf[i];
+      if (!s.po || !ls.length) return;
+      const pts = ls.map(l => base(...M.platPt(s, l)));
+      positions[i] = [0, 1].map(k => pts.reduce((sum, p) => sum + p[k], 0) / pts.length);
+    });
     const walkSet = new Set(); for (const e of lay.xEdges) { walkSet.add(e.a); walkSet.add(e.b); }
     // 占位：车站、线路（每 9 px 一个小方块）
     const index = labelIndex(), boxes = index.boxes;
@@ -746,6 +779,11 @@
     // 换乘通道（v3.7）：深边白芯的换乘连接，像常见地铁图上两座换乘站之间的连线
     svg += '<g class="nm-walk">';
     for (const e of lay.xEdges) { const dl = Array.from(new Set(linesOf[e.a].concat(linesOf[e.b]))).join(' '), d = 'M' + px(e.a).toFixed(1) + ' ' + py(e.a).toFixed(1) + 'L' + px(e.b).toFixed(1) + ' ' + py(e.b).toFixed(1); svg += '<path class="o" data-lines="' + dl + '" d="' + d + '"/><path class="i" data-lines="' + dl + '" d="' + d + '"/>'; }
+    // 站内通道（v4.1，地理线网）：线路的站台离开车站点时（st.po），从车站连到该线站台，和游戏地图上一样看得出是同一座换乘站
+    if (geographic) for (let i = 0; i < lay.st.length; i++) {
+      const s = net.stations[lay.st[i]]; if (!s || !s.po) continue;
+      for (const lid in s.po) { const o = s.po[lid]; if (!o || !net.lines[lid]) continue; const q = base(s.x + o[0], s.y + o[1]), d = 'M' + px(i).toFixed(1) + ' ' + py(i).toFixed(1) + 'L' + q[0].toFixed(1) + ' ' + q[1].toFixed(1); svg += '<path class="o" data-lines="' + lid + '" d="' + d + '"/><path class="i" data-lines="' + lid + '" d="' + d + '"/>'; }
+    }
     svg += '</g>';
     // 简洁图共用走廊并排，地理图沿用真实中心线及同心色带，不平移实际位置。
     let casing = '', routes = '';
@@ -848,7 +886,8 @@
       if (best.ov > 30 || best.dist > r + 30) needsRoom = true;
       const crowded = !geographic && attempt >= 1 && best.ov > 90 && !xfer && !walk && !leaves.has(s.id);   // 实在放不下的普通站名不写，不让文字叠在一起（点击车站可看名称）
       const tip = s.name + (xfer ? '（站内换乘：' + linesOf[i].map(function (l) { return net.lines[l].name; }).join('、') + '）' : '') + (walk ? '（有换乘通道）' : '') + ' · ' + (s.lv ? M.levelsText(M.stationLevels(net, s.id)) + '（天地换乘）' : TYPE_NAME[s.type] + '站') + ' · 点击在地图上定位';
-      dots += stationMark(s, x, y, linesOf[i], net, xfer || walk, tip, stationAnchors.get(s.id), s.lv ? M.stationLevels(net, s.id) : null);
+      if (geographic && (xfer || (s.po && linesOf[i].length))) dots += geoHub(s, net, linesOf[i], base, tip);
+      else dots += stationMark(s, x, y, linesOf[i], net, xfer || walk, tip, stationAnchors.get(s.id), s.lv ? M.stationLevels(net, s.id) : null);
       if (crowded) continue;
       index.add(best.b, 8); expand(best.b);
       const tx = (best.b[0] + 6).toFixed(1), ty = best.b[1] + LABEL_SIZE;
@@ -1045,7 +1084,7 @@
       h('span', { html: sw('underground') }), '地下', h('span', { html: sw('elevated') }), '高架', h('span', { html: sw('surface') }), '地面',
       items,
       h('span', { class: 'nm-lg-gap' }),
-      h('span', { html: mini(24, 24, '-17 -17 34 34', lgMark('换乘站')) }), '换乘站',
+      h('span', { html: mini(24, 24, '-17 -17 34 34', geographic ? geoPlatform(0, 0, 10, 0, '#2387c0', '#de6456') : lgMark('换乘站')) }), '换乘站',
       h('span', { html: mini(50, 24, '-17 -17 70 34', '<path d="M0 0H36" class="nm-walk-p"/><path d="M0 0H36" class="nm-walk-pi"/>' + lgMark('换乘站') + '<g transform="translate(36 0)">' + lgMark('换乘站') + '</g>') }), '换乘通道');
   }
   // 图例里的换乘站标志（两条线路）与天地换乘站（地下 + 高架）
@@ -1074,6 +1113,7 @@
     return S + 'text{font-family:' + font + '}' +
       S + '.nm-elev{fill:none;stroke:' + P.elev + ';stroke-width:2.2}' + S + '.nm-surf{fill:none;stroke:' + P.elev + ';stroke-opacity:.95;stroke-width:3;stroke-dasharray:2 5;stroke-linecap:butt}' +
       S + '.nm-walk path.o,' + S + '.nm-walk-p{fill:none;stroke:' + P.ring + ';stroke-width:9;stroke-linecap:round}' + S + '.nm-walk path.i,' + S + '.nm-walk-pi{fill:none;stroke:' + P.disc + ';stroke-width:5;stroke-linecap:round}' +
+      S + '.nm-platforms:hover path{stroke-opacity:1}' +
       S + '.nm-st{fill:#fff;stroke-width:' + P.stW + '}' + S + '.nm-casing{stroke:' + P.casing + '}' +
       S + '.nm-xo{fill:none;stroke:' + P.ring + ';stroke-linecap:round}' + S + '.nm-xf{fill:none;stroke:' + P.disc + ';stroke-linecap:round}' + S + '.nm-xg{fill:none;stroke:' + P.arrow + ';stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}' +
       S + '.nm-label{font-size:' + LABEL_SIZE + 'px;font-weight:500;fill:' + P.text + ';paint-order:stroke;stroke:' + P.paper + ';stroke-width:4px;stroke-linejoin:round}' + S + '.nm-label.x{font-weight:700}' +
@@ -1094,6 +1134,115 @@
     const t = b.querySelector('.nm-export-t'); if (t) t.textContent = on ? '正在导出…' : '导出 PNG';
     if (on) b.blur();
   }
+  // 导出海报（v4.1 玩家反馈：标题和图例的字太小、排版不好看）：整张图是一张 SVG，再一次画成 PNG。
+  // 字号按图的大小定一个单位 b（大线网的图有六七千像素宽，标题、图例随之放大，不再只有站名大小）；
+  // 页眉：线路色条、标题、日期与规模；线网；线路图例按最长的名称自动分栏；线型样例与图上同一套画法（实线地下、白色中线高架、
+  // 白色枕木纹地面、车站、换乘站、站台分层、站外换乘通道，有第二种制式时加制式线型）；底注说明图的画法。文字随界面语言
+  function posterSVG(g, net, clone, W, H, isGeo, font, P) {
+    const D = CM.DATA;
+    const lang = CM.I18n ? CM.I18n.get() : 'zh-CN', en = lang === 'en', T = CM.I18n ? CM.I18n.text : function (s) { return s; };
+    const sc = Math.min(2, 7000 / Math.max(W, H));                     // 线网的缩放：图上 1 个单位 = sc 像素
+    const b = sc * U.clamp(Math.max(W, H) / 1500, 1, 2.4), ub = b / sc;   // 排版单位（像素）与它在线网单位里的大小
+    const pad = 64 * b, f = function (v) { return (+v).toFixed(1); }, E = U.esc;
+    const lines = M.sortIds(Object.keys(net.lines)).map(function (lid) { return { id: lid, L: net.lines[lid], tp: M.lineTopo(net, lid) }; }).filter(function (o) { return o.tp.topo !== 'empty'; });
+    const KM = lineKm(g);
+    let nSt = 0; for (const id in net.stations) if (!net.stations[id].v && M.stationLines(net, id).length) nSt++;
+    const ctx = document.createElement('canvas').getContext('2d');
+    const tw = function (txt, size, weight) { ctx.font = (weight || 400) + ' ' + size + 'px ' + font; return ctx.measureText(txt).width; };
+    const col = L => AX.line(L);
+    // ---- 文字 ----
+    const title = en ? T(D.city || '') + ' ' + T(isGeo ? '地铁地理线网图' : '地铁线路示意图') : T((D.city || '') + (isGeo ? '地铁地理线网图' : '地铁线路示意图'));
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const sub = en ? [MON[g.clock.m - 1] + ' ' + g.clock.y + (useDraft ? ' (with draft)' : ''), lines.length + (lines.length === 1 ? ' line' : ' lines'), nSt + (nSt === 1 ? ' station' : ' stations'), kmText(KM.total) + ' in total']
+      : [T(g.clock.y + ' 年 ' + g.clock.m + ' 月' + (useDraft ? '（含建设草案）' : '')), T(lines.length + ' 条线路'), T(nSt + ' 座车站'), T('线路总长 ' + kmText(KM.total))];
+    const brand = T('城市与地铁');
+    const lineMeta = function (o) { const SL = M.sysLook(o.L), n = o.tp.stations.length; return en ? (SL ? T(SL.name) + ' · ' : '') + n + (n === 1 ? ' station' : ' stations') + ' · ' + kmText(KM.get(o.id)) : T((SL ? SL.name + ' · ' : '') + n + ' 站 · ' + kmText(KM.get(o.id))); };
+    // ---- 尺寸 ----
+    const TS = 50 * b, SS = 21 * b, HS = 22 * b, NS = 21 * b, MS = 16 * b, FS = 15 * b;
+    const mapW = W * sc, mapH = H * sc;
+    const cw = Math.round(Math.max(mapW + 2 * pad, 1500 * b, tw(title, TS, 800) + tw(brand, 24 * b, 800) + 3 * pad));
+    const strip = 12 * b, titleY = strip + 44 * b + TS * 0.82, subY = titleY + 22 * b + SS, headH = subY + 34 * b;
+    // 线路图例：徽标 + 两行文字（名称、制式与规模），列宽取最长的一项
+    const badgeW = 64 * b, badgeH = 40 * b;
+    let itemW = 0; for (const o of lines) itemW = Math.max(itemW, tw(T(o.L.name), NS, 700), tw(lineMeta(o), MS, 400));
+    const colW = badgeW + 18 * b + itemW + 48 * b, cols = Math.max(1, Math.floor((cw - 2 * pad + 48 * b) / colW)), rowH = 62 * b;
+    const legY = headH + mapH + 40 * b, legItemsY = legY + HS + 26 * b, legH = lines.length ? HS + 26 * b + Math.ceil(lines.length / cols) * rowH : 0;
+    // 线型样例：每项一段 96 单位的示意线（或车站标志）+ 说明，按宽度换行
+    const sysIds = (CM.CFG.systems ? CM.CFG.systems.list : []).filter(function (id) { return M.sysLookOf(id); });
+    const c0 = lines.length ? col(lines[0].L) : '#2f6fd6', c1 = lines.length > 1 ? col(lines[1].L) : '#e0582c';
+    const LAB = en ? ['Underground', 'Elevated', 'At grade', 'Station', 'Interchange', 'Split-level interchange', 'Walking transfer passage'] : ['地下', '高架', '地面', '车站', '换乘站', '天地换乘（站台分层）', '站外换乘通道'].map(T);
+    const samples = [['line', 'underground', LAB[0]], ['line', 'elevated', LAB[1]], ['line', 'surface', LAB[2]], ['station', null, LAB[3]], ['hub', null, LAB[4]], ['level', null, LAB[5]], ['walk', null, LAB[6]]];
+    for (const id of sysIds) { const SL = M.sysLookOf(id); samples.push(['sys', id, T(SL.name)]); }
+    const sampW = 96 * ub * sc, sampGap = 14 * b, sampItemW = samples.map(function (s) { return sampW + sampGap + tw(s[2], MS, 400) + 44 * b; });
+    const sampRows = []; let rowW = 0, row = [];
+    samples.forEach(function (s, k) { if (row.length && rowW + sampItemW[k] > cw - 2 * pad) { sampRows.push(row); row = []; rowW = 0; } row.push(k); rowW += sampItemW[k]; });
+    if (row.length) sampRows.push(row);
+    const sampY = legY + legH + 34 * b, sampRowH = 52 * b, sampH = HS + 26 * b + sampRows.length * sampRowH;
+    const note = T(isGeo ? '按游戏地图中的实际站点、轨道与地形等比例绘制；共线区间以同心色带区分，站外虚线只表示换乘联系。' : '线路只走水平、竖直和 45° 方向，站距统一，不代表实际距离；同向线路并排绘制，江河湖海只示意大致位置。');
+    const footY = sampY + sampH + 24 * b, ch = Math.round(footY + FS + 40 * b);
+    // ---- 画 ----
+    let s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + cw + '" height="' + ch + '" viewBox="0 0 ' + cw + ' ' + ch + '">';
+    s += '<style>.pt{font-family:' + font + '}.t1{font-size:' + f(TS) + 'px;font-weight:800;fill:' + P.text + '}.t2{font-size:' + f(SS) + 'px;fill:' + P.sub + '}.th{font-size:' + f(HS) + 'px;font-weight:800;fill:' + P.text + '}' +
+      '.tn{font-size:' + f(NS) + 'px;font-weight:700;fill:' + P.text + '}.tm{font-size:' + f(MS) + 'px;fill:' + P.sub + '}.tf{font-size:' + f(FS) + 'px;fill:' + P.foot + '}.tb{font-size:' + f(24 * b) + 'px;font-weight:800;fill:' + P.sub + ';letter-spacing:' + f(2 * b) + 'px}</style>';
+    s += '<rect width="' + cw + '" height="' + ch + '" fill="' + P.paper + '"/>';
+    // 页眉：线路色条（各线等宽）、标题、副标题（· 分隔）、右侧游戏名
+    if (lines.length) { const sw = cw / lines.length; lines.forEach(function (o, k) { s += '<rect x="' + f(k * sw) + '" y="0" width="' + f(sw + 1) + '" height="' + f(strip) + '" fill="' + col(o.L) + '"/>'; }); }
+    s += '<g class="pt"><text class="t1" x="' + f(pad) + '" y="' + f(titleY) + '">' + E(title) + '</text>';
+    s += '<text class="t2" x="' + f(pad) + '" y="' + f(subY) + '">' + sub.map(E).join('<tspan fill="' + P.rule + '">  │  </tspan>') + '</text>';
+    s += '<text class="tb" x="' + f(cw - pad) + '" y="' + f(titleY) + '" text-anchor="end">' + E(brand) + '</text></g>';
+    s += '<rect x="' + f(pad) + '" y="' + f(headH - 2 * b) + '" width="' + f(cw - 2 * pad) + '" height="' + f(2 * b) + '" fill="' + P.rule + '"/>';
+    // 线网
+    clone.setAttribute('x', f((cw - mapW) / 2)); clone.setAttribute('y', f(headH + 4 * b)); clone.setAttribute('width', f(mapW)); clone.setAttribute('height', f(mapH));
+    s += new XMLSerializer().serializeToString(clone);
+    // 线路图例
+    if (lines.length) {
+      s += '<rect x="' + f(pad) + '" y="' + f(legY - 18 * b) + '" width="' + f(cw - 2 * pad) + '" height="' + f(1.5 * b) + '" fill="' + P.rule + '"/>';
+      s += '<g class="pt"><text class="th" x="' + f(pad) + '" y="' + f(legY + HS) + '">' + E(en ? 'Lines' : T('线路')) + '</text>';
+      lines.forEach(function (o, k) {
+        const x = pad + (k % cols) * colW, y = legItemsY + Math.floor(k / cols) * rowH, c = col(o.L);
+        s += '<rect x="' + f(x) + '" y="' + f(y) + '" width="' + f(badgeW) + '" height="' + f(badgeH) + '" rx="' + f(9 * b) + '" fill="' + c + '"/>';
+        s += '<text x="' + f(x + badgeW / 2) + '" y="' + f(y + badgeH / 2 + 7 * b) + '" text-anchor="middle" style="font-size:' + f(19 * b) + 'px;font-weight:800;fill:' + AX.ink(AX.line(o.L)) + '">' + E(M.lineBadge(o.L)) + '</text>';
+        s += '<text class="tn" x="' + f(x + badgeW + 18 * b) + '" y="' + f(y + 18 * b) + '">' + E(T(o.L.name)) + '</text>';
+        s += '<text class="tm" x="' + f(x + badgeW + 18 * b) + '" y="' + f(y + 42 * b) + '">' + E(lineMeta(o)) + '</text>';
+      });
+      s += '</g>';
+    }
+    // 线型样例（在线网单位里画，线宽、虚线与车站标志和图上一致）
+    s += '<g class="pt"><text class="th" x="' + f(pad) + '" y="' + f(sampY + HS) + '">' + E(en ? 'Legend' : T('图例')) + '</text></g>';
+    sampRows.forEach(function (rk, r) {
+      let x = pad; const yMid = sampY + HS + 26 * b + r * sampRowH + sampRowH / 2 - 6 * b;
+      for (const k of rk) {
+        const sm = samples[k], L0 = 96 * ub, y0 = 0, w0 = 11, gx = 'translate(' + f(x) + ' ' + f(yMid) + ') scale(' + f(sc) + ')';
+        let part = '';
+        const seg = function (type, hex, sys) {
+          const d = 'M0 ' + y0 + 'L' + f(L0) + ' ' + y0, SL = sys ? M.sysLookOf(sys) : null, wd = w0 * (SL ? SL.k : 1);
+          let o = sysLayer(SL, d, hex, wd, true) + '<path d="' + d + '" stroke="' + hex + '" stroke-width="' + f(wd) + '" stroke-linecap="round" fill="none"/>' + sysLayer(SL, d, hex, wd, false);
+          if (type === 'elevated') o += '<path d="' + d + '" class="nm-elev"/>'; else if (type === 'surface') o += '<path d="' + d + '" class="nm-surf"/>';
+          return o;
+        };
+        if (sm[0] === 'line') part = seg(sm[1], c0);
+        else if (sm[0] === 'sys') part = seg('underground', c0, sm[1]);
+        else if (sm[0] === 'station') part = '<path d="M0 0L' + f(L0) + ' 0" stroke="' + c0 + '" stroke-width="' + f(w0) + '" stroke-linecap="round"/><circle cx="' + f(L0 / 2) + '" cy="0" r="' + (isGeo ? 6.5 : 7.2) + '" class="nm-st" stroke="' + c0 + '"/>';
+        else if (isGeo && sm[0] === 'hub') part = geoPlatform(L0 / 2, 0, L0 * .38, 0, c0, c1);
+        else if (sm[0] === 'hub') { const r0 = isGeo ? 11 : 12.5, cols2 = [c0, c1]; part = '<path d="M0 0L' + f(L0) + ' 0" stroke="' + c0 + '" stroke-width="' + f(w0) + '"/><path d="M' + f(L0 / 2) + ' ' + f(-L0 / 3) + 'L' + f(L0 / 2) + ' ' + f(L0 / 3) + '" stroke="' + c1 + '" stroke-width="' + f(w0) + '"/>' + (plainHub(L0 / 2, 0, cols2, r0)); }
+        else if (sm[0] === 'level') {   // 地下线与高架线在同一座车站相交，站台分层
+          const r0 = isGeo ? 11 : 12.5, dv = 'M' + f(L0 / 2) + ' ' + f(-L0 / 3) + 'L' + f(L0 / 2) + ' ' + f(L0 / 3);
+          part = '<path d="M0 0L' + f(L0) + ' 0" stroke="' + c0 + '" stroke-width="' + f(w0) + '"/><path d="' + dv + '" stroke="' + c1 + '" stroke-width="' + f(w0) + '"/><path d="' + dv + '" class="nm-elev"/>' +
+            (plainHub(L0 / 2, 0, [c0, c1], r0)) + levelBadge(L0 / 2 + r0 * 0.9, -r0 * 0.9, 15, ['elevated', 'underground']);
+        }
+        else if (sm[0] === 'walk') part = '<circle cx="9" cy="0" r="' + (isGeo ? 6.5 : 7.2) + '" class="nm-st" stroke="' + c0 + '"/><circle cx="' + f(L0 - 9) + '" cy="0" r="' + (isGeo ? 6.5 : 7.2) + '" class="nm-st" stroke="' + c1 + '"/><g class="nm-walk"><path class="o" d="M17 0L' + f(L0 - 17) + ' 0"/><path class="i" d="M17 0L' + f(L0 - 17) + ' 0"/></g>';
+        s += '<g class="nm-svg"><g transform="' + gx + '" fill="none" stroke-linejoin="round">' + part + '</g></g>';
+        s += '<text class="pt tm" x="' + f(x + sampW + sampGap) + '" y="' + f(yMid + MS * 0.36) + '">' + E(sm[2]) + '</text>';
+        x += sampItemW[k];
+      }
+    });
+    // 底注
+    s += '<g class="pt"><text class="tf" x="' + f(pad) + '" y="' + f(footY + FS) + '">' + E(note) + '</text>';
+    s += '<text class="tf" x="' + f(cw - pad) + '" y="' + f(footY + FS) + '" text-anchor="end">' + E(en ? 'Made with ' + brand : '《' + brand + '》') + '</text></g>';
+    // 线型样例借用线路图的样式表（.nm-svg 开头的规则）
+    s = s.replace('</style>', '</style><style>' + mapCSS() + '</style>');
+    return { svg: s + '</svg>', w: cw, h: ch };
+  }
   function exportPNG() {
     const g = game(), svg = root && root.querySelector('.nm-svg');
     if (!g || !svg || !view || exporting || !canExport() || (CM.NetReplay && CM.NetReplay.active())) return;
@@ -1112,46 +1261,14 @@
     if (layer) Array.from(layer.children).sort(function (a, b) { return Number(a.dataset.order) - Number(b.dataset.order); }).forEach(function (node) { layer.appendChild(node); });
     const st = document.createElementNS('http://www.w3.org/2000/svg', 'style'); st.textContent = mapCSS();
     clone.insertBefore(st, clone.firstChild);
+    let poster = null;
+    try { poster = posterSVG(g, net, clone, W, H, isGeo, font, P); } catch (err) { console.error(err); fail('无法绘制示意图'); return; }
     const img = new Image();
     img.onload = function () { try {
-      const sc = Math.min(2, 7000 / Math.max(W, H)), M0 = 48 * sc;
-      const lines = M.sortIds(Object.keys(net.lines)).map(function (lid) { return { id: lid, L: net.lines[lid], tp: M.lineTopo(net, lid) }; }).filter(function (o) { return o.tp.topo !== 'empty'; });
-      const cw = Math.max(W * sc + 2 * M0, 960 * sc), cols = Math.max(1, Math.floor((cw - 2 * M0) / (220 * sc)));
-      const systemLegend = (CM.CFG.systems?.list || []).map(M.sysLookOf).filter(Boolean);
-      const headH = 108 * sc, footH = (Math.ceil(lines.length / cols) * 34 + 92 + (systemLegend.length ? 18 : 0)) * sc;
-      const ch = headH + H * sc + footH;
-      const cv = document.createElement('canvas'); cv.width = Math.round(cw); cv.height = Math.round(ch);
+      const cv = document.createElement('canvas');
+      cv.width = poster.w; cv.height = poster.h;
       const c = cv.getContext('2d');
-      const drawText = c.fillText.bind(c);
-      c.fillText = function (text, ...args) { drawText(CM.I18n ? CM.I18n.text(String(text)) : text, ...args); };
-      const INK = P.text;
-      c.fillStyle = P.paper; c.fillRect(0, 0, cw, ch);
-      c.fillStyle = INK; c.textBaseline = 'alphabetic';
-      c.font = '800 ' + (30 * sc) + 'px ' + font; c.fillText((D.city || '') + (isGeo ? '地铁地理线网图' : '地铁线路示意图'), M0, 56 * sc);
-      c.font = (15 * sc) + 'px ' + font; c.fillStyle = P.sub;
-      let nSt = 0; for (const id in net.stations) if (!net.stations[id].v && M.stationLines(net, id).length) nSt++;
-      const KM = lineKm(g);
-      c.fillText('游戏时间 ' + g.clock.y + ' 年 ' + g.clock.m + ' 月' + (useDraft ? '（含建设草案）' : '') + ' · ' + lines.length + ' 条线路 · ' + nSt + ' 座车站 · 线路总长 ' + kmText(KM.total) + ' · 《城市与地铁》', M0, 84 * sc);
-      c.drawImage(img, (cw - W * sc) / 2, headH, W * sc, H * sc);
-      // 线路图例
-      let y = headH + H * sc + 18 * sc;
-      c.strokeStyle = P.rule; c.lineWidth = 1 * sc; c.beginPath(); c.moveTo(M0, y); c.lineTo(cw - M0, y); c.stroke();
-      y += 30 * sc;
-      lines.forEach(function (o, k) {
-        const x = M0 + (k % cols) * 220 * sc, yy = y + Math.floor(k / cols) * 34 * sc;
-        c.fillStyle = AX.line(o.L); c.beginPath(); c.roundRect ? c.roundRect(x, yy - 14 * sc, 30 * sc, 20 * sc, 6 * sc) : c.rect(x, yy - 14 * sc, 30 * sc, 20 * sc); c.fill();
-        c.fillStyle = AX.ink(AX.line(o.L)); c.font = '800 ' + (12 * sc) + 'px ' + font; c.textAlign = 'center'; c.fillText(M.lineBadge(o.L), x + 15 * sc, yy + 1 * sc);
-        c.textAlign = 'left'; c.fillStyle = INK; c.font = '600 ' + (14 * sc) + 'px ' + font; c.fillText(o.L.name, x + 40 * sc, yy);
-        const nw = c.measureText(CM.I18n ? CM.I18n.text(o.L.name) : o.L.name).width;
-        const style = M.sysLook(o.L);
-        c.fillStyle = P.sub; c.font = (12 * sc) + 'px ' + font; c.fillText((style ? style.name + ' · ' : '') + o.tp.stations.length + ' 站 · ' + kmText(KM.get(o.id)), x + 48 * sc + nw, yy);
-      });
-      c.fillStyle = P.foot; c.font = (12 * sc) + 'px ' + font; c.textAlign = 'right';
-      const styleName = { thin: '细线', hollow: '空心双线', edge: '加粗深边线' };
-      if (systemLegend.length) c.fillText(systemLegend.map(s => '制式线型：' + styleName[s.kind] + '为' + s.name).join(' · '), cw - M0, ch - 56 * sc);
-      c.fillText('线型：实线为地下，带白色中线为高架，带白色枕木纹为地面；⇄ 圆环为换乘站，虚线相连为站外步行换乘', cw - M0, ch - 38 * sc);
-      c.fillText(isGeo ? '按游戏地图中的实际站点、轨道与地形等比例绘制；共线区间以同心色带区分，站外虚线只表示换乘联系。' : '线路只走水平、竖直和 45° 方向，站距统一，不代表实际距离；同向线路并排绘制，江河湖海只示意大致位置。', cw - M0, ch - 20 * sc);
-      c.textAlign = 'left';
+      c.drawImage(img, 0, 0);
       cv.toBlob(function (blob) {
         if (!blob) { fail('无法生成图片'); return; }
         const tr = CM.I18n ? CM.I18n.text : s => s;
@@ -1160,7 +1277,7 @@
       }, 'image/png');
     } catch (err) { console.error(err); fail('无法绘制示意图'); } };
     img.onerror = function () { fail('无法绘制示意图'); };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(poster.svg);
   }
 
   let fresh = true;
@@ -1226,7 +1343,7 @@
     // 回放跟镜头时直接按新视野重画（回放中大部分图层隐藏，重画很轻）
     view: function () { return view; }, setView: function (lazy) { setView(!lazy, true); }, fitView: fitView, geographic: function () { return geographic; }, spacing: function () { return lastSpacing; },
     computeRoutes: computeRoutes, walkTransfers, differentLines, hubGeom: hubGeom, palette: palette, medianSpacing: medianSpacing,
-    waterLayer: function (G, P, med, magnify) { return showTerrain ? waterLayer(game() && game().city, G, P, med, magnify) : null; }, mapFont: mapFont, ui: function () { return ui; },
+    waterLayer: function (G, P, med, magnify) { return showTerrain ? waterLayer(game() && game().city, G, P, med, magnify) : null; }, mapFont: mapFont, mapCSS: mapCSS, ui: function () { return ui; },
     setBusy: function (on) { const b = root && root.querySelector('.nm-export'); if (b) b.disabled = on || exporting || !canExport(); },
   };
   const NetMap = {

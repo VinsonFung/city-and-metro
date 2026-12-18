@@ -156,7 +156,8 @@
       } else if (s.at) { f.x = s.at[0]; f.y = s.at[1]; f.open = s.y0 != null ? yrOf(s.y0) : -1e9; }
       else return;
       if (f.open == null) f.open = -1e9;
-      if (city && f.lmK < 0 && !f.ext) snapToLand(f, city);
+      // 需求点落在水面格时挪到最近的陆地格（引用地标的设施也挪，地标模型仍在原处，如沙面、鱼尾狮、悉尼歌剧院）
+      if (city && !f.ext) snapToLand(f, city);
       out.push(f);
     });
     if (city) genDistrict(out, city);
@@ -256,11 +257,14 @@
     return c >= 0 && city.landFrac[c] >= 0.3;
   };
   // 枢纽：接驳出行（汽车 + 地铁，到达与离开合计，人次/日，工作日）；其他：占全市该目的出行吸引的比例（周期规模，估算）
-  Fac.pax = function (f, yr) { return f.pax ? U.interp(f.pax, yr) * 1e4 : 0; };
+  // 枢纽的市内接驳出行按 trips.hubBoost 放大（v4.1 玩家反馈：枢纽需求偏少。地图数据的估算约为实际到发旅客的三到五成，如广州南站 2019 年数据 12 万、实际到发约 50 万人次/日）
+  Fac.pax = function (f, yr) { return f.pax ? U.interp(f.pax, yr) * 1e4 * (CM.CFG.trips.hubBoost || 1) : 0; };
   // 吸引比例按 trips.facBoost 放大（v2.1 第二轮：设施出行需求整体偏少）；sim.js 中各目的的设施合计另有上限
   Fac.share = function (f, yr) { return f.w ? U.interp(f.w, yr) * (CM.CFG.trips.facBoost || 1) * (f.tour ? Fac.tourK(f, yr) : 1) : 0; };
   // 旅游景点（v3.0，设施 tour: true）：游客量随 DATA.tourism 的年份曲线起落，考古发现的展示另有限时倍数（traits.js Arch.facK）
-  Fac.tourK = function (f, yr) { return (D.tourism ? U.interp(D.tourism, yr) : 1) * (CM.Traits && CM.Traits.Arch ? CM.Traits.Arch.facK(f.id, yr) : 1); };
+  Fac.tourK = function (f, yr) { return (D.tourism ? U.interp(D.tourism, yr) : 1) * Fac.seasonK(yr) * (CM.Traits && CM.Traits.Arch ? CM.Traits.Arch.facK(f.id, yr) : 1); };
+  // 旅游淡旺季（v3.8）：D.tourSeason 写 12 个月的游客倍数（全年平均约为 1），按当月取值；没有写的地图恒为 1。game.js trafficDue 在倍数明显变化的月份重算客流
+  Fac.seasonK = function (yr) { const S = D.tourSeason; if (!S || S.length !== 12) return 1; return S[((Math.round((yr - Math.floor(yr)) * 12) % 12) + 12) % 12]; };
   // 场地格：地标场地或以设施为中心、半径 r 的格（只取陆地）
   Fac.siteCells = function (f, city) {
     const out = [];

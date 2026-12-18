@@ -11,7 +11,7 @@ for (const [,src] of (await readFile(new URL('index.html',root),'utf8')).matchAl
 }
 const C = context.CM, M = C.Metro;
 assert.ok(parseFloat(C.CFG.GAME_VERSION)>=2.4); assert.ok(C.CFG.RULES_REVISION>=5);
-assert.equal(C.MAP_ORDER.length,19); assert.equal(C.MAPS.bj.cfg.W,220); assert.equal(C.MAPS.bj.cfg.H,200);
+assert.equal(C.MAP_ORDER.length,21); assert.equal(C.MAPS.bj.cfg.W,276); assert.equal(C.MAPS.bj.cfg.H,342);
 assert.ok(C.MAPS.bj.data.initialNetwork);
 if (!process.argv.includes('--tasks-only')) {
 C.useMap('bj');
@@ -30,7 +30,7 @@ assert.equal(JSON.stringify(restored.net),JSON.stringify(beijing.net));
 assert.equal(restored.econ.funds,beijing.econ.funds);
 assert.equal(restored.mapInit.metro,beijing.mapInit.metro);
 const daxing = C.Fac.list(beijing.city).find(f => f.id === 'bj_pkx');
-assert.ok(daxing.ext); assert.equal(C.Fac.active(daxing,2019+7/12,beijing.city),false); assert.equal(C.Fac.active(daxing,2019+8/12,beijing.city),true);
+assert.ok(daxing && !daxing.ext, "Daxing is on the expanded Beijing map"); assert.equal(C.Fac.active(daxing,2019+7/12,beijing.city),false); assert.equal(C.Fac.active(daxing,2019+8/12,beijing.city),true);
 console.log('PASS Beijing: 29 inherited stations, shared interchange, 18-station ring, no construction charge, restore and Daxing opening month');
 
 // Paris later-era prices must survive both normalization and a full game save.

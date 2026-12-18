@@ -128,6 +128,7 @@
       for (let c = 0; c < N; c++) { sp[JS[c]] += this.pop[c]; sj[JS[c]] += this.jobs[c]; }
       for (let c = 0; c < N; c++) { const k = JS[c]; this.pop[c] *= sp[k] > 0 ? SC[k].pop / sp[k] : 0; this.jobs[c] *= sj[k] > 0 ? SC[k].jobs / sj[k] : 0; }
     } else for (let c = 0; c < N; c++) { this.pop[c] *= tP / sumP; this.jobs[c] *= tJ / sumJ; }
+    this.capDensity(startYear, JS);
     for (let c = 0; c < N; c++) this.bh[c] = this.heightFor(c, startYear);
     yield;
 
@@ -213,7 +214,7 @@
     const g = (this.heritageGuards || []).find(function (q) { return q.lines ? q.lines.some(function (L) { for (let k = 0; k + 1 < L.length; k++) if (U.distToSeg(x, y, L[k][0], L[k][1], L[k + 1][0], L[k + 1][1]) <= q.r) return true; return false; }) : U.dist(x, y, q.x, q.y) <= q.r; });
     return g && this.heritage[c] === 2 ? g.name : String(this.regions[this.region[c]].name).replace(/（.*）/, '');
   };
-  // 片区规划随年代改变（v2.6，码头关闭后改作商务区，D.replan）：之后这里长出的是办公楼。keepLu 为读档时（用地已从存档恢复）只改规划名称
+  // 片区规划随年代改变（v2.6，码头关闭后改作商务区，D.replan）：之后这里长出的是办公楼。keepLu 为读档时（用地已从存档恢复）只重建规划，不覆盖实际用地
   City.prototype.applyReplan = function (year, keepLu) {
     const list = D.replan; if (!list) return [];
     const done = this._replan || (this._replan = {}), out = [];
@@ -224,11 +225,10 @@
       const rg = this.regions[k];
       rg.plan = e.plan; if (e.maxHeight) rg.maxHeight = e.maxHeight;
       out.push(e);
-      if (keepLu) return;
       for (let c = 0; c < this.N; c++) {
         if (this.region[c] !== k || this.plan[c] === LU.WATER || this.plan[c] === LU.PARK || this.plan[c] === LU.HILL || this.plan[c] === LU.AIRPORT) continue;
         const p = this.planFor(c); this.plan[c] = p;
-        if (this.lu[c] === LU.IND) { this.lu[c] = p; this.dirty.add(c); }
+        if (!keepLu && this.lu[c] === LU.IND) { this.lu[c] = p; this.dirty.add(c); }
       }
     }, this);
     return out;
@@ -1417,6 +1417,11 @@
     if (changed) { this.version++; this.geoVer++; }
     return changed;
   };
+  City.prototype.edgeNameBefore = function (k, cur) {
+    if (cur < 0) return true;
+    const named = !!this.roadGroups[k].name, curNamed = !!(this.roadGroups[cur] && this.roadGroups[cur].name);
+    return named !== curNamed ? named : k < cur;
+  };
   City.prototype.buildRoadGroup = function (k, year) {
     const g = this.roadGroups[k], BW = this.BW, BH = this.BH, bm = this.bmask;
     const notWater = function (v) { return v < 3; };
@@ -1437,7 +1442,7 @@
             if (e2 > -dy) { err -= dy; ni += sx; }
             if (e2 < dx) { err += dx; nj += sy; }
             const e = this.edgeBetween(i, j, ni, nj);
-            if (g.cls > this.eArt[e] || (g.cls === this.eArt[e] && g.name && !this.eName[e])) { this.eArt[e] = g.cls; this.eName[e] = k + 1; }
+            if (g.cls > this.eArt[e] || (g.cls === this.eArt[e] && this.edgeNameBefore(k, this.eName[e] - 1))) { this.eArt[e] = g.cls; this.eName[e] = k + 1; }
             i = ni; j = nj;
           }
         }
@@ -1688,7 +1693,7 @@
     // New pedestrian streets often leave the car graph exactly unchanged. Compare
     // all effective inputs instead of rebuilding contraction, snapping and OD links.
     const prior = this._carInputs;
-    const rules = CFG.CELL_M + '|' + CFG.ZONE + '|' + CFG.road.speed.join(',') + '|' + CFG.road.cap.join(',');
+    const sg = CFG.road.signal || {}, rules = CFG.CELL_M + '|' + CFG.ZONE + '|' + CFG.road.speed.join(',') + '|' + CFG.road.cap.join(',') + '|' + [sg.main, sg.minor, sg.fw].join(',');
     let same = !!(this.car && prior && prior.rules === rules && prior.ways === this.roadWays && prior.cls.length === nTot && prior.vx.length === V);
     if (same) for (let v = 0; v < V; v++) if (prior.vx[v] !== vx[v] || prior.vy[v] !== vy[v]) { same = false; break; }
     // 第三方城市没有本城的人口岗位，内部道路不进本城汽车网络。保留通往市界的路段。
@@ -1823,13 +1828,22 @@
       // 几何
       let pts = L.verts.map(function (v) { return [vx[v], vy[v]]; });
       // 贴合真实道路线形（车辆沿真实道路行驶）；无法贴合的格网连接线只参与模拟、不显示车辆
-      const real = L.name ? this.snapToRoad(L.name, pts) : null;
+      const real = L.name ? this.snapToRoad(L.name, pts, L) : null;
       if (real) { pts = real; L.real = true; }
       else if (L.cls >= 3 && pts.length > 2) pts = U.chaikin(pts, 2);
       L.pts = pts; L.cum = U.cumLen(pts);
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
       L.bbox = [x0, y0, x1, y1];
+    }
+    // 路口等灯（v4.1，CFG.road.signal）：驶入三条及以上道路相交的节点时加等灯时间；本路是路口最高等级道路时等得少，横穿更高等级道路时等得久
+    if (sg.main || sg.minor || sg.fw) {
+      const topCls = new Uint8Array(nN);
+      for (const L of links) { if (L.cls > topCls[L.a]) topCls[L.a] = L.cls; if (L.cls > topCls[L.b]) topCls[L.b] = L.cls; }
+      for (let a = 0; a < nA; a++) {
+        const n = arcTo[a], L = links[a >> 1]; if (outDeg[n] < 3) continue;
+        arcT0[a] += L.cls >= 4 ? (sg.fw || 0) : L.cls >= topCls[n] ? (sg.main || 0) : (sg.minor || 0);
+      }
     }
     const outStart = new Int32Array(nN + 1);
     for (let n = 0; n < nN; n++) outStart[n + 1] = outStart[n] + outDeg[n];
@@ -1880,20 +1894,28 @@
     }
     return best;
   }
-  City.prototype.snapToRoad = function (name, pts) {
+  City.prototype.snapToRoad = function (name, pts, link) {
     const g = this.roadGroups[name - 1]; if (!g) return null;
     const a = pts[0], b = pts[pts.length - 1];
     let latLen = 0; for (let k = 1; k < pts.length; k++) latLen += U.dist(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1]);
     let best = null, bd = 1.5;
-    for (const p of g.ways) {
+    const plan = CM.RoadPlan?.geometry(this);
+    for (const original of g.ways) {
+      const i = plan ? plan.bySource.get(original) : undefined;
+      const p = i != null ? plan.ways[i].p : original;
+      if (p.length < 4) continue;
       const A = projPoly(p, a[0], a[1]); if (A.d > 0.8) continue;
       const B = projPoly(p, b[0], b[1]); if (B.d > 0.8) continue;
       const len = Math.abs(B.s - A.s);
       if (len < latLen * 0.35 || len > latLen * 2.5 + 0.5) continue;
-      if (A.d + B.d < bd) { bd = A.d + B.d; best = [p, A, B]; }
+      if (A.d + B.d < bd) { bd = A.d + B.d; best = [p, A, B, i]; }
     }
     if (!best) return null;
     const p = best[0], A = best[1], B = best[2], out = [[A.x, A.y]];
+    if (link && best[3] != null) {
+      link.drawWay=best[3]; link.drawFlags=g.flags; link.drawClass=g.cls;
+      if (plan.ways[best[3]].one) link.oneDir=A.s <= B.s ? 0 : 1;
+    }
     if (A.s <= B.s) { for (let k = A.k + 1; k <= B.k; k++) out.push([p[2 * k], p[2 * k + 1]]); }
     else { for (let k = A.k; k > B.k; k--) out.push([p[2 * k], p[2 * k + 1]]); }
     out.push([B.x, B.y]);
@@ -1990,6 +2012,43 @@
   // pull（v2.3 地铁带动发展，可空）：{ field 每格的车站吸引, M 线网成熟度 0–1, w 车站吸引的权重 }，见 Game.metroPull
   // econ（城市经济，可空）：popGrowth 人口增速系数、jobs 就业水平系数、com 商业发展系数。只调整增速与就业水平，
   // 长期人口仍回到本城的人口曲线；地铁覆盖对人口的吸引（boost）不经过经济系数，避免重复计算
+  // 城区居住密度上限（v4.1，CFG.growth.densCap）：开局生成后，超出「居住容量 × 年代系数」的人口按比例分到同一座城市里没有超出的格（总量不变），
+  // 重复几遍直到基本不再超出。js 为两城地图的格所属城市（没有时全图一起）
+  City.prototype.capDensity = function (year, js) {
+    const dk = densK(year); if (!(dk > 0)) return;
+    const N = this.N, em = eraMulAt(year), homes = this.hillLimits().homes, cap = new Float32Array(N);
+    for (let c = 0; c < N; c++) {
+      if (this.pop[c] <= 0 || this.lu[c] === LU.LANDMARK) continue;
+      cap[c] = resCap(this.lu[c] === LU.RURAL ? this.plan[c] : this.lu[c]) * em * dk * Math.max(0.05, this.landFrac[c]) * homes[c];
+    }
+    const K = js ? 1 + Math.max.apply(null, Array.from(new Set(js))) : 1;
+    for (let it = 0; it < 4; it++) {
+      const ex = new Float64Array(K), room = new Float64Array(K);
+      for (let c = 0; c < N; c++) { if (!(cap[c] > 0)) continue; const k = js ? js[c] : 0, v = this.pop[c] - cap[c]; if (v > 0) { ex[k] += v; } else if (v < 0) room[k] += this.pop[c]; }
+      let any = false;
+      for (let k = 0; k < K; k++) if (ex[k] > 1 && room[k] > 0) any = true;
+      if (!any) break;
+      for (let c = 0; c < N; c++) { if (!(cap[c] > 0)) continue;
+        const k = js ? js[c] : 0;
+        if (room[k] > 0) this.pop[c] = this.pop[c] >= cap[c] ? cap[c] : this.pop[c] * (1 + ex[k] / room[k]); }
+    }
+  };
+  // 月结临时数组按城市复用，不进入存档。每个城市的候选格按原顺序串联。
+  const growthBuffers = new WeakMap();
+  function growthBuffer(city) {
+    let work = growthBuffers.get(city);
+    const n = city.N;
+    if (!work || work.wR.length !== n) {
+      work = {
+        wR: new Float32Array(n), wJ: new Float32Array(n), capR: new Float32Array(n), capJ: new Float32Array(n),
+        k: new Float32Array(n), gid: new Int32Array(n), link: new Int32Array(n),
+        changed: new Int32Array(n), seen: new Uint8Array(n),
+        moveCells: new Int32Array(n), amounts: new Float64Array(n),
+      };
+      growthBuffers.set(city, work);
+    }
+    return work;
+  }
   City.prototype.growMonth = function (ctx) {
     const N = this.N, W = this.W, year = ctx.year;
     const tot = this.totals();
@@ -2002,7 +2061,7 @@
     const tJ = target * U.interp(CFG.growth.jobsRatio, year + 1 / 12) * ejf;
     let dJ = (tJ - tot.jobs) * 0.12 + Math.max(0, dP) * U.interp(CFG.growth.jobsRatio, year) * 0.3;
     dJ = Math.max(dJ, -0.002 * tot.jobs);
-    const eraMul = year < 2000 ? 0.8 : (year < 2010 ? 0.8 + 0.2 * (year - 2000) / 10 : Math.min(1.15, 1 + 0.15 * (year - 2010) / 20));
+    const eraMul = eraMulAt(year);
     // 两城各自的人口岗位曲线（v3.9，juris list[k].pop / jobs）：两城各按自己的曲线增长，迁出的人口岗位留在原来的城市里重新分配
     const SC = CM.Juris && CM.Juris.sideCurves ? CM.Juris.sideCurves(year) : null, JS = SC ? CM.Juris.cells(this) : null;
     const mvP = SC ? new Float64Array(SC.length) : null, mvJ = SC ? new Float64Array(SC.length) : null;
@@ -2026,10 +2085,20 @@
     // 让扩图新增的郊区按史实长起来；片区的 growK = [人口, 岗位] 是该片区固定的增长倍率。只改变增长落在哪里，全城总量仍按人口曲线
     const GO = D.growOut, gb = GO && GO.box, curveAt = function (v) { return v == null ? 1 : (typeof v === 'number' ? v : U.interp(v, year)); };
     const goP = GO ? curveAt(GO.pop) : 1, goJ = GO ? (GO.jobs == null ? goP : curveAt(GO.jobs)) : 1;
-    const wR = new Float32Array(N), wJ = new Float32Array(N), capR = new Float32Array(N), capJ = new Float32Array(N);
-    let sR = 0, sJ = 0;
+    const work = growthBuffer(this);
+    const {wR, wJ, capR, capJ, link, changed, seen, moveCells, amounts} = work;
+    wR.fill(0); wJ.fill(0); capR.fill(0); capJ.fill(0); seen.fill(0);
+    const sides = SC ? SC.length : 1;
+    const first = new Int32Array(sides).fill(-1), last = first.slice();
+    const sR = new Float64Array(sides), sJ = new Float64Array(sides);
+    const regP = new Float64Array(this.regions.length), regJ = new Float64Array(this.regions.length);
+    for (let r = 0; r < this.regions.length; r++) {
+      const k = this.regions[r].growK;
+      regP[r] = (EF ? Math.pow(EF.pop[r], flat) : 1) * (k ? k[0] : 1);
+      regJ[r] = (EF ? Math.pow(EF.jobs[r], flat) : 1) * (k ? k[1] ?? k[0] : 1);
+    }
     const mi = ctx.monthIndex, hills = this.hillLimits();
-    const access = this.roadAccess(), NK = this.newAreaK(year, access).k, NAC = CFG.newArea;
+    const access = this.roadAccess(), NK = this.newAreaK(year, access, work).k, NAC = CFG.newArea;
     const chM = PL && ctx.cellWalk ? PL.M : 0;
     for (let c = 0; c < N; c++) {
       const L = this.lu[c];
@@ -2044,12 +2113,11 @@
       capR[c] = cr; capJ[c] = cj;
       if (!access[c]) continue;
       const i = c % W, j = (c / W) | 0;
-      let nb = 0;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue;
-        const ii = i + di, jj = j + dj;
-        if (ii >= 0 && jj >= 0 && ii < W && jj < this.H && this.street[jj * W + ii]) nb++;
-      }
+      const stGrid=this.street;
+      const left=i>0, right=i+1<W;
+      let nb = (left ? stGrid[c-1] : 0) + (right ? stGrid[c+1] : 0);
+      if (j>0) nb += (left ? stGrid[c-W-1] : 0) + stGrid[c-W] + (right ? stGrid[c-W+1] : 0);
+      if (j+1<this.H) nb += (left ? stGrid[c+W-1] : 0) + stGrid[c+W] + (right ? stGrid[c+W+1] : 0);
       nb /= 8;
       const walk = ctx.cellWalk ? ctx.cellWalk[c] : Infinity;
       const st = walk < 500 ? 1 : (walk < 850 ? 0.55 : (walk < 1125 ? 0.22 : 0));
@@ -2063,29 +2131,42 @@
       }
       const rnd = 0.6 + 0.8 * U.hash2(c, mi, this.seed + 31);
       const remR = cr - this.pop[c], remJ = cj - this.jobs[c];
-      let kR = EF ? Math.pow(EF.pop[this.region[c]], flat) : 1, kJ = EF ? Math.pow(EF.jobs[this.region[c]], flat) : 1;
-      const rgk = this.regions[this.region[c]].growK;
-      if (rgk) { kR *= rgk[0]; kJ *= rgk[1] != null ? rgk[1] : rgk[0]; }
+      const side = JS ? JS[c] : 0;
+      let kR = regP[this.region[c]], kJ = regJ[this.region[c]];
       if (gb && (i < gb[0] || j < gb[1] || i >= gb[0] + gb[2] || j >= gb[1] + gb[3])) { kR *= goP; kJ *= goJ; }
       kR *= nk; kJ *= nk;
-      if (remR > 0) { wR[c] = remR * (0.25 + acc) * (1 + 1.6 * st) * (0.3 + nb) * rnd * seed * kR * (1 + GL.res * pw * pf); sR += wR[c]; }
+      if (remR > 0) { wR[c] = remR * (0.25 + acc) * (1 + 1.6 * st) * (0.3 + nb) * rnd * seed * kR * (1 + GL.res * pw * pf); sR[side] += wR[c]; }
       if (remJ > 0) {
         const comBoost = (P === LU.COM || P === LU.MIX) ? 2.0 * ecom : 1;
-        wJ[c] = remJ * (0.2 + acc * 1.2) * (1 + 1.6 * st * comBoost) * (0.3 + nb) * rnd * seed * kJ * (1 + GL.jobs * pw * pf * (comBoost > 1 ? 1.3 : 1)); sJ += wJ[c];
+        wJ[c] = remJ * (0.2 + acc * 1.2) * (1 + 1.6 * st * comBoost) * (0.3 + nb) * rnd * seed * kJ * (1 + GL.jobs * pw * pf * (comBoost > 1 ? 1.3 : 1)); sJ[side] += wJ[c];
+      }
+      if (wR[c] > 0 || wJ[c] > 0) {
+        if (last[side] < 0) first[side] = c;
+        else link[last[side]] = c;
+        last[side] = c;
+        link[c] = -1;
       }
     }
-    const changed = [];
+    // 旧城疏解（v4.1，CFG.growth.densCap / densOut）：居住人口超出「容量 × 年代系数」的格，每月迁出超出部分的 densOut，按增长权重分到别处（总量不变）
+    const dkM = densK(year), dOut = CFG.growth.densOut || 0;
+    if (dkM > 0 && dOut > 0) for (let c = 0; c < N; c++) {
+      if (!(capR[c] > 0)) continue;
+      const xp = this.pop[c] - capR[c] * dkM; if (xp <= 1) continue;
+      const v = xp * dOut; this.pop[c] -= v; dP += v; mv(c, v, 0);
+    }
+    let changedCount = 0;
+    const markChanged = c => { if (!seen[c]) { seen[c] = 1; changed[changedCount++] = c; } };
     let hillChanged = false;
     const add = (arr, cap, w, s, d, side) => {
       if (d > 0 && s > 0) {
         let left = d;
         for (let pass = 0; pass < 2 && left > 1; pass++) {
           const k = left / s; let used = 0, s2 = 0;
-          for (let c = 0; c < N; c++) {
-            if (w[c] <= 0 || (side != null && JS[c] !== side)) continue;
+          for (let c = first[side ?? 0]; c >= 0; c = link[c]) {
+            if (w[c] <= 0) continue;
             const room = cap[c] - arr[c];
             const inc = Math.min(room, w[c] * k, Math.max(60, cap[c] * 0.05));
-            if (inc > 0) { arr[c] += inc; used += inc; changed.push(c); }
+            if (inc > 0) { arr[c] += inc; used += inc; markChanged(c); }
             if (cap[c] - arr[c] > 1) s2 += w[c]; else w[c] = 0;
           }
           left -= used; s = s2;
@@ -2106,7 +2187,7 @@
       if (!access[c] && this.street[c] && this.urbanYear[c] > CFG.START.y && this.lu[c] !== LU.LANDMARK) retreat.add(c);
     }
     const distribute = (arr, cap, w, sum, growth, limits, churn, side) => {
-      const moves = []; let moved = 0;
+      let moveCount = 0, moved = 0;
       for (let c = 0; c < N; c++) {
         if ((side != null && JS[c] !== side) || arr[c] <= 0 || (cap[c] <= 0 && !retreat.has(c))) continue;
         const excess = limits[c] < 1 ? Math.max(0, arr[c] - cap[c]) : 0;
@@ -2116,11 +2197,12 @@
         if (amount <= 0) continue;
         const before = arr[c]; arr[c] -= amount;
         const actual = before - arr[c];
-        if (actual > 0) { moves.push([c, actual]); moved += actual; }
+        if (actual > 0) { moveCells[moveCount] = c; amounts[moveCount++] = actual; moved += actual; }
       }
       const left = add(arr, cap, w, sum, growth + moved, side);
       const restore = moved ? U.clamp((left - Math.max(0, growth)) / moved, 0, 1) : 0;
-      for (const [c, amount] of moves) {
+      for (let i = 0; i < moveCount; i++) {
+        const c = moveCells[i], amount = amounts[i];
         arr[c] += restore * amount;
         if (restore < 1) { this.dirty.add(c); hillChanged = true; }
       }
@@ -2129,24 +2211,24 @@
     if (SC) {
       const next = CM.Juris.sideCurves(year + 1 / 12);
       for (let side = 0; side < SC.length; side++) {
-        let pop = 0, jobs = 0, resWeight = 0, jobWeight = 0;
+        let pop = 0, jobs = 0;
         for (let c = 0; c < N; c++) if (JS[c] === side) {
-          pop += this.pop[c]; jobs += this.jobs[c]; resWeight += wR[c]; jobWeight += wJ[c];
+          pop += this.pop[c]; jobs += this.jobs[c];
         }
         pop += mvP[side]; jobs += mvJ[side];
         const now = SC[side].pop * boost, future = next[side].pop * boost;
         const p = Math.max((future - now) * egp + 0.04 * (now - pop), -0.002 * pop);
         const ratio = SC[side].pop > 0 ? SC[side].jobs / SC[side].pop : 0.5;
         const j = Math.max((next[side].jobs * boost * ejf - jobs) * 0.12 + Math.max(0, p) * ratio * 0.3, -0.002 * jobs);
-        distribute(this.pop, capR, wR, resWeight, p + mvP[side], hills.homes, churnP, side);
-        distribute(this.jobs, capJ, wJ, jobWeight, j + mvJ[side], hills.jobs, churnJ, side);
+        distribute(this.pop, capR, wR, sR[side], p + mvP[side], hills.homes, churnP, side);
+        distribute(this.jobs, capJ, wJ, sJ[side], j + mvJ[side], hills.jobs, churnJ, side);
       }
     } else {
-      distribute(this.pop, capR, wR, sR, dP, hills.homes, churnP);
-      distribute(this.jobs, capJ, wJ, sJ, dJ, hills.jobs, churnJ);
+      distribute(this.pop, capR, wR, sR[0], dP, hills.homes, churnP);
+      distribute(this.jobs, capJ, wJ, sJ[0], dJ, hills.jobs, churnJ);
     }
     const projectCells = CM.SimPlan?.grow(this, year, capR, capJ, access);
-    if (projectCells) for (const c of projectCells) changed.push(c);
+    if (projectCells) for (const c of projectCells) markChanged(c);
     for (let c = 0; c < N; c++) {
       if (hills.jobs[c] >= 1 || capR[c] <= 0) continue;
       if (this.bh[c] > hillHeightCap(this.lu[c], hills.homes[c], hills.jobs[c]) + 0.001) {
@@ -2154,7 +2236,6 @@
       }
     }
     let newUrban = 0, streetsChanged = false;
-    const seen = new Set();
     // 工地（只用于画面上的塔吊，不参与模拟、不存档）：新城市化或明显加高的街区，记录开工月份
     const sites = this.sites || (this.sites = new Map());
     for (const [c, m0] of sites) if (mi - m0 > 24) sites.delete(c);
@@ -2169,8 +2250,8 @@
       if (this.bh[c] > height * 1.15 + 1) this.bh[c] = height;
       this.dirty.add(c);
     }
-    for (const c of changed) {
-      if (seen.has(c)) continue; seen.add(c);
+    for (let i = 0; i < changedCount; i++) {
+      const c = changed[i];
       if (!this.street[c] && access[c] && this.pop[c] + this.jobs[c] > 160) {
         this.street[c] = 1; this.urbanYear[c] = Math.floor(year);
         if (this.lu[c] === LU.RURAL) this.lu[c] = this.plan[c] === LU.PARK ? LU.RES : this.plan[c];
@@ -2181,7 +2262,7 @@
     }
     this.openGrowRoads(Math.floor(year));
     if (streetsChanged) { this.updateStreets(); }
-    if (changed.length || hillChanged || streetsChanged) this.version++;
+    if (changedCount || hillChanged || streetsChanged) this.version++;
     return { dPop: dP, dJobs: dJ, newUrban: newUrban, streetsChanged: streetsChanged };
   };
   // 新区开发（v3.4，CFG.newArea）：规划为新市镇或中心的片区、填海形成的土地（按填海项分组），各组「已有人口岗位 ÷ 可容纳量」不到 full 时
@@ -2190,12 +2271,12 @@
   // dev: false）以及规划为港口、工业或交通枢纽的片区不算新区；加成只在片区开放（填海成陆）后 years 年内有效，之后 fade 年内减到 1，
   // 后期成熟的新城、中心与填海地回到普通增长。year 省略时按 CFG.START.y。
   // 每月算一次；返回 { k: Float32Array(N), groups: [{ name, fill, age, k }] }（检查与测试用）
-  City.prototype.newAreaK = function (year = CFG.START.y, access = this.roadAccess()) {
-    const N = this.N, A = CFG.newArea, k = new Float32Array(N).fill(1);
+  City.prototype.newAreaK = function (year = CFG.START.y, access = this.roadAccess(), work) {
+    const N = this.N, A = CFG.newArea, k = (work?.k || new Float32Array(N)).fill(1);
     if (!A) return { k: k, groups: [] };
     const R = this.regions, RC = D.reclaim || [], rc = RC.length ? this.reclaimGeom().mask : null, S = this.FS, FW = this.FW, W = this.W;
     const self = this;
-    const gid = new Int32Array(N).fill(-1), sums = new Map();
+    const gid = (work?.gid || new Int32Array(N)).fill(-1), sums = new Map();
     // 片区的开发起始年：数据里的开放年；玩家提前开放的按实际开放年
     const regionY0 = function (rk) {
       const rg = R[rk], od = self.regionOpenDate && self.regionOpenDate[rk];
@@ -2269,6 +2350,9 @@
     this._racc = a; this._raccKey = roads; this._raccReg = this.region;
     return a;
   };
+  // 年代容量系数：早年住房标准低、楼层矮，后期逐步提高（growMonth 与开局密度上限共用）
+  function eraMulAt(year) { return year < 2000 ? 0.8 : (year < 2010 ? 0.8 + 0.2 * (year - 2000) / 10 : Math.min(1.15, 1 + 0.15 * (year - 2010) / 20)); }
+  function densK(year) { const v = CFG.growth.densCap; return v ? U.interp(v, year) : 0; }
   function resCap(L) {
     switch (L) { case LU.RES: return 3000; case LU.MIX: return 2200; case LU.COM: return 600; case LU.IND: return 160; case LU.INST: return 700; default: return 300; }
   }

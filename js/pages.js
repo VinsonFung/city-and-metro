@@ -406,10 +406,10 @@
     // 分页（v2.1 第二轮）：「概况」只看客流与服务，「建设」集中规模、站台、方向、绘线与拆除；名称点标题修改。草案中的新站只有建设页
     const tab = !official ? 'build' : ((this._tab && this._tab.station) || 'info');
     if (official) el.appendChild(this.pageTabs([['info', '概况', 'chart'], ['build', '建设', 'hammer']], tab, function (t) { self._tab = self._tab || {}; self._tab.station = t; self.renderPage(false); }));
-    const changed = official && (official.size !== s.size || desc(official, g.net) !== desc(s, net) || U.dist(official.x, official.y, s.x, s.y) > 0.004);
+    const changed = official && (!M.sameShared(g.net, net, id) || official.size !== s.size || desc(official, g.net) !== desc(s, net) || U.dist(official.x, official.y, s.x, s.y) > 0.004);
     if (changed && tab === 'build') {
       const moved = U.dist(official.x, official.y, s.x, s.y) * CFG.CELL_M;
-      el.appendChild(h('div', { class: 'draft-diff' }, h('span', { class: 'dd-k' }, '已建'), h('span', null, desc(official, g.net)), h('span', { class: 'dd-arrow' }, '→'), h('span', { class: 'dd-k draft' }, '草案'), h('span', null, desc(s, net) + (moved > 1 ? ' · 移动 ' + Math.round(moved) + ' m' : ''))));
+      el.appendChild(h('div', { class: 'draft-diff' }, h('span', { class: 'dd-k' }, '已建'), h('span', null, desc(official, g.net) + (official.xp ? ' · 双岛四线' : '')), h('span', { class: 'dd-arrow' }, '→'), h('span', { class: 'dd-k draft' }, '草案'), h('span', null, desc(s, net) + (s.xp ? ' · 双岛四线' : '') + (moved > 1 ? ' · 移动 ' + Math.round(moved) + ' m' : ''))));
     } else if (changed) el.appendChild(h('div', { class: 'callout info clickable', onclick: function () { self.openObj('station', id, 'build'); } }, '草案中有修改，确认建设后生效 · 查看'));
     const ret = { title: s.name + ' 站', el: el, highlightLine: null, titleEdit: { value: s.name, max: 16, apply: function (v) { return self.setStationName(id, v); } } };
     if (tab === 'build') { el.appendChild(this.stationBuild(id)); return ret; }
@@ -464,12 +464,12 @@
       el.appendChild(this.sec('st-xfer', '换乘关系', '', function () {
         const b = h('div');
         if (lines.length > 1) b.appendChild(h('div', { class: 'small' }, '站内换乘：' + lines.map(function (l) { return l.name; }).join('、')));
-        // 两两线位关系（v2.9）：同台、节点（十字 / 斜交）或天地换乘，及估计的换乘步行时间（不含候车）
+        // 两两线位关系：平行、双岛同台、节点（十字 / 斜交）或天地换乘，及估计的换乘步行时间（不含候车）
         if (lines.length > 1 && CM.Metro.xferKind) for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
           const x = CM.Metro.xferKind(C, k, lines[i].id, lines[j].id);
           b.appendChild(h('div', { class: 'chg small' }, h('span', null, h('span', { class: 'dot', style: { background: AX.line(lines[i]), marginRight: '4px' } }), lines[i].name, ' ⇄ ', h('span', { class: 'dot', style: { background: AX.line(lines[j]), marginRight: '4px' } }), lines[j].name, ' · ', x.label), h('span', { class: 'num' }, '约 ' + U.fmtNum(x.min, 1) + ' 分钟')));
         }
-        if (lines.length > 1) b.appendChild(h('div', { class: 'note' }, '两线走向相近、站台同层为同台换乘，换乘最快；交叉为节点换乘，要上下楼梯；站台不在同一层（高架、地面与地下）为天地换乘，最慢。'));
+        if (lines.length > 1) b.appendChild(h('div', { class: 'note' }, '平行线路可在「建设」中设置双岛同台换乘。交叉线路经节点换乘，跨层或错开的站台需额外步行。'));
         // 换乘通道（v3.7）：玩家自建，两座车站之间不再自动步行换乘
         const CL = C.links || [], sdL = g.model.stDaily; let nLink = 0;
         CL.forEach(function (L, q) {
@@ -541,10 +541,40 @@
       onPick: function (v) { const c = latest(); if (c && M.platLen(c) !== v) g.edit(function (n) { const t = n.stations[id]; if (v !== M.defPl(t.size)) t.pl = v; else delete t.pl; }); },
     }), h('div', { class: 'tiny muted' }, '线路的编组受沿线最短的站台限制；加长站台不用扩站厅。')));
     // 站台形式（v3.7）：岛式、侧式、一岛两侧
-    { const pf = M.platForm(s), opf = official ? M.platForm(official) : null, fc = h('div', { class: 'seg-ctl' });
+    if (!s.xp || lines.length > 2) { const pf = M.platForm(s), opf = official ? M.platForm(official) : null, fc = h('div', { class: 'seg-ctl' });
       const tipOf = { island: '一座站台夹在两条轨道中间，两个方向共用；地下站默认', side: '两侧各一座站台，轨道在中间；地面、高架站默认，高架、地面上略便宜', spanish: '中间岛式加两侧侧式：上车走中间、下车走两侧，停站更短、站台能力 ×1.5，造价约 1.3 倍' };
       for (const f of M.PF_LIST) fc.appendChild(h('button', { class: pf === f ? 'on' : '', 'data-tip': tipOf[f], onclick: function () { const c = latest(); if (c && M.platForm(c) !== f) g.edit(function (n) { const t = n.stations[id]; if (f !== M.defPf(t.type)) t.pf = f; else delete t.pf; }); } }, M.pfName[f], opf === f && pf !== f ? h('small', null, '（已建）') : null));
-      b.appendChild(h('div', { class: 'field' }, h('label', null, '站台形式'), fc, h('div', { class: 'tiny muted' }, tipOf[pf] + (official && opf !== pf ? '。改造已建站台另付费用。' : '')))); }
+      b.appendChild(h('div', { class: 'field' }, h('label', null, s.xp ? '其余线路站台形式' : '站台形式'), fc, h('div', { class: 'tiny muted' }, tipOf[pf] + (official && opf !== pf ? '。改造已建站台另付费用。' : '')))); }
+    if (lines.length > 1 && !s.portal) {
+      const tiers = (g.draft ? g.draftCompiled() : g.compiled).tiers;
+      const choices = h('div', { class: 'plat-levels' });
+      const pick = function (pair) {
+        const r = g.edit(n => M.setShared(n, id, pair));
+        if (r && r.error) self.toast(r.error, 'bad');
+      };
+      const option = function (pair, active, label) {
+        choices.appendChild(h('button', {
+          class: 'btn sm ' + (active ? 'primary' : 'ghost'), 'aria-pressed': String(active),
+          onclick: function () { if (!active) pick(pair); },
+        }, label));
+      };
+      option(null, !s.xp, '独立站台');
+      let n = 0;
+      for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+        const a = lines[i], b = lines[j];
+        if (!M.pairAllowed(net, s, a.id, b.id, tiers)) continue;
+        n++;
+        option([a.id, b.id], !!s.xp && s.xp.includes(a.id) && s.xp.includes(b.id),
+          h('span', { class: 'row' }, h('span', { class: 'dot', style: { background: AX.line(a) } }), a.name, ' ⇄ ',
+            h('span', { class: 'dot', style: { background: AX.line(b) } }), b.name));
+      }
+      const help = n ? '选择两条线，共用两座岛台。第二条线对齐第一条线，同向列车在同一座岛台两侧停靠。'
+        : '两线需同层、同制式、近似平行且站台相距不超过 30 m。';
+      b.appendChild(h('div', { class: 'field' }, h('label', null, '双岛同台换乘'), choices,
+        h('div', { class: 'tiny muted' }, help),
+        n ? h('div', { class: 'tiny muted' }, '配对线路换乘时间减半，站内换乘能力提高 20%。移动或旋转其中一座站台可解除配对。') : null,
+        n && official ? h('div', { class: 'tiny muted' }, '改建费用见草案明细。') : null));
+    }
     const tc = h('div', { class: 'seg-ctl' });
     for (const t of ['underground', 'surface', 'elevated']) tc.appendChild(h('button', { class: s.type === t ? 'on' : '', onclick: function () { const c = latest(); if (c && c.type !== t) g.edit(function (n) { n.stations[id].type = t; M.normalizeLevels(n); }); } }, CFG.metro.typeName[t], official && official.type === t && s.type !== t ? h('small', null, '（已建）') : null));
     b.appendChild(h('div', { class: 'field' }, h('label', null, (lines.length > 1 ? '主站台形式' : '车站形式') + (official ? '（改建按新建计费；选回已建形式即撤销改建）' : '')), tc));
@@ -786,7 +816,7 @@
     const tp = M.lineTopo(net, lid);
     const segs = M.lineSegs(net, lid);
     let len = 0; for (const s of segs) len += M.segGeom(net, s, g.city).lenM;
-    el.appendChild(h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap' } }, h('span', { class: 'swatch', style: { background: AX.line(line), width: '22px', height: '8px' } }), h('span', { class: 'tag' }, M.TOPO_NAME[tp.topo]), CFG.systems ? h('span', { class: 'tag' }, M.sysOf(line).name) : null, h('span', { class: 'tag', 'data-tip': '运行速度：最小转弯半径 ' + M.minRadius(line) + ' m' }, M.lineKmh(line) + ' km/h'), h('span', { class: 'tag' }, U.fmtKm(len)), h('span', { class: 'tag' }, tp.stations.length + ' 站'), !g.net.lines[lid] ? h('span', { class: 'tag info' }, '草案中') : null, h('span', { class: 'grow' }), this.favBtn('lines', lid)));
+    el.appendChild(h('div', { class: 'row', style: { marginBottom: '8px', flexWrap: 'wrap' } }, h('span', { class: 'swatch', style: { background: AX.line(line), width: '22px', height: '8px' } }), h('span', { class: 'tag' }, M.TOPO_NAME[tp.topo]), CFG.systems ? h('span', { class: 'tag' }, M.sysOf(line).name) : null, h('span', { class: 'tag', 'data-tip': '运行速度：半径小于约 ' + M.fullSpeedRadius(line) + ' m 的弯道处限速通过' }, M.lineKmh(line) + ' km/h'), h('span', { class: 'tag' }, U.fmtKm(len)), h('span', { class: 'tag' }, tp.stations.length + ' 站'), !g.net.lines[lid] ? h('span', { class: 'tag info' }, '草案中') : null, h('span', { class: 'grow' }), this.favBtn('lines', lid)));
     // 分页（v2.1 第二轮）：「概况」看客流、运营与车站，「编辑」集中颜色、贯通与拆开、区段与拆除；名称点标题修改，颜色也可点标题前的彩色徽标
     let tab = !g.net.lines[lid] ? 'build' : ((this._tab && this._tab.line) || 'info');
     if (tab === 'ops' && !(g.fleet && CM.Fleet)) tab = 'info';
@@ -1430,7 +1460,7 @@
     }
     if (D.briefing) el.appendChild(h('button', { class: 'ms-link alt', onclick: function () { self.showBriefing(); } },
       h('span', { class: 'ms-medal sm alt' }, CM.icon('briefing', 18)),
-      h('div', { class: 'grow' }, h('b', null, '开局简报'), h('small', null, CFG.START.y + ' 年这座城市的交通格局与你的起点')),
+      h('div', { class: 'grow' }, h('b', null, '开局简报'), h('small', null, g.startYear && g.startYear > CFG.START.y ? g.startYear + ' 年的城市背景与你的起点' : CFG.START.y + ' 年这座城市的交通格局与你的起点')),
       CM.icon('chev', 16)));
     el.appendChild(this.sec('dt-data', '数据来源与真实性', '', function () { return self.dataNote(); }));
     return { title: '日期与城市发展', el: el };
@@ -2508,7 +2538,7 @@
       const offers = (T.offers || []).filter(function (o) { return ym <= o.expiresYM; });
       if (offers.length) { body.appendChild(h('div', { class: 'fl-h tk-sech' }, CM.icon('sparkle', 14), '可选挑战 · ' + offers.length)); for (const o of offers) body.appendChild(offerCard(o)); if (T.active.length) body.appendChild(h('div', { class: 'fl-h tk-sech' }, CM.icon('flag', 14), '进行中')); }
       const list = T.active.slice().sort(function (a, b) { return U.ymIndex(a.deadline[0], a.deadline[1]) - U.ymIndex(b.deadline[0], b.deadline[1]); });
-      if (!list.length) body.appendChild(h('div', { class: 'tk-empty' }, CM.icon('flag', 26), h('b', null, '暂无进行中的任务'), h('span', null, (D.histTasks && D.histTasks.length ? '历史参考任务按年份发布；' : '') + (D.noDynTasks ? '本地图不生成动态任务。' : '动态任务根据拥堵、覆盖、车站拥挤与客流情况，开局一年后约每 6 个月生成。'))));
+      if (!list.length) body.appendChild(h('div', { class: 'tk-empty' }, CM.icon('flag', 26), h('b', null, '暂无进行中的任务'), h('span', null, g.noTasks ? '本局自由建造已关闭任务。' : (D.histTasks && D.histTasks.length ? '历史参考任务按年份发布；' : '') + (D.noDynTasks ? '本地图不生成动态任务。' : '动态任务根据拥堵、覆盖、车站拥挤与客流情况，开局一年后约每 6 个月生成。'))));
       for (const t of list) body.appendChild(card(t));
       // 即将发布的历史任务（只显示年份与标题，不提前给出目标）
       const next = (D.histTasks || []).filter(function (x) { return !T.issued[x.id] && U.ymIndex(x.appear[0], x.appear[1]) > ym; }).slice(0, 3);
@@ -2573,16 +2603,16 @@
   // 步骤中的 {操作} 换成当前键位
   const GUIDE = [
     { id: 'start', icon: 'route', title: '第一次玩：四步修第一条线', steps: [
-      '打开「人口密度」图层，找人最多的地方。',
-      '用「绘线」（{tool.line}）从住宅区连到工作区，每隔约 1 km 放一个站。',
+      '打开「地铁服务缺口」图层，越红的地方出行越多、走路 15 分钟内又没有车站。',
+      '用「建站」在缺口里按住拖动放车站（拖动方向就是站台方向），再用「绘线」（{tool.line}）连到工作区，每隔约 1 km 一站。',
       '没有红色冲突后，点「确认建设」（{build.confirm}）。',
       '按 {pause} 开始，看车站客流，再继续扩线。'],
-      actions: [['lyPop', '人口密度图层', function (ui) { ui.setLayer('pop'); }], ['route', '开始绘线', function (ui) { ui.tools.setTool('line'); }]] },
+      actions: [['lyGap', '地铁服务缺口图层', function (ui) { ui.setLayer('gap'); }], ['route', '开始绘线', function (ui) { ui.tools.setTool('line'); }]] },
     { id: 'cong', icon: 'car', title: '怎么治堵', steps: [
       '打开「道路拥堵」图层，找红色道路。',
       '打开「出行与通勤」图层，看车流往哪去。',
       '沿这个方向修线并连到目的地，车站要在步行范围内。',
-      '建完点顶栏「拥堵指数」看效果。'],
+      '建完点顶栏「拥堵指数」看效果。开车的时间含路口等灯与高峰拥堵，可以在「地铁圈 → 导航」里和地铁比一比。'],
       actions: [['lyCong', '拥堵图层', function (ui) { ui.R.layerOpt.cong = 'am'; ui.setLayer('cong'); }], ['lyFlow', '出行与通勤图层', function (ui) { ui.setLayer('flow'); }]] },
     { id: 'fac', icon: 'pin', title: '怎么提高设施接驳比例', steps: [
       '在设施约 400 m 内建站，越近越好。',
@@ -2593,7 +2623,8 @@
     { id: 'zone', icon: 'map', title: '怎么提高片区乘地铁占比', steps: [
       '在片区中心和人最多的地方设站。',
       '看「出行与通勤」，把线修到居民要去的地方。',
-      '少换乘、不拥挤、票价适中。'],
+      '少换乘、不拥挤、票价适中。',
+      '住处离车站远的居民也会坐公交或骑车到 4 km 内的车站；终点一端仍要在车站步行范围内。'],
       actions: [['lyCover', '地铁覆盖图层', function (ui) { ui.setLayer('cover'); }], ['lyFlow', '出行与通勤图层', function (ui) { ui.setLayer('flow'); }]] },
     { id: 'crowd', icon: 'people', title: '车站或列车太挤', steps: [
       '点开拥挤的车站，看「拥挤诊断」。',
@@ -2609,10 +2640,12 @@
     { id: 'money', icon: 'coin', title: '钱不够怎么办', steps: [
       '满意度高、完成任务，拨款就多。',
       '先修客流大的短线，车站先用中型。',
-      '急需时可以发债，注意按期还款。'],
+      '急需时可以发债，注意按期还款。',
+      '钱攒太多不用（超过约两年的拨款），政府会逐步核减拨款：把钱用在新线、列车和服务上。'],
       actions: [['coin', '财政', function (ui) { ui.openPage('finance', 'ov', { root: true }); }], ['flag', '任务', function (ui) { ui.openTop('tasks'); }]] },
     { id: 'build', icon: 'hammer', title: '换乘、贯通、共线与平滑曲线', steps: [
-      '换乘：绘线时点击已有车站。',
+      '换乘：绘线时点击已有车站。各线的站台不必在同一个点：顺路经过车站附近会自动错开，修改工具里拖动线路色的菱形可以挪动本线站台（最远 300 m），换乘多走一段通道。',
+      '离得近的两座车站：合并车站，或用「建站 → 换乘通道」修一条通道（最长 800 m）。',
       '天地换乘：高架线接入地下站会自动加站台层。',
       '贯通、拆开：右键线路，选「贯通、拆开与支线」。',
       'Y 字支线：在同一处可设「主线」方向和「起点端」（主干从哪头发车）。',
@@ -2668,7 +2701,7 @@
       [kk('build.back'), '撤销转弯点或草案上一步'], [kk('build.undo', 'build.redo'), '撤销 / 重做草案'], [kk('build.confirm'), '确认建设草案'],
       ['Ctrl / Shift + 点击（选择、修改）', '多选车站或轨道，批量修改'], ['拖动线路端点的「+」', '直接延长所选线路'],
       [kk('pause'), '暂停 / 继续（进入游戏时默认暂停）'], [kk('speed1', 'speed2', 'speed3', 'speed4'), '1× / 3× / 8× / 24× 速度'], [kk('jumpMonth', 'jumpQuarter', 'jumpYear'), '推进 1 个月 / 3 个月 / 1 年'],
-      [kk('view.toggle', 'view.under'), '切换 2D·2.5D / 地下视图'], [kk('view.layer'), '依次切换分析图层（加 Shift 反向）'], [kk('ui.stats'), '城市统计'], [kk('ui.tasks'), '任务'], [kk('view.netmap'), '线路示意图（可平滑缩放、导出 PNG）'],
+      [kk('view.under'), '地下视图'], [kk('view.layer'), '依次切换分析图层（加 Shift 反向）'], [kk('ui.stats'), '城市统计'], [kk('ui.tasks'), '任务'], [kk('view.netmap'), '线路示意图（可平滑缩放、导出 PNG）'],
       [kk('view.grid', 'view.gridSnap'), '经纬网格（青湾为公里网格）/ 建站、绘线与拖动时吸附到网格交叉点'], ['点击行驶中的列车', '跟随这列车；' + kk('ui.hideUI') + ' 隐藏 / 显示界面，Esc 或拖动地图退出'],
       [kk('ui.search'), '搜索车站、线路、道路、区域与地名'], [kk('ui.save'), '保存进度'], [kk('ui.theme'), '切换浅色 / 深色模式'], [kk('ui.sound'), '开关音效'], [kk('cam.fit'), '显示全图'], ['Esc', '游戏中暂停并展开菜单；再次按关闭菜单，保持暂停。输入框、弹窗内优先取消或返回'],
       ['设置 → 键位', '自定义以上全部键位']];
@@ -2676,7 +2709,7 @@
     for (const r of rows) t.appendChild(h('tr', null, h('td', null, h('kbd', null, r[0])), h('td', { style: { textAlign: 'left' } }, r[1])));
     el.appendChild(t);
     el.appendChild(h('h3', null, '玩法提示'));
-    el.appendChild(h('div', { class: 'note' }, '界面：左上为日期、发展阶段与时间控制；更多倍速中可开启高峰慢放。右上为指标与搜索、任务、统计、设置、菜单；左下集中图层、2D / 2.5D、地下、线网图、缩放和全图复位；底部为建设工具。点击人口、分担率或拥堵打开详情及对应图层，收起详情恢复之前的图层；其余分析图层从左下「图层」打开。资金与经济增长共用「财政与经济」面板。'));
+    el.appendChild(h('div', { class: 'note' }, '电脑上右键拖动可旋转和俯仰，手机上双指捏合缩放、转动调整方向。拖动指南针也能调整视角，点一下回到全图。底部是建设工具，左下可以打开图层、地下视图和线网图。'));
     el.appendChild(h('div', { class: 'note', style: { marginTop: '6px' } }, '1. 打开「人口密度」「道路拥堵」「出行方向」图层，找到出行集中的走廊。2. 用「绘线」连接主要起终点，车站间距 0.8–1.5 km 较常见。3. 查看右侧费用与效果预测，无冲突后确认建设，线路立即投入运营。4. 观察车站客流与道路变化，再升级车站、延长线路或建设换乘。绕行严重、换乘不便、过度拥挤或票价过高的线路吸引力有限。'));
     el.appendChild(h('h3', null, '设施、出行目的与工作日 / 周末'));
     el.appendChild(h('div', { class: 'note' }, '车站最小间距 ' + CFG.metro.minSpacingM + ' m。相邻车站可通过自建换乘通道连通，从车站快捷操作或底部建站工具开始。景点附近可建地下景区站，最终以建设检查为准。'));

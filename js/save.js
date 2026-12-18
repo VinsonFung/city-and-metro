@@ -186,11 +186,23 @@
       pending.slotId = slotId;
       if (old && old.gameId !== snap.id) return { ok: false, error: '不能覆盖其他进度的存档' };
       const key = P + 'slot.' + slotId + '.' + uniqueWriteId();
-      env.savedAt = savedAt(env.savedAt); const str = JSON.stringify(env);
+      env.savedAt = savedAt(env.savedAt); let str = JSON.stringify(env);
       const meta = { slotId: slotId, key: key, gameId: snap.id, kind: kind, label: opts.label || (kind === 'auto' ? '自动存档' : '手动存档'),
         date: snap.date, savedAt: env.savedAt, size: str.length, mode: snap.mode, name: snap.name, map: snap.map, stations: snap.stations, funds: snap.funds };
       // 写入串行化，使额度、轮换和覆盖均依据上一次已提交的索引；失败不覆盖旧数据。
-      return putVerified(key, str).then(function (where) {
+      return putVerified(key, str).catch(function (e) {
+        // 容量紧张时优先保住游戏进度，仅移除可重新计算的交通状态。
+        if (e.name !== 'QuotaExceededError' && e.code !== 22 && e.code !== 1014) throw e;
+        const state = JSON.parse(env.body);
+        if (!state.trafficWarm) throw e;
+        delete state.trafficWarm;
+        env.body = JSON.stringify(state);
+        env.checksum = U.fnv(env.body);
+        str = JSON.stringify(env);
+        meta.size = str.length;
+        if (trafficSnapshot) { cache.discard(trafficSnapshot); trafficSnapshot = null; }
+        return putVerified(key, str);
+      }).then(function (where) {
         let idx2; try { idx2 = readIndex(true); } catch (e) { store.del(key, where); throw e; }
         // 写入期间删除、改名或其他标签页已提交新快照时，保留较新的索引。
         if (pending.cancelled || (idx.games[snap.id] && !idx2.games[snap.id]) || (old && !idx2.slots[slotId])) {

@@ -97,6 +97,27 @@
     '<g fill="currentColor"><rect x="228" y="12" width="7" height="12" rx="1"/><rect x="237" y="6" width="8" height="18" rx="1"/><rect x="247" y="0" width="8" height="24" rx="1"/><rect x="257" y="8" width="7" height="16" rx="1"/><rect x="266" y="3" width="8" height="21" rx="1"/><rect x="276" y="13" width="7" height="11" rx="1"/></g>' +
     '<circle cx="308" cy="22" r="4.5" style="fill:var(--bg)" stroke="currentColor" stroke-width="2.4"/><circle cx="348" cy="22" r="4.5" style="fill:var(--bg)" stroke="currentColor" stroke-width="2.4"/></svg>';
 
+  // 本次打开只提醒一次，只有勾选「不再提醒」才写入本机设置。
+  let saveNoteDismissed = false;
+  function saveNote() {
+    if (saveNoteDismissed || CM.Settings.get('hideSaveNote')) return null;
+    const optOut = h('input', { type: 'checkbox', onchange: function () {
+      CM.Settings.set('hideSaveNote', this.checked);
+    } });
+    const note = h('aside', { class: 'start-save-note', 'aria-label': '存档提醒' },
+      h('div', { class: 'save-note-text' }, ic('save', 18),
+        h('span', null, '存档仅保存在本机浏览器，暂不支持云存档。请及时保存游戏并导出备份。')),
+      h('div', { class: 'save-note-actions' },
+        h('label', null, optOut, h('span', null, '不再提醒')),
+        h('button', { class: 'btn primary sm', onclick: function () {
+          saveNoteDismissed = true;
+          const start = note.parentElement.querySelector('.start-btn.primary');
+          note.remove();
+          start.focus({ preventScroll: true });
+        } }, '知道了')));
+    return note;
+  }
+
   // calm：从游戏回到主菜单时整体淡入（v2.3），标题与按钮不逐个重新弹出
   UI.prototype.showStart = function (tr, calm) {
     const self = this;
@@ -111,6 +132,7 @@
     const wrap = h('div', { class: 'start-wrap' },
       title, h('div', { html: TITLE_DECO }),
       h('div', { class: 'start-menu' },
+        saveNote(),
         btn('play', '开始游戏', function () { self.showMapSelect(null, 'fwd'); }, { primary: true, sub: '选择地图' }),
         btn('clock', '继续游戏', function () { if (latest) self.loadSlot(latest.slotId); }, { disabled: !latest, sub: latest ? CM.mapDisplayName(latest.map || 'gz') + ' · ' + latest.date[0] + '年' + latest.date[1] + '月' : '暂无存档' }),
         btn('gear', '设置', function () { self.showSettings(); }),
@@ -218,14 +240,14 @@
     const buildStage = function () {
       const mp = CM.MAPS[sel], games = CM.Save.list(sel), latest = CM.Save.latest(sel), y0 = mp.cfg.START.y;
       // 自由建造选项（v2.2）：起始年份（默认开局年份至史料截止年份，逐年可选）与解锁全图；按地图记住本次选择
-      const fo = freeOpts[sel] || (freeOpts[sel] = { year: y0, unlock: false });
+    const fo = freeOpts[sel] || (freeOpts[sel] = { year: y0, unlock: false, noTasks: false });
       let poster = null;
       const start = function (mode) {
         snd('build');
         const free = mode === 'free', yr = free ? fo.year : y0, r = poster && poster.getBoundingClientRect();
         self.stageBg(CM.mapThumb(sel, theme), r && r.width > 40 ? r : null);   // 地图画面放大成载入背景
         if (mp.tutorial) CM.newGame({ map: sel, mode: 'free', tutorial: true, name: '新手教程 · ' + mp.data.city });
-        else CM.newGame({ map: sel, mode: mode, name: (free ? '自由建造' : '经营挑战') + ' · ' + mp.data.city + ' ' + yr, startYear: free && yr > y0 ? yr : null, unlockAll: free && fo.unlock });
+        else CM.newGame({ map: sel, mode: mode, name: (free ? '自由建造' : '经营挑战') + ' · ' + mp.data.city + ' ' + yr, startYear: free && yr > y0 ? yr : null, unlockAll: free && fo.unlock, noTasks: free && fo.noTasks });
       };
       // 自由建造选项置于顶层，避免被选图面板和手机上的滚动容器裁切。
       const freeParts = function () {
@@ -234,14 +256,16 @@
         const desc = h('small'), yv = h('b', { class: 'fo-year' });
         const show = function () {
           yv.textContent = String(fo.year);
-          desc.textContent = '资金不限 · ' + fo.year + ' 年起' + (fo.unlock ? ' · 全图解锁' : '');
+          desc.textContent = '资金不限 · ' + fo.year + ' 年起' + (fo.unlock ? ' · 全图解锁' : '') + (fo.noTasks ? ' · 关闭任务' : '');
           if (CM.I18n) CM.I18n.localize(desc);
         };
         const slider = h('input', { type: 'range', min: y0, max: hEnd, step: 1, value: fo.year, 'aria-label': '起始年份', oninput: function () { fo.year = +slider.value; show(); } });
         const sw = h('button', { class: 'switch' + (fo.unlock ? ' on' : ''), role: 'switch', 'aria-checked': fo.unlock ? 'true' : 'false', 'aria-label': '解锁全图', 'data-silent': '1', onclick: function () { fo.unlock = !fo.unlock; sw.classList.toggle('on', fo.unlock); sw.setAttribute('aria-checked', fo.unlock ? 'true' : 'false'); snd('toggle'); show(); } }, h('i'));
+        const swT = h('button', { class: 'switch' + (fo.noTasks ? ' on' : ''), role: 'switch', 'aria-checked': fo.noTasks ? 'true' : 'false', 'aria-label': '关闭任务', 'data-silent': '1', onclick: function () { fo.noTasks = !fo.noTasks; swT.classList.toggle('on', fo.noTasks); swT.setAttribute('aria-checked', fo.noTasks ? 'true' : 'false'); snd('toggle'); show(); } }, h('i'));
         const pop = h('dialog', { class: 'map-free', 'aria-label': '自由建造选项' },
           h('label', { class: 'fo-item fo-yr', 'data-tip': '晚于默认年份开局时，之前的城市发展按历史推演' }, h('span', { class: 'fo-k' }, '起始年份'), slider, yv),
           h('label', { class: 'fo-item', 'data-tip': '尚未开放的区域也可以建设地铁' }, h('span', { class: 'fo-k' }, '解锁全图'), sw),
+          h('label', { class: 'fo-item', 'data-tip': '不发布任何任务和可选挑战，专心规划；城市纪事照常' }, h('span', { class: 'fo-k' }, '关闭任务'), swT),
           h('button', { class: 'btn primary fo-go', onclick: function () { pop.close(); start('free'); } }, ic('play', 14), '开始'));
         const btn = h('button', { class: 'map-mode free-toggle', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'data-silent': '1',
           onclick: function () {
@@ -311,7 +335,7 @@
       });
       // 开始方式：经营挑战（主按钮）、自由建造（弹出选项）、继续、读取存档
       const acts = h('div', { class: 'ms2-acts' });
-      if (mp.tutorial) acts.appendChild(modeBtn('free', 'play', 'b-teal', '开始教程', '主线 13 步、约 12 分钟：规划、管理与经营（不限资金）', true));
+      if (mp.tutorial) acts.appendChild(modeBtn('free', 'play', 'b-teal', '开始教程', '主线 15 步、约 15 分钟：规划、管理与经营（不限资金）', true));
       else {
         const ch = modeBtn('challenge', 'trophy', 'b-gold', '经营挑战', '初始资金 ' + U.fmtMoney(mp.cfg.economy.startFunds, undefined, mp.cfg.money), true);
         ch.dataset.tip = '新游戏 · 拨款随城市经济变化'; acts.appendChild(ch);

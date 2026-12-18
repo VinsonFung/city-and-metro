@@ -37,8 +37,10 @@ for (const [map, id, year, count] of second) {
 assert.equal(F.model('ld-dlr').sys, undefined, 'Legacy London train remains compatible with existing metro');
 assert.equal(F.speedOpen('tj', 2018, 160, 'rapid').year, 2019);
 assert.equal(F.speedOpen('tj', 2019, 160, 'rapid').ok, true);
-assert.equal(F.speedOpen('tj', 2019, 140, 'metro').ok, false);
-assert.equal(F.speedOpen('gz', 2019, 140).hidden, true);
+assert.equal(F.speedOpen('tj', 2019, 140, 'metro').ok, true);
+assert.equal(F.speedOpen('gz', 2004, 140).year, 2005);
+assert.equal(F.speedOpen('gz', 2015, 160).year, 2016);
+assert.equal(F.speedOpen('gz', 2016, 160).ok, true);
 
 C.MAPS.tutorial.cfg.systems = C.MAPS.sg.cfg.systems;
 C.useMap('tutorial');
@@ -65,6 +67,26 @@ assert.ok(M.evaluate(light.net,g.net,city,g.clock.y).byKind.construction < M.eva
 const wrong = rail('lrt','underground'), err = M.evaluate(wrong.net,g.net,city,g.clock.y).conflicts.filter(x=>x.type==='sys');
 assert.ok(err.some(e=>e.kind==='station') && err.some(e=>e.kind==='seg'));
 assert.ok(err.every(e=>e.fixes.some(f=>f.value==='elevated')));
+{
+  const net = M.clone(light.net), station = net.stations[light.ids[1]], lid = light.id;
+  const before = M.opsKey(M.compile(net, city));
+  M.setPlatOffset(station, lid, 0, 2);
+  assert.ok(Math.abs(M.platSepM(station, lid, 'other') - 300) < 1e-6);
+  assert.notEqual(M.opsKey(M.compile(net, city)), before);
+  const same = M.xferKindOf('surface',[1,0],'surface',[1,0]);
+  const separated = M.xferSep(same,170);
+  assert.equal(separated.sep,2);
+  assert.ok(separated.min>same.min && separated.kind!=='same');
+  assert.ok(M.evaluate(net,light.net,city,g.clock.y).changed);
+  const next = M.newLine(net);
+  for (const seg of Object.values(net.segments)) seg.line=next;
+  M.moveLevels(net,lid,next);
+  assert.ok(!station.po[lid] && station.po[next][1]===1.2);
+  const pts = Array.from({length:81},(_,i)=>[i,0]);
+  const run = r=>M.legProfile({pts,radM:r,lenM:8000},40,1,1.15);
+  const slow = run(pts.map(()=>300)), local = run(pts.map((_,i)=>i===40?300:Infinity)), straight = run(pts.map(()=>Infinity));
+  assert.ok(slow.stop>local.stop && local.stop>straight.stop && slow.flow>local.flow && local.flow>straight.flow);
+}
 const mixed = M.clone(light.net), added = M.newLine(mixed);
 M.addSegment(mixed,added,light.ids[0],light.ids[1],[],'elevated');
 assert.ok(M.evaluate(mixed,g.net,city,g.clock.y).conflicts.some(x=>x.msg.includes('两种制式不能共线')));

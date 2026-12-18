@@ -28,11 +28,14 @@ await checkRoadKernel();
 await simulationStamp(true);
 // 每次发布构建都检查存储异常恢复、旧地图迁移与历代存档的读回。
 await import('./test-save-storage.mjs');
+await import('./test-traffic-restore.mjs');
 await import('./test-map-migrations.mjs');
 await import('./test-road-settlement-perf.mjs');
 await import('./test-rail-systems.mjs');
 await import('./test-v31-rail.mjs');
+await import('./test-v34-sync.mjs');
 await import('./test-section-budget.mjs');
+await import('./test-development-layer.mjs');
 const source = await writeManifest(root);
 try { if ((await lstat(output)).isSymbolicLink()) throw new Error('Cannot rebuild a linked dist folder.'); }
 catch (e) { if (e.code !== 'ENOENT') throw e; }

@@ -10,8 +10,9 @@ for(const [,src]of(await readFile(new URL('index.html',root),'utf8')).matchAll(/
 const C=c.CM,M=C.Metro,copy=x=>JSON.parse(JSON.stringify(x));
 C.UI=function(){};for(const name of ['settings','corp','fleet','opsapp'])await load('js/'+name+'.js');
 const F=C.Fleet;
-assert.equal(C.CFG.GAME_VERSION,'3.1.0');assert.ok(C.CFG.RULES_REVISION>=15);
-assert.equal(C.MAP_ORDER.length,19);assert.equal(F.MODELS.length,104);assert.ok(C.TaskPlans.ld);
+const manifest=JSON.parse(await readFile(new URL('game-manifest.json',root),'utf8'));
+assert.equal(C.CFG.GAME_VERSION,manifest.version);assert.equal(C.CFG.RULES_REVISION,manifest.rulesRevision);
+assert.equal(C.MAP_ORDER.length,manifest.maps.length);assert.equal(F.MODELS.length,117);assert.ok(C.TaskPlans.ld);
 for(const map of C.MAP_ORDER)for(const y of [1900,1950,1990,2025])for(const m of F.available(map,y))assert.ok(m.from<=y&&m.to>=y&&(!m.maps||m.maps.includes(map)));
 C.useMap('tutorial');const g=C.Game.create({mode:'free',tutorial:true,seed:20000101});
 F.ensure(g);let sample;
@@ -53,7 +54,7 @@ assert.equal(F.removeService(g,lid,save.id).ok,true);assert.equal(added[1].line,
 for(let i=0;i<6;i++)assert.equal(F.saveService(g,lid,{name:'Short '+i,from:ids[1],to:ids[3]}).ok,true);
 assert.ok(F.saveService(g,lid,{name:'Too many'}).error);assert.equal(g.compiled.routes.filter(r=>r.svc).length,6);
 for(const s of [...g.net.lines[lid].svcs])F.removeService(g,lid,s.id);
-assert.deepEqual(Array.from(C.CFG.metro.speedGrades,x=>x.kmh),[40,60,80,100,120]);
+assert.deepEqual(Array.from(C.CFG.metro.speedGrades,x=>x.kmh),[40,60,80,100,120,140,160]);
 const cheap=M.speedGrade({speed:40}),fast=M.speedGrade({speed:120});assert.ok(fast.minR>cheap.minR);
 console.log('PASS express/short services, six-service cap, removed-service redistribution and speed grades');
 // TOD can make a loss; recovery deducts maintenance rather than adding gross income.
@@ -103,13 +104,14 @@ const upgradeBody=JSON.stringify({...g.serialize(),rulesRevision:5}),upgradeRaw=
 const imported=await C.Save.importText(upgradeRaw),loaded=await C.Save.load(imported.slotId);assert.ok(loaded.__backupSlot);
 assert.equal(JSON.parse(memory.get(C.Save.slotInfo(loaded.__backupSlot).key)).body,upgradeBody);
 console.log('PASS separate loop directions and exact original v2.4 rules backup');
-// 2.5D station culling must work without any standalone 3D projection matrix.
+// A station overlay uses the current perspective matrix until the WebGL mesh is ready.
+await load('js/render-core.js');
 await load('js/render.js');
 const draw=new Proxy({},{get:(o,k)=>o[k]||(()=>{})}),R=new C.Renderer({getContext:()=>draw});
-R.game=g;R.z=24;R.tEase=1;R.w=800;R.h=600;R.stPx=g.compiled.stations.map(()=>({x:400,y:300}));
+R.game=g;R.p3=new Float32Array(16);R.p3[15]=1;R.z=24;R.tEase=1;R.w=800;R.h=600;R.stPx=g.compiled.stations.map(()=>({x:400,y:300}));
 let builtModels=0;R.stationModelsOf=()=>{builtModels++;return[];};R.drawStationModels(draw,g.compiled,0);assert.ok(builtModels>0);
 const first=builtModels;R.drawStationModels(draw,g.compiled,0);assert.equal(builtModels,first,'Station model metadata should be cached');
-console.log('PASS Canvas 2.5D station model culling and cache without WebGL matrix');
+console.log('PASS 3D station overlay culling and cache');
 // Standard track decorations remain available to the large-network raster cache.
 for (const cs of g.compiled.segs.values()) {
  const d=R.segDeco(cs);

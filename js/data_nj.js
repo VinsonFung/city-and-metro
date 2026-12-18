@@ -4,6 +4,7 @@
 // 真实性：过江桥隧与高铁通车年份、河西新城与江北新区开发、南京南站启用、青奥会、地标落成年份为史实参考；2000 年人口与就业分布、增长曲线、造价、票价与拨款为估算；2020 年之后为模拟。
 (function (CM) {
   const G = CM.GEOS && CM.GEOS.nj; if (!G) return;
+  const P = G.proj, llW = function (lat, lon) { return [+((lon - P.lon0) * P.kx).toFixed(2), +((P.lat0 - lat) * P.ky).toFixed(2)]; };
   const xy = function (x, y, o) { return Object.assign({ x: x, y: y }, o); };
   const anchor = function (name, x, y, r) { return { name: name, x: x, y: y, r: r }; };
 
@@ -73,7 +74,7 @@
       { use: 'scenic', label: '钟山与玄武湖', why: '钟山风景名胜区（中山陵、明孝陵）不能开发，线路要绕行或从地下穿过；玄武湖是水面。' },
       { use: 'finance', flavor: 'cn' },
     ],
-    city: '南京', riverName: '长江', hsrYear: 2010,
+    city: '南京', festivals: ['spring', 'lantern', 'midautumn', 'guoqing'], riverName: '长江', hsrYear: 2010,
     walls: [{ id: 'nj_wall', name: '明城墙', lines: WALL, h: 16, w: 14, year: 1386 }],
     stages: [[2005, '无地铁时代'], [2011, '地铁起步'], [2015, '高铁与青奥']], stageLast: '江北新区时期',
     eras: [
@@ -102,7 +103,7 @@
         demand: { lz: 1.08, decayHW: 1.15 },
         corridors: [{ a: 'jiangbei_xq', b: 'gulou_n', f: 1.2 }, { a: 'qiaobei', b: 'xinjiekou', f: 1.15 }, { a: 'jiangpu', b: 'hexi', f: 1.15 }],
         goals: [{ id: 'nj-g3', type: 'connect', months: 48, reward: 45000, title: '江北新区过江', desc: '江北的高新区和新区中心区岗位越来越多，上班族很多住在主城。用地铁连接泰冯路、长江大桥北与鼓楼一带。', anchors: [anchor('泰冯路', 61.6, 46.3, 4), anchor('长江大桥北', 66, 57.4, 3), anchor('鼓楼', 86.3, 88.5, 3)] }] },
-      { id: 'nj-e5', from: 2021, name: '模拟未来', tag: '模拟',
+      { id: 'nj-e5', from: 2027, name: '模拟未来', tag: '模拟',
         summary: '模拟：此后的发展按模型推演，不代表真实历史。估算：江北新区与江宁继续成长，老城保持稳定。',
         grow: { pop: { jiangbei_xq: 1.4, jiangpu: 1.3, jiangning_kfq: 1.2, lukou: 1.2, xinjiekou: 0.7 }, jobs: { jiangbei_xq: 1.6, hexi_cbd: 1.3, jiangning_kfq: 1.2, xinjiekou: 0.85 } },
         demand: { lz: 1.1, decayHW: 1.15 }, corridors: [{ a: 'jiangbei_xq', b: 'gulou_n', f: 1.15 }] },
@@ -274,6 +275,8 @@
       { id: 'nj_qatyy', n: '青奥体育公园', t: 'stadium', at: [41.5, 92.4], y0: [2014, 7], w: [[2014.5, 0.004], [2014.6, 0.015], [2014.7, 0.004]], note: '为 2014 年青奥会建设的江北体育场馆。' },
       { id: 'nj_qac', n: '青奥村', t: 'venue', at: [56.4, 119.8], y0: [2014, 7], w: [[2014.5, 0.002], [2014.6, 0.012], [2014.7, 0.002]], note: '青奥会期间运动员村，赛后转为居住区。' },
       { id: 'nj_expo', n: '南京国际博览中心', t: 'venue', lm: 'nj_expo', w: 0.012 },
+      // 中心城区外设施（位置取 OSM）
+      { id: 'nj_niushou', n: '牛首山文化旅游区', t: 'scenic', at: llW(31.90737, 118.74077), y0: [2015, 10], w: 0.006, note: '佛顶宫 2015 年 10 月落成开放（史实）。' },
     ],
     districtLabels: [['鼓楼', ['鼓楼区']], ['玄武', ['玄武区']], ['秦淮', ['秦淮区']], ['建邺', ['建邺区']], ['雨花台', ['雨花台区']], ['栖霞', ['栖霞区']], ['江宁', ['江宁区']], ['浦口', ['浦口区']], ['六合', ['六合区']]],
     // 纪事（只能在末尾追加：已发生记录按序号保存）
@@ -295,7 +298,11 @@
       { y: 2016, m: 1, tag: '史实', title: '扬子江隧道通车', desc: '定淮门下的扬子江隧道连接鼓楼与江北新区。' },
       { y: 2020, m: 1, tag: '史实', title: '新冠肺炎疫情', desc: '春节前后城市出行大幅减少，地铁客流一度骤降，之后逐步恢复。', fx: { demand: { hw: 0.6, sc: 0.3, sh: 0.6, md: 0.8, lz: 0.4, hub: 0.3, months: 2, fade: 1 }, sat: { v: -1, months: 4 } } },
       { y: 2020, m: 12, tag: '史实', title: '江心洲长江大桥通车', desc: '南京长江第五大桥通车，河西与江北之间多了一条通道。' },
-      { y: 2021, m: 1, tag: '模拟', title: '进入模拟发展阶段', desc: '此后人口、道路和区域变化按模拟规则推演，不代表真实历史。' },
+      { y: 2027, m: 1, tag: '模拟', title: '进入模拟发展阶段', desc: '此后人口、道路和区域变化按模拟规则推演，不代表真实历史。' },
+    ],
+    // v4.1 补充的 2021—2026 年纪事（史料统一到 2026 年）：载入时排在机制库生成的事件之后（maps.js），旧存档已触发事件的序号不变
+    eventsLate: [
+      { y: 2021, m: 7, tag: '史实', title: '疫情防控', desc: '禄口机场出现本地疫情，机场停航、部分街道封控，地铁客流明显下降。', fx: { demand: { hw: 0.8, sc: 0.8, sh: 0.7, lz: 0.5, hub: 0.3, months: 1, fade: 1 } } },
     ],
     // 本地历史主题任务：参考南京的发展需求，不要求复刻真实线路走向（奖励单位：万元，2000 年价格）
     histTasks: [
@@ -358,7 +365,7 @@
     econ: { devOffset: -4, money: 1 },   // 出行选择参数：南京 2000 年约对应广州样本 1996 年的发展阶段
     cfg: {
       W: 180, H: 252, START: { y: 2000, m: 1, d: 1, minute: 360 },
-      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[2000, 4.6e6], [2005, 5.3e6], [2010, 6.35e6], [2015, 7.15e6], [2020, 8.1e6], [2030, 8.9e6], [2050, 9.4e6], [2300, 9.8e6]], histEnd: 2020, jobsRatio: [[2000, 0.46], [2005, 0.485], [2010, 0.51], [2015, 0.52], [2020, 0.53], [2040, 0.545]] }),
+      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[2000, 4.6e6], [2005, 5.3e6], [2010, 6.35e6], [2015, 7.15e6], [2020, 8.1e6], [2030, 8.9e6], [2050, 9.4e6], [2300, 9.8e6]], histEnd: 2026, jobsRatio: [[2000, 0.46], [2005, 0.485], [2010, 0.51], [2015, 0.52], [2020, 0.53], [2040, 0.545]] }),
       money: { code: 'CNY', unit: '元', wan: '万元', yi: '亿元', sym: '¥' },
       econBase: 2000,
       // 造价（万元，2000 年价格；估算，参考地铁 1 号线一期约 21.7 km、约 85 亿元（每公里约 3.9 亿元，含车站）的量级）：长江越江隧道附加较高
@@ -377,7 +384,7 @@
         area: '地图范围（主城、河西、仙林、江宁、浦口与大厂）', region: '中国内地',
         gdp0: 8700000, revRatio: [[2000, 0.12], [2010, 0.16], [2020, 0.17], [2040, 0.16]], revElastic: 1.5,
         prod: [[2000, 0.09], [2005, 0.1], [2010, 0.095], [2014, 0.075], [2018, 0.06], [2020, 0.045], [2030, 0.028], [2050, 0.015], [2080, 0.012]],
-        infl: 'cn', longRun: { infl: 0.02 }, histEnd: 2020, ref: 'cn',
+        infl: 'cn', longRun: { infl: 0.02 }, histEnd: 2026, ref: 'cn',
         struct: { trade: 0.45, fin: 0.4, ind: 0.6, tour: 0.45, prop: 0.55 },
         events: [
           { id: 'wto2001', y: 2001, m: 12, scale: 0.7 },
@@ -388,6 +395,8 @@
           { id: 'cnstock2015', y: 2015, m: 6 },
           { id: 'trade2018', y: 2018, m: 7, scale: 0.7 },
           { id: 'covid2020', y: 2020, m: 1, scale: 1 },
+          { id: 'prop2021', y: 2021, m: 9 },
+          { id: 'cn2022', y: 2022, m: 4 },
         ],
       },
     },

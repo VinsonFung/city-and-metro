@@ -160,6 +160,13 @@
   })();
   // 城市特色机制（traits.js）：展开成底层字段。广州是开局默认地图，useMap 不会再切换，要同步到当前配置
   for (const id in MAPS) if (CM.Traits) CM.Traits.compile(MAPS[id]);
+  // 追加到机制生成的事件之后，保留旧存档已触发的纪事序号。
+  for (const { data } of Object.values(MAPS)) {
+    if (data.eventsLate) {
+      data.events = (data.events || []).concat(data.eventsLate);
+      delete data.eventsLate;
+    }
+  }
   Object.assign(CM.DATA, MAPS.gz.data);
   for (const k of CFG_KEYS) if (k !== 'START') CFG[k] = MAPS.gz.cfg[k];
   // 地图范围扩展的存档迁移（地图版本升级）：spec = { from, dx, dy, oldW, oldH, oldRegionIds, oldLandmarkIds, note }。
@@ -648,6 +655,7 @@
   }
   CM.loadGeo = function (id) {
     const m = MAPS[id];
+    if (m) CM.MapTiles?.load(m);
     if (!m || CM.geoReady(id)) return Promise.resolve(m || null);
     if (!geoLoads[id]) geoLoads[id] = (async function () {
       let full = await requestGeo(m, false);
@@ -674,6 +682,7 @@
   CM.releaseGeo = function (id) {
     const m = MAPS[id], G = m && m.geo;
     if (!G || !G.file || !G.water || id === CM.mapId || geoHold[id] > 0 || CM.game?.mapId === id) return;
+    CM.MapTiles?.forget(G);
     for (const k of GEO_HEAVY) delete G[k];
     if (CM.Geo && CM.Geo.forget) CM.Geo.forget(G);   // 已解码的几何同样释放
   };
@@ -689,6 +698,7 @@
     Object.assign(CM.DATA, m.data);
     CM.GEO = m.geo;
     for (const k of CFG_KEYS) CFG[k] = k === 'START' ? Object.assign({}, m.cfg.START) : m.cfg[k];
+    CM.MapTiles?.load(m);
     if (CM.Geo) CM.Geo.init();
     if (!preserveMetroCache && CM.Metro && CM.Metro.clearCaches) CM.Metro.clearCaches();
     return m;
@@ -744,7 +754,9 @@
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const r of G.water || []) if (typeof r[1] === 'number') { c.strokeStyle = dark ? '#2b4f78' : '#a9cdeb'; c.lineWidth = Math.max(r[1], 0.25); line(dec(r[2])); if (++n % 150 === 0) { sync(); yield; } }
     for (const r of G.rail || []) { if (r[1] & 2) continue; c.strokeStyle = dark ? '#5b6676' : '#9aa3ae'; c.lineWidth = 0.18; line(dec(r[2])); if (++n % 150 === 0) { sync(); yield; } }
-    for (const cls of hd ? [2, 3, 4] : [3, 4]) for (const r of G.roads || []) {
+    const roads = G.roads || [], pack = CM.MapTiles?.get(G);
+    for (const cls of hd ? [2, 3, 4] : [3, 4]) for (const entry of pack?.preview[cls] || roads) {
+      const r = typeof entry === 'number' ? roads[entry] : entry;
       if (r[1] !== cls || (r[2] & 6)) continue;
       c.strokeStyle = dark ? (cls === 4 ? '#b8964a' : cls === 3 ? '#6f7b8c' : '#4f5a68') : (cls === 4 ? '#f0b54a' : cls === 3 ? '#c4ccd6' : '#d6dce3'); c.lineWidth = cls === 4 ? 0.45 : cls === 3 ? 0.3 : 0.2;
       line(dec(r[3])); if (++n % 150 === 0) { sync(); yield; }

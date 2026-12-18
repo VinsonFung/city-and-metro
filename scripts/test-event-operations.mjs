@@ -30,7 +30,7 @@ for(const id of existing){
     if(task.fac)assert.ok(C.DATA.facilities.some(f=>f.id===task.fac),id+' facility '+task.fac);
   }
 }
-assert.equal(eventIds.size,28);
+assert.equal(eventIds.size,29);
 
 C.useMap('tutorial');
 const E=new C.Economy('challenge',2000);
@@ -50,7 +50,7 @@ const free=new C.Economy('free',2000);
 free.ledger.push({ops:400,fare:160});
 free.startMonth(2000,2);
 assert.ok(!free.cur.opsSub);
-console.log('PASS all 28 event definitions and subsidy payment/restore');
+console.log('PASS 29 event definitions and subsidy payment/restore');
 
 const P={contracts:[{id:'signed',type:'upgrade'}],tenders:[
   {id:'idle',type:'upgrade'},{id:'bid',type:'upgrade',bid:{key:'standard'}},{id:'keep',type:'line'},

@@ -3,7 +3,7 @@ import os from 'node:os';import {fileURLToPath} from 'node:url';import fs from '
 const candidates=[process.env.CM_BROWSER,'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium','/usr/bin/google-chrome','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);let browser;for(const p of candidates){try{await fs.access(p);browser=p;break;}catch{}}if(!browser)throw Error('No Chromium browser found. Set CM_BROWSER to its executable path.');
 const root=path.resolve(fileURLToPath(new URL('..',import.meta.url))),tempRoot=os.tmpdir(),task=await fs.mkdtemp(path.join(tempRoot,'city-metro-mobile-')),profile=path.join(task,'profile');await fs.mkdir(profile);const output=process.env.CM_MOBILE_OUTPUT&&path.resolve(process.env.CM_MOBILE_OUTPUT);if(output)await fs.mkdir(output,{recursive:true});
 const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost'),f=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));if(!f.startsWith(root+path.sep))throw Error('outside');const b=await fs.readFile(f);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.json':'application/json'})[path.extname(f)]||'application/octet-stream');res.end(b);}catch{res.writeHead(404);res.end();}});await new Promise((r,j)=>server.once('error',j).listen(0,'127.0.0.1',r));
-const edge=spawn(browser,['--headless=new','--disable-gpu','--disable-extensions','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile],{windowsHide:true,stdio:'ignore'}),delay=ms=>new Promise(r=>setTimeout(r,ms));let ws,send;
+const edge=spawn(browser,['--headless=new','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-extensions','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile],{windowsHide:true,stdio:'ignore'}),delay=ms=>new Promise(r=>setTimeout(r,ms));let ws,send;
 try{let port;for(let i=0;i<100;i++){try{port=Number((await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{}await delay(100);}if(!port)throw Error('No debug port');const target=await(await fetch('http://127.0.0.1:'+port+'/json/new?'+encodeURIComponent('http://127.0.0.1:'+server.address().port+'/'),{method:'PUT'})).json();ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});let seq=0;const waiting=new Map(),errors=[];
 ws.onclose=()=>{for(const w of waiting.values()){clearTimeout(w.timer);w.bad(Error('Browser closed'));}waiting.clear();};
 ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const w=waiting.get(m.id);if(w){clearTimeout(w.timer);waiting.delete(m.id);m.error?w.bad(Error(JSON.stringify(m.error))):w.ok(m.result);}}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')errors.push(m.params.args.map(a=>a.description||a.value).join(' '));};
@@ -24,6 +24,13 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
  const tap=async(exp)=>{const p=await E('(()=>{const r=('+exp+').getBoundingClientRect();const p={x:r.x+r.width/2,y:r.y+r.height/2},n=document.elementFromPoint(p.x,p.y);if(!r.width||!r.height||!(n===('+exp+')||('+exp+').contains(n)))throw Error("Touch target covered: "+('+JSON.stringify(exp)+')+" by "+n?.outerHTML.slice(0,160));return p})()');await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await delay(80);};
  const wait=async()=>{await send('Page.bringToFront');await E('CM.ui.layoutHud();CM.ui.measureLayout();true');await delay(180);await E('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))');};
  const sizes=[[320,568],[360,740],[375,667],[390,844],[430,932],[568,320],[667,375],[844,390]],langs=['zh-CN','zh-TW','en'];
+ if(process.env.CM_MOBILE_TUTORIAL_ONLY){
+  report.scope='tutorial';
+  await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await E('document.getElementById("mobile-test-motion").remove();true');
+  return checkTutorial();
+ }
  await runBuildOptionsChecks({E,send,tap,wait,audit,delay});
  if(process.env.CM_MOBILE_GESTURES_ONLY){await runGestureChecks({E,send,tap,wait,audit,delay,until});await fs.writeFile(path.join(task,'report.json'),JSON.stringify(report));return;}
  await runGestureChecks({E,send,tap,wait,audit,delay,until});
@@ -61,19 +68,51 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
  // App switches and immersive restore are real pointer targets.
  await wait();for(const t of ['edit','demolish','select']){await tap('CM.ui.tbtns.'+t);if(!await E('CM.ui.tools.tool==='+JSON.stringify(t)))throw Error('Native touch did not select '+t);}for(const type of ['opsDock','satDock']){await tap('CM.ui.'+type);await delay(100);const app=type==='opsDock'?'opsApp':'voApp';if(!await E('!!CM.ui.'+app))throw Error('App did not open: '+app);if(app==="opsApp"){await E('(()=>{const app=CM.ui.opsApp.el;window.modalButtons=Array.from(app.querySelectorAll("button:not([disabled]),input:not([disabled]),select:not([disabled]),a[href],[tabindex]")).filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden");modalButtons.at(-1).focus();return true})()');await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab"});if(!await E('document.activeElement===modalButtons[0]'))throw Error("App Tab escaped into map controls");}await E('CM.ui.'+app+'.close(null,true);true');}
  await E('CM.ui.openPage("station",layoutStation,{root:true});CM.ui.rTitle.click();true');await send('Emulation.setDeviceMetricsOverride',{width:375,height:400,deviceScaleFactor:1,mobile:true});await wait();await audit('name editing with reduced viewport','#rightPanel .p-head button,#rightPanel input');if(await E('!!CM.ui.brDock.offsetHeight'))throw Error('App dock covers keyboard editing');await E('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));CM.ui.closePanel(true);true');await send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true});await wait();
- await E('const tr=CM.agents.trains.find(t=>!t.dying&&t.g);if(!tr)throw Error("No train to follow");CM.Follow.start(tr);true');await wait();await audit('following controls','#followCard button');if(await E('!!CM.ui.brDock.offsetHeight'))throw Error('App dock covers train controls');await E('CM.Follow.stop(true);CM.ui.queueLayout();true');await wait();
+ await E('const tr=CM.agents.trains.find(t=>!t.dying&&t.g);if(!tr)throw Error("No train to follow");CM.Follow.start(tr);true');
+ for (const [width,height] of [[375,667],[568,320],[320,568]]) {
+  await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+  await wait();await delay(300);
+  await audit('following controls '+width,'#followCard button','#followCard .fc-acts .fc-ib');
+  if(await E('!!CM.ui.brDock.offsetHeight'))throw Error('App dock covers train controls');
+  const track=await E('(()=>{const card=document.querySelector("#followCard"),stops=[...card.querySelectorAll(".fp-st")],x=parseFloat(card.querySelector(".fp-train")?.style.left);return {n:stops.length,x,overflow:card.scrollWidth>card.clientWidth+1,here:!!card.querySelector(".fp-st.here,.fp-st.next")}})()');
+  if(track.n<2||track.n>9||!(track.x>=0&&track.x<=100)||track.overflow||!track.here)throw Error('Train display '+width+JSON.stringify(track));
+ }
+ await tap('document.querySelector("#followCard [aria-pressed]")');await wait();
+ if(await E('document.querySelector("#followCard [aria-pressed]").getAttribute("aria-pressed")!=="false"'))throw Error('Automatic underground toggle');
+ if(await E('CM.agents.trains.filter(t=>!t.dying&&t.g?.rt.lineId===tr.g.rt.lineId).length>1')){
+  await tap('document.querySelectorAll("#followCard .fc-ib")[1]');await wait();
+  if(await E('!CM.R.follow||CM.R.follow===tr||CM.R.follow.g.rt.lineId!==tr.g.rt.lineId'))throw Error('Cycle to next train');
+  await tap('document.querySelectorAll("#followCard .fc-ib")[0]');await wait();
+  if(!await E('CM.R.follow===tr'))throw Error('Cycle to previous train');
+ }
+ await tap('document.querySelector("#followCard .fc-acts button:last-child")');await wait();
+ await tap('document.querySelector("#followCard .fc-restore")');await wait();
+ await tap('document.querySelector("#followCard .fc-acts button:first-child")');await wait();
+ if(await E('CM.Follow.active()||!!document.getElementById("followCard")'))throw Error('Exit follow failed');
+ await send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true});
+ for(const view of ['line','station']){
+  await E('CM.ui.openOpsApp("'+view+'s", Object.keys(CM.game.net.'+view+'s)[0]);true');await wait();
+  const n=await E('document.querySelectorAll(".mc-dh .iconbtn[aria-label][data-tip]").length');
+  if(n<(view==='line'?2:1))throw Error('Missing management actions '+view+' '+n);
+  await audit('management actions '+view,'.mc-dh .iconbtn','.mc-dh .iconbtn');
+  await E('CM.ui.opsApp.close(null,true);true');await wait();
+ }
  await E('CM.ui.toggleImmersive(true);true');await wait();await audit('immersive restore','#immExit','#immExit');if(await E('!!CM.ui.brDock.offsetHeight'))throw Error('Footer visible in immersive mode');await E('CM.ui.toggleImmersive(false);true');await wait();await audit('restored HUD');
 
  // Native input with the game's normal animation preference.
  await E('document.getElementById("mobile-test-motion").remove();CM.Settings.set("language","zh-CN");CM.ui.closePanel(true);true');await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait();await delay(500);
  for(const t of ['edit','demolish','select']){await tap('CM.ui.tbtns.'+t);if(!await E('CM.ui.tools.tool==='+JSON.stringify(t)))throw Error('Animated touch failed: '+t);}await tap('CM.ui.opsDock');await until('!!CM.ui.opsApp&&!CM.ui.opsApp.el.getAnimations().some(a=>a.playState==="running")');await delay(150);await tap('document.querySelector(".mc-exit")');await delay(350);if(await E('!!CM.ui.opsApp'))throw Error('Native app exit failed');await until('!document.querySelector(\".mc-app\")&&Number(getComputedStyle(CM.ui.opsDock).opacity)>.99',5000);await audit('normal animation HUD');
  if(!process.env.CM_MOBILE_INPUT_ONLY)await runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,report});
+ await checkTutorial();
+ async function checkTutorial(){
  // Real tutorial: long English cards scroll within the space above the footer.
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await E('CM.newGame({map:"tutorial",mode:"free",tutorial:true,seed:20000101});true');await until('!CM.isLoading()&&CM.game?.tutorial');await until('!!document.querySelector("#screen:not(.hidden) .mission-card .primary")');await E('document.querySelector(".mission-card .primary").scrollIntoView({block:"center"});true');await delay(200);await tap('document.querySelector(".mission-card .primary")');await until('CM.ui.screen.classList.contains("hidden")');await E('CM.ui.toasts.replaceChildren();true');
  for(const lang of ['zh-CN','en'])for(const[w,h]of[[320,568],[375,667],[568,320]]){await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",1.15);true');await wait();await audit('tutorial '+lang+'/'+w+'/'+h,'#hudTop button,#toolbar button,.br-dock button,#coach button','#toolbar button,.br-dock button');await E('(()=>{const c=document.getElementById("coach");if(c)c.scrollTop=c.scrollHeight;return true})()');await audit('tutorial actions','#coach button','#coach .co-acts button');if(lang==='en')await screenshot('after-tutorial-'+w);}
- await E('CM.Tutorial.detach();CM.ui.closePanel(true);CM.Settings.set("uiScale",1);true');await send('Emulation.setTouchEmulationEnabled',{enabled:false});await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});await wait();await audit('desktop HUD preserved');report.nativeTouch=true;report.animationSmoke=true;
+ await runDisplayTutorialChecks({E,send,tap,wait,audit,until:expr=>until(expr,8000),delay});
+ await E('CM.Tutorial.detach();CM.ui.closePanel(true);CM.Settings.set("uiScale",1);true');await send('Emulation.setTouchEmulationEnabled',{enabled:false});await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});await wait();await audit('desktop HUD preserved');report.nativeTouch=true;report.animationSmoke=!process.env.CM_MOBILE_TUTORIAL_ONLY;
  report.missing=await E('CM.I18n.missing()');if(report.missing.length)throw Error('Untranslated interface text: '+JSON.stringify(report.missing));
  await fs.writeFile(path.join(task,'report.json'),JSON.stringify(report,null,2));console.log('PASS mobile layout',JSON.stringify({groups:report.groups.length,states:report.states,hits:report.hits}));
+ }
 }
 
 async function runNewsChecks({E,send,tap,wait,audit,screenshot,langs}) {
@@ -127,7 +166,10 @@ async function runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,repo
     await E('document.querySelector("#screen .modal-actions .primary").scrollIntoView({block:"center"});true');
     await audit('patch purchase action','#screen .modal-actions button','#screen .modal-actions button');
     await tap('document.querySelector("#screen .modal-actions button")');
+    // On a busy renderer the browser can dispatch the purchase dialog's click after touchend.
+    await until('CM.ui.screen.classList.contains("hidden")',5000);
     await E('CM.ui.showFleetAlloc();true');await wait();
+    await until('!CM.ui.screen.getAnimations({subtree:true}).some(a=>a.playState==="running"&&Number.isFinite(a.effect.getTiming().iterations))',8000);
     await E('document.querySelector("#screen .modal-actions").scrollIntoView({block:"center"});true');
     await audit('patch allocation '+lang+'/'+width,'#screen button','#screen .modal-actions button');
     await E('CM.ui.closeScreen();CM.ui.openOpsApp("fare");true');await wait();
@@ -140,7 +182,10 @@ async function runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,repo
     const previous=await E('!!CM.game.econ.fareAuto');
     await tap('patchFareSwitch');if(await E('!!CM.game.econ.fareAuto')===previous)throw Error('Fare indexing touch did not change preference');
     await tap('patchFareSwitch');
-    await E('CM.ui.opsApp.close(null,true);CM.ui.closePanel(true);CM.ui.toasts.replaceChildren();true');await wait();await audit('patch restored map '+lang+'/'+width);
+    await E('CM.ui.opsApp.close(null,true);CM.ui.closePanel(true);CM.ui.toasts.replaceChildren();true');await wait();
+    // Wait for the same dock fade-in as the normal app exit before checking real hit targets.
+    await until('!document.querySelector(".mc-app")&&Number(getComputedStyle(CM.ui.opsDock).opacity)>.99',5000);
+    await audit('patch restored map '+lang+'/'+width);
     await E('CM.ui.tools.setTool("line");true');await wait();
     await audit('patch construction labels '+lang+'/'+width,'#hudTop button,#toolbar button,.br-dock button,#toolopts button');
     await E('CM.ui.tools.setTool("select");true');
@@ -173,21 +218,21 @@ async function runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,repo
   report.patchStorage=true;console.log('PASS native quantity purchase/allocation/partial sale and real IndexedDB reload');
 
   // A scale bar must represent the actual ground distance after both UI and camera transforms.
-  for(const view of [false,true])for(const unit of ['km','deg']) {
-    await E('CM.Settings.set("uiScale",1.15);CM.Settings.set("grid",true);CM.Settings.set("gridUnit",'+JSON.stringify(unit)+');CM.ui.setView('+view+');true');
-    await until('Math.abs(CM.R.cam.t-'+(view?1:0)+')<.002');await wait();
+  for(const view of [52,76])for(const unit of ['km','deg']) {
+    await E('CM.Settings.set("uiScale",1.15);CM.Settings.set("grid",true);CM.Settings.set("gridUnit",'+JSON.stringify(unit)+');CM.R.cam.tpitch='+view+';true');
+    await until('Math.abs(CM.R.cam.pitch-'+view+')<.1');await wait();
     const check=await E('(()=>{const R=CM.R,b=CM.ui.scaleBar,r=b.querySelector(".sb-b").getBoundingClientRect(),s=b.querySelector(".sb-t").textContent,n=parseFloat(s)*(s.includes("km")?1000:1),a=R.unproject(R.w/2-r.width/2,R.h/2,0),c=R.unproject(R.w/2+r.width/2,R.h/2,0);return{label:n,distance:Math.hypot(a.x-c.x,a.y-c.y)*CM.CFG.CELL_M,geo:CM.Grid.isGeo()}})()');
     if(Math.abs(check.distance-check.label)>check.label*.04)throw Error('Scale bar distance is inaccurate: '+JSON.stringify(check));
     if(check.geo!==(unit==='deg'))throw Error('Grid units were not applied');
     await audit('scale '+view+'/'+unit);
   }
   await E('CM.Settings.set("grid",false);CM.Settings.set("gridUnit","km");CM.Settings.set("uiScale",1);true');
-  for(const view of [false,true]) {
-    await E('CM.ui.setView('+view+');(()=>{const a=CM.R.hubModels(CM.game.city,CM.game.year()).find(x=>x.lm.kind==="terminal"&&x.id.startsWith("hbj_pek_"));if(!a)throw Error("Beijing airport terminal missing");CM.R.flyTo(a.x,a.y,64);return true})()');
-    await until('!CM.R.cam.fly&&Math.abs(CM.R.cam.t-'+(view?1:0)+')<.002');await delay(1000);
-    await screenshot('patch-airport-'+(view?'25d':'2d'));
+  for(const view of [52,76]) {
+    await E('CM.R.cam.tpitch='+view+';(()=>{const a=CM.R.hubModels(CM.game.city,CM.game.year()).find(x=>x.lm.kind==="terminal"&&x.id.startsWith("hbj_pek_"));if(!a)throw Error("Beijing airport terminal missing");CM.R.flyTo(a.x,a.y,64);return true})()');
+    await until('!CM.R.cam.fly&&Math.abs(CM.R.cam.pitch-'+view+')<.1');await delay(1000);
+    await screenshot('patch-airport-'+view);
   }
-  report.patchScale=true;console.log('PASS physical scale in both views/grid units and Beijing terminal previews');
+  report.patchScale=true;console.log('PASS physical scale in both 3D pitches/grid units and Beijing terminal previews');
 }
 
 async function runBuildOptionsChecks({E,send,tap,wait,audit,delay}) {
@@ -200,19 +245,25 @@ async function runBuildOptionsChecks({E,send,tap,wait,audit,delay}) {
   t.setTool("line");t.chain=id;t.lineChoice="new";ui.renderToolOpts();
   ui.openPage("station",id,{root:true});ui.toasts.replaceChildren();return true;
  })()`);
- for(const [width,height,mobile] of [[1000,650,false],[320,568,true],[568,250,true]]){
+ for(const [width,height,mobile] of [[1000,650,false],[320,568,true],[896,428,true],[568,250,true]]){
   await send('Emulation.setTouchEmulationEnabled',{enabled:mobile});
   await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});await wait();
   const size=await E(`(()=>{
    const e=${opts},r=e.getBoundingClientRect(),toolbar=CM.ui.toolbar.getBoundingClientRect(),draft=CM.ui.draftbar.getBoundingClientRect();
    const rows=e.lastElementChild.getBoundingClientRect().top-e.firstElementChild.getBoundingClientRect().top;
-   return {width:e.clientWidth,height:r.height,extraWidth:e.scrollWidth-e.clientWidth,extraHeight:e.scrollHeight-e.clientHeight,rowSpan:rows,
+   const cost=CM.ui.draftbar.querySelector('.cost'),amount=cost.getBoundingClientRect();
+   const amountFits=cost.scrollWidth<=cost.clientWidth+1&&amount.left>=draft.left&&amount.right<=draft.right;
+   return {amountFits,width:e.clientWidth,height:r.height,extraWidth:e.scrollWidth-e.clientWidth,extraHeight:e.scrollHeight-e.clientHeight,rowSpan:rows,
     overlap:draft.bottom>r.top+1&&draft.left<r.right-1,toolbarGap:toolbar.top-r.bottom,
     hud:[...CM.ui.top.children].map(x=>[x.className,x.getBoundingClientRect().height]),hudBottom:CM.ui.top.getBoundingClientRect().bottom,
     optsTop:r.top,draft:[draft.top,draft.height],panel:[CM.ui.right.getBoundingClientRect().top,CM.ui.right.getBoundingClientRect().bottom]};
   })()`);
-  if(!size.width||size.height<34||size.extraWidth>1||size.overlap||size.toolbarGap<4||(!mobile&&size.extraHeight>1)||size.rowSpan<20)throw Error('Construction toolbar layout '+width+'×'+height+' '+JSON.stringify(size));
+  if(!size.amountFits||!size.width||size.height<34||size.extraWidth>1||size.overlap||size.toolbarGap<4||(!mobile&&size.extraHeight>1)||size.rowSpan<20)throw Error('Construction toolbar layout '+width+'×'+height+' '+JSON.stringify(size));
   await audit('construction with station details '+width+'×'+height+' '+JSON.stringify(size),'#hudTop button,'+essentials,essentials);
+  if(mobile){
+   const targets='#toolopts .to-fold'+(width>height?',#dock .layers':'');
+   await audit('construction shortcuts '+width+'×'+height,targets,targets);
+  }
   for(const selector of ['#toolopts select','#toolopts [data-act="view.gridSnap"]']){
    await E(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:"nearest"});true`);
    await audit('lower construction option '+width+'×'+height,selector,selector);
@@ -240,7 +291,7 @@ async function runGestureChecks({E,send,tap,wait,audit,delay,until}) {
  const touch=(type,touchPoints)=>send('Input.dispatchTouchEvent',{type,touchPoints});
  await E('CM.ui.closePanel(true);CM.Settings.set("language","en");CM.Settings.set("uiScale",1.15);true');
  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait();
- await runSharedInteractionChecks({E,send,tap,wait,audit,delay});
+ await runSharedInteractionChecks({E,send,tap,wait,audit,delay,until});
  // A second pointer cancelled over an interface control must not cancel the map's own drag.
  await E('window.mapCancel=CM.ui.tools.cancelDrag;window.cancellations=0;CM.ui.tools.cancelDrag=function(){cancellations++;return mapCancel.call(this)};true');
  await touch('touchStart',[{x:170,y:420,id:11}]);
@@ -249,8 +300,8 @@ async function runGestureChecks({E,send,tap,wait,audit,delay,until}) {
  await E('CM.ui.tools.cancelDrag=mapCancel;true');
  // Tapping an extension handle can switch the active tool during the pointer event.
  await E('CM.ui.tools.setTool("select");CM.ui.highlightLine=Object.keys(CM.game.net.lines)[0];const T=CM.ui.tools, first=T.extendHandles()[0],s=CM.game.net.stations[first.station];CM.ui.flyTo(s.x,s.y,24);true');
- await delay(800);
- const handle=await E('(()=>{const h=CM.ui.tools.extendHandles()[0],el=document.elementFromPoint(h.sx,h.sy);if(el!==CM.R.cv)throw Error("Extension test handle is covered");return {x:h.sx,y:h.sy,id:11}})()');
+ await until('!CM.R.cam.fly&&!CM.R.cam.tween',45000);
+ const handle=await E('(()=>{const h=CM.ui.tools.extendHandles()[0],el=document.elementFromPoint(h.sx,h.sy);if(el!==CM.R.cv)throw Error("Extension test handle is covered "+JSON.stringify([h.sx,h.sy,el?.outerHTML.slice(0,150)]));return {x:h.sx,y:h.sy,id:11}})()');
  await touch('touchStart',[handle]);await touch('touchEnd',[]);
  if(!await E('CM.ui.tools.tool==="line"&&!!CM.ui.tools.chain'))throw Error('Extension tap lost its start station');
  await audit('finish drawing is reachable','#toolopts [data-act="build.finish"]','#toolopts [data-act="build.finish"]');
@@ -377,7 +428,7 @@ async function runFinanceChecks({E,send,tap,wait,audit,until,delay}) {
  console.log('PASS finance sort, horizontal swipe, complete amounts and mobile commercial development');
 }
 
-async function runSharedInteractionChecks({E,send,tap,wait,audit,delay}) {
+async function runSharedInteractionChecks({E,send,tap,wait,audit,delay,until}) {
  const press=async(key,code,vk)=>{
   await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:vk});
   await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:vk});
@@ -396,7 +447,7 @@ async function runSharedInteractionChecks({E,send,tap,wait,audit,delay}) {
 
  // Use two temporary draft stations to exercise the normal touch drag and merge confirmation.
  await E('(()=>{const g=CM.game,R=CM.R,M=CM.Metro,T=CM.ui.tools,center=R.unproject(190,390,0);window.mergeFixture=g.edit(n=>({a:M.addStation(n,center.x-2,center.y,{size:"M",type:"underground"},g.city),b:M.addStation(n,center.x+2,center.y,{size:"L",type:"underground"},g.city)}));T.setTool("edit");CM.ui.select({kind:"station",id:mergeFixture.a},true);R.flyTo(center.x,center.y,24);return true})()');
- await delay(950);await wait();
+ await until('!CM.R.cam.fly',10000);await wait();
  const points=await E('(()=>{const n=CM.game.draft.net.stations,R=CM.R;const points=[mergeFixture.a,mergeFixture.b].map(id=>R.P(n[id].x,n[id].y,R.trackH(n[id].type)));if(!CM.ui.tools.pickHandle(points[0].x,points[0].y)||document.elementFromPoint(points[0].x,points[0].y)!==R.cv)throw Error("Draft station handle is covered: "+JSON.stringify({p:points[0],hit:document.elementFromPoint(points[0].x,points[0].y)?.id,tools:CM.ui.tools.handles().length}));return points})()');
  const [from,to]=points;
  await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:from.x,y:from.y,id:37}]});
@@ -425,4 +476,59 @@ async function runSharedInteractionChecks({E,send,tap,wait,audit,delay}) {
  await wait();
 
  console.log('PASS Escape layers, touch station merge and draggable line strip');
+}
+
+async function runDisplayTutorialChecks({E,send,tap,wait,audit,until,delay}) {
+ await send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true});
+ await E('CM.Settings.set("language","zh-CN");CM.Settings.set("uiScale",1);true');
+ // Load an existing step by its stable ID, then visit each of the new checkpoints.
+ const resume=async id=>{
+  await E('CM.game.tutorial.auto=false;CM.game.tutorial.stepId='+JSON.stringify(id)+';CM.Tutorial.attach(CM.ui,CM.game);true');
+  await wait();
+  if(!await E('CM.game.tutorial.stepId==='+JSON.stringify(id)+'&&!!document.getElementById("coach")'))throw Error('Tutorial resume '+id);
+ };
+ for(const id of ['look','gapview']){
+  await resume(id);
+  await until('!CM.ui.layerPanelOpen()&&!CM.ui.blocking()&&CM.ui.layerBtn.classList.contains("coach-target")');
+  await tap('CM.ui.layerBtn');
+  await until('CM.ui.layerPanelOpen()&&!!CM.ui.dockBtns.gap');
+  await wait();
+  await E('CM.ui.dockBtns.gap.scrollIntoView({block:"center"});true');await wait();
+  await tap('CM.ui.dockBtns.gap');
+  await until('CM.ui.layer==="gap"&&CM.game.tutorial.done.includes("'+id+'")');
+ }
+ await resume('journey');
+ await tap('CM.ui.satDock');await wait();
+ await until('!!document.querySelector(".vx-nav[data-v=route].coach-target")');
+ await tap('document.querySelector(".vx-nav[data-v=route]")');await wait();
+ await until('!!document.querySelector(".nv-map.coach-target")');
+ for(const fx of [.37,.64]){
+  const point=await E('(()=>{const r=document.querySelector(".nv-map").getBoundingClientRect();return {x:r.left+r.width*'+fx+',y:r.top+r.height*0.45}})()');
+  await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+  await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await delay(350);
+ }
+ await until('CM.game.tutorial.done.includes("journey")&&!!document.querySelector(".vx-exit.coach-target")');
+ await tap('document.querySelector(".vx-exit")');await wait();
+ await resume('adv-fare');
+ await E('CM.Tutorial.detach();CM.ui.showSettings("display");true');await wait();
+ await E('document.querySelector("[data-setting=resolution]").scrollIntoView({block:"center"});true');await wait();
+ await audit('resolution options','[data-setting=resolution] button','[data-setting=resolution] button');
+ await tap('document.querySelector("[data-setting=resolution] button:nth-child(3)")');
+ await E('document.querySelector("[data-setting=renderStats]").scrollIntoView({block:"center"});true');await wait();
+ await tap('document.querySelector("[data-setting=renderStats]")');
+ await E('CM.ui.closeScreen();CM.Settings.set("scaleBar",false);true');await wait();
+ await until('CM.R.cv.height===1920&&CM.R.cv.width===1079&&CM.ui.renderMeter.offsetWidth>0&&CM.ui.renderMeter.textContent.includes("P95")');
+ await E('CM.Settings.set("resolution","invalid");CM.Settings.set("renderStats",false);CM.Settings.set("scaleBar",true);true');
+ await until('CM.Settings.get("resolution")==="auto"&&!CM.ui.renderMeter.offsetWidth');
+ await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+ await send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1.5,mobile:false});
+ await wait();
+ for(const [mode,w,h] of [['native',1920,1080],['1440p',2560,1440],['4k',3840,2160]]){
+  await E('CM.Settings.set("resolution",'+JSON.stringify(mode)+');true');
+  await until('CM.R.cv.width==='+w+'&&CM.R.cv.height==='+h+'&&CM.R.stats.width==='+w);
+  if(!await E('CM.R.w===1280&&CM.R.h===720&&CM.R.cv.getBoundingClientRect().width===1280'))throw Error('Map viewport resized by '+mode);
+ }
+ await E('CM.Settings.set("resolution","auto");true');
+ console.log('PASS train display, management actions, tutorial navigation and render settings');
 }

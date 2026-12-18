@@ -152,6 +152,9 @@
     if (!briefNext) ui.closeScreen();
     const mp = CM.curMap(), cam = mp.cam || { cx: CFG.W / 2, cy: CFG.H / 2, zoom: 18 };
     R.cam.cx = cam.cx; R.cam.cy = cam.cy; R.cam.zoom = R.cam.tz = cam.zoom; R.cam.view = 1; R.cam.t = 1; R.cam.under = R.cam.tu = 0; R.cam.anchor = null; R.cam.fly = null;
+    R.cam.yaw = R.cam.tyaw = 0;
+    R.resetView3D(); R.cam.pitch = R.cam.tpitch;
+    R.computeTransform();
     g.setSpeed(0);
     if (g.tutorial && CM.Tutorial) {
       if (isNew) ui.doAutosave(); else ui.markSaved(g, Date.now());
@@ -200,6 +203,7 @@
   }
   function runLoad(mapId, message, makeGen, isNew, what) {
     if (loading) return;   // 包括尚未开始的延时任务，防止快速重复点击启动两次载入
+    if (!R.use3D()) { R.suspendScene(null, () => runLoad(mapId, message, makeGen, isNew, what)); return; }
     mapId = CM.MAPS[mapId] ? mapId : 'gz';
     const prev = CM.game;
     const job = loading = { gen: null, timer: null, waitAt: null, reported: -1, reportedLabel: null, mapId: CM.mapId, prevRetired: prev && prev.model && prev.model.retired };
@@ -324,19 +328,40 @@
     ui.selection = null; ui.highlightLine = null; ui.multi = null;
     tools.tool = 'select'; tools.chain = null; tools.bends = []; tools.pointMode = ''; tools.drag = null; tools.ptr = null; tools.hover = null; tools.keys.clear(); tools.resetTouches();
     R.cv.style.cursor = '';
-    R.setGame(null);
+    R.closeSceneError(); R.setGame(null);
     R.fx = [];
     R.render(0, ui);
     clearTimeout(workerReleaseTimer);
     workerReleaseTimer = setTimeout(releaseIdleWorkers, 500);
   };
 
-  let last = performance.now(), fpsAcc = 0, fpsN = 0, lastTimePaint = -1e9;
+  let last = performance.now(), lastTimePaint = -1e9;
+  // 只计实际绘制的帧。换城、切档和标签页恢复到前台后重新取样。
+  let sampleStart = 0, previousPaint = 0;
+  const intervals = [];
+  function recordPaint(t) {
+    const stats = R.stats, width = R.v3.cv.width, height = R.v3.cv.height;
+    if (width !== stats.width || height !== stats.height || t - previousPaint > 2000) {
+      sampleStart = previousPaint = t; intervals.length = 0;
+      stats.width = width; stats.height = height; stats.fps = stats.p95Ms = 0;
+      ui.updateRenderStats();
+      return;
+    }
+    intervals.push(t - previousPaint);
+    previousPaint = t;
+    const elapsed = t - sampleStart;
+    if (elapsed < 1000) return;
+    stats.fps = intervals.length * 1000 / elapsed;
+    intervals.sort((a, b) => a - b);
+    stats.p95Ms = intervals[Math.ceil(intervals.length * 0.95) - 1];
+    sampleStart = t; intervals.length = 0;
+    ui.updateRenderStats();
+  }
   let idleN = 0, uiDt = 0, inputAt = 0;
   for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, function () { inputAt = performance.now(); }, { capture: true, passive: true });
   const isStill = function (g, t) {
     return g.speed === 0 && !g.jumping && !g.pending && !g.draft && !R.interacting && t - inputAt > 600 && !waiting && !R.warmUntil && !R.stats.pendingVisible
-      && !(R.fx && R.fx.length) && !R.hl && !R.cam.fly && !R.overviewJob && !CM.Follow.active() && !CM.Tutorial.active();
+      && !(R.fx && R.fx.length) && !R.hl && !R.cam.fly && !R.v3?.modelsPending && !R.overviewJob && !CM.Follow.active() && !CM.Tutorial.active();
   };
   function frame(t) {
     requestAnimationFrame(frame);
@@ -345,7 +370,7 @@
     const dt = Math.min(0.1, Math.max(0, (t - last) / 1000));
     last = t;
     // 新进度载入中（地图数据已切换到新城市）：暂停模拟与绘制，画面停在载入界面下的最后一帧
-    if (loading) return;
+    if (loading || R.scenePaused || R.contextLost) return;
     const g = CM.game;
     if (g) {
       try { g.update(dt); } catch (e) { console.error(e); }
@@ -362,7 +387,7 @@
     const still = !hold && isStill(g, t);
     idleN = still ? idleN + 1 : 0;
     const paint = !hold && (!still || idleN % 6 === 0);
-    if (paint) { lastTimePaint = t; try { R.render(dt, ui); } catch (e) { console.error(e); } }
+    if (paint) { lastTimePaint = t; try { R.render(dt, ui); if (!R.scenePaused && !R.contextLost) recordPaint(t); } catch (e) { R.suspendScene(e); } }
     // 界面与环境音是低优先级任务：镜头移动时约 20 次/秒，其余时间每帧（dt 累计，不丢时间）
     uiDt += dt;
     if (!R.interacting || uiDt >= 0.05) {
@@ -371,8 +396,6 @@
       uiDt = 0;
     }
     if (paint) R.noteFrameTime(performance.now() - workStarted);   // 暂停期间的空帧不计入画质自适应
-    fpsAcc += dt; fpsN++;
-    if (fpsAcc > 1) { R.stats.fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   }
   // 月结可能跨多帧。阻止修改存档状态的界面操作插入尚未提交的账目。
   for (const ev of ['click', 'input', 'change', 'submit', 'keydown']) {
@@ -398,6 +421,12 @@
   R.cam.zoom = R.cam.tz = 17; R.cam.view = 1; R.cam.t = 1;
   requestAnimationFrame(frame);
   showMenuBg(true);
-  CM.Save.init().then(function () { ui.showStart(); }, function () { ui.showStart(); });
+  const startMenu = function () {
+    ui.showStart();
+    window.dispatchEvent(new Event('metro-ready'));
+  };
+  CM.Save.init().then(startMenu, startMenu).catch(e => {
+    console.error(e); window.dispatchEvent(new Event('metro-failed'));
+  });
   setTimeout(function () { if (CM.prewarmThumbs) CM.prewarmThumbs(document.documentElement.dataset.theme); }, 1500);
 })(window.CM);

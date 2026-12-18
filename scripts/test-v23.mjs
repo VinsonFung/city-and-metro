@@ -13,7 +13,7 @@ for(const [,src]of(await readFile(path.join(root,'index.html'),'utf8')).matchAll
 const C=context.CM,M=C.Metro;
 assert.match(C.CFG.GAME_VERSION,/^[23]\./);assert.ok(C.CFG.RULES_REVISION>=4);
 for(const id of C.MAP_ORDER.filter(id=>id!=='tutorial')){
- const m=C.MAPS[id];assert.equal(m.data.scenarios.length,2,id+' must have two city challenges');
+ const m=C.MAPS[id];assert.equal(m.data.scenarios.length,id==='gz'?4:2,id+' city challenge count');
  for(const t of m.data.scenarios)for(const a of t.anchors||[]){if(Array.isArray(a))assert.ok(m.data.places.some(p=>(Array.isArray(p)?p[0]:p.name)===a[0]),id+' challenge anchor '+a[0]);else assert.ok(a.x>=0&&a.y>=0&&a.x<m.cfg.W&&a.y<m.cfg.H);}
 }
 console.log('PASS city challenges and valid place anchors for all real maps');

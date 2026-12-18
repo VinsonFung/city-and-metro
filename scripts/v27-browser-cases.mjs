@@ -6,6 +6,12 @@ export async function runV27Checks({evaluate:E,send,until,screenshot,delay,task,
  const activate=sel=>E(`(()=>{const button=document.querySelector(${JSON.stringify(sel)});if(!button||button.disabled)throw Error('Cannot activate ${sel}');button.click();return true;})()`);
  const audit=async(label,selector)=>{const r=await E(`(()=>{const out={bad:[],hits:0};for(const e of document.querySelectorAll(${JSON.stringify(selector)})){const s=getComputedStyle(e),r=e.getBoundingClientRect();if(!r.width||!r.height||s.visibility==='hidden'||e.disabled)continue;let a={l:Math.max(0,r.left),t:Math.max(0,r.top),r:Math.min(innerWidth,r.right),b:Math.min(innerHeight,r.bottom)};for(let p=e.parentElement;p;p=p.parentElement){const t=getComputedStyle(p),b=p.getBoundingClientRect();if(/auto|scroll|hidden|clip/.test(t.overflowX)){a.l=Math.max(a.l,b.left);a.r=Math.min(a.r,b.right);}if(/auto|scroll|hidden|clip/.test(t.overflowY)){a.t=Math.max(a.t,b.top);a.b=Math.min(a.b,b.bottom);}}if(a.r-a.l<5||a.b-a.t<5)continue;const n=document.elementFromPoint((a.l+a.r)/2,(a.t+a.b)/2);out.hits++;if(!e.contains(n))out.bad.push({text:e.innerText,by:n?.outerHTML.slice(0,120)});}return out})()`);report.states++;report.hits+=r.hits;if(r.bad.length)throw Error(label+' '+JSON.stringify(r.bad));};
  const close=async()=>{await E('CM.ui.opsApp?.close(null,true);CM.Stats.close();CM.NetMap.close();CM.ui.closeScreen();CM.ui.closePanel(true);true');};
+ if (process.env.CM_V33_ONLY || process.env.CM_MEDIA_ONLY) {
+  const {runV33Checks,runMediaChecks}=await import('./v33-browser-cases.mjs');
+  await (process.env.CM_V33_ONLY?runV33Checks:runMediaChecks)({E,send,until,settle,close,tap});
+  await fs.writeFile(path.join(task,'report.json'),JSON.stringify(report));
+  return;
+ }
  if (process.env.CM_CHENGDU_ONLY) {
   const {runChengduChecks}=await import('./chengdu-browser-cases.mjs');
   await runChengduChecks({E,send,until,settle,close,tap});
@@ -29,7 +35,8 @@ export async function runV27Checks({evaluate:E,send,until,screenshot,delay,task,
  }
  if (process.env.CM_NETWORK_DRAWING_ONLY) {
   const {runNetworkDrawingChecks}=await import("./network-drawing-browser-cases.mjs");
-  await runNetworkDrawingChecks({E,send,until,close,tap,settle});return;
+  report.drawing=await runNetworkDrawingChecks({E,send,until,close,tap,settle});
+  await fs.writeFile(path.join(task,'report.json'),JSON.stringify(report));return;
  }
  if (process.env.CM_SETTLEMENT_ONLY) {
   const {runSettlementChecks}=await import('./settlement-browser-cases.mjs');
@@ -74,7 +81,15 @@ export async function runV27Checks({evaluate:E,send,until,screenshot,delay,task,
   await until('!CM.isLoading() && CM.game?.mapId === "hk" && !CM.game.pending');
   await close();
   await E('CM.game.clock.y=1983; CM.game.clock.m=7; CM.game.econ.funds=1e8; CM.ui.openOpsApp("takeover");true');
-  await until('document.querySelector(".tk-svg [data-stop=hh]") && document.querySelector(".tk-bgc")?.getContext("2d").getImageData(1,1,1,1).data[3] > 0',15000);
+  await until('document.querySelector(".tk-svg [data-stop=hh]") && document.querySelector(".tk-bgc")?.width>0',15000);
+  const accelerated = await E('!!document.querySelector(".tk-bgc").getContext("webgl2")');
+  if (accelerated) {
+    if(!await E('document.querySelector(".tk-bgc").getContext("webgl2").getParameter(0x0D33)>0')) throw Error('No rail map GL context');
+    // Exercise fallback while the user is still picking stops.
+    await E('document.querySelector(".tk-bgc").getContext("webgl2").getExtension("WEBGL_lose_context")?.loseContext();true');
+  }
+  await until('document.querySelector(".tk-bgc")?.getContext("2d")?.getImageData(1,1,1,1).data[3]>0',15000);
+  console.log('PASS rail preview', accelerated ? 'WebGL and Canvas after context loss' : 'Canvas');
   await tap('.tk-svg [data-stop=hh] .tk-p');
   await tap('.tk-svg [data-stop=st] .tk-p');
   await until('document.querySelector(".tk-plan .tk-go button:not(:disabled)")');
@@ -165,7 +180,7 @@ export async function runV27Checks({evaluate:E,send,until,screenshot,delay,task,
      const inland=g.mapId==='hk'?[p.x+3,p.y]:[p.x-Math.sqrt(6.75),p.y-1.5];
      window.borderTest={id:gate.id,inland};
      g.setSpeed(0);
-     ui.setView(false);
+     ui.R.resetView3D();
      R.setUnder(true);
      ui.setLayer('dev');
      ui.flyTo(p.x,p.y,36);

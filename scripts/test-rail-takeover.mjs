@@ -91,7 +91,7 @@ for (const [map, before, open, first, last] of [
     const fast = M.clone(game.net);
     fast.lines[result.lid].speed = 120;
     const grade = M.evaluate(fast, game.net, game.city, game.clock.y);
-    assert.ok(grade.warnings.some(w => w.msg.includes('接管的既有铁路弯道半径')));
+    assert.ok(grade.warnings.some(w => /接管的既有铁路弯道半径|列车在弯道处限速约/.test(w.msg)));
     assert.equal(grade.conflicts.length, 0, JSON.stringify(grade.conflicts.slice(0, 3)));
     game.edit(net => { net.lines[result.lid].speed = 120; });
     assert.equal(game.confirmDraft().ok, true);

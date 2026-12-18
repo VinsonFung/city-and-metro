@@ -179,7 +179,8 @@
     if (sk) { ct = sk.t; ck = sk.k; } else { const st = out.km * 1.3; ct = st / 16 * 60 + 3; ck = st; }
     if (zo === zd) { const st = Math.max(0.4, out.km * 1.3); ct = Math.min(ct, st / 20 * 60 + 2); ck = st; }
     const carMoney = ck * prm.cpk + prm.park;
-    out.car = { min: ct + prm.carAccess * 0.5, drive: ct, park: prm.carAccess * 0.5, km: ck, cost: carMoney, pts: opts.geom ? roadPath(m, zo, zd, P) : null };
+    // 停车取车按方式选择同一口径（CFG.choice.carAccess 全额，v4.1：以前只算一半，导航里开车显得比实际快）；行车时间含路口等灯与拥堵
+    out.car = { min: ct + prm.carAccess, drive: ct, park: prm.carAccess, km: ck, cost: carMoney, pts: opts.geom ? roadPath(m, zo, zd, P) : null };
     // 公交（背景交通）
     const bg = CM.Eras ? CM.Eras.bg(y) : null;
     if (bg && bg.road != null) out.bus = { min: ct * (bg.slow || 1) + bg.wait, wait: bg.wait, name: bg.name, fare: bg.fare, pts: out.car.pts };
@@ -204,7 +205,7 @@
         let gtCar = ct + prm.carAccess + carMoney / vot * 60;
         if (bg) { const sh = bg.share; const tBg = out.bus.min; gtCar = (1 - sh) * gtCar + sh * (tBg + (bg.fare || 0) / vot * 60); }
         const hb = m.habit && m.habit.length === m.Z ? (m.habit[zo] + m.habit[zd]) * 0.5 : 0;
-        out.share = 1 / (1 + Math.exp(prm.theta * (gtM - gtCar - (CFG.habit ? CFG.habit.asc : 0) * hb)));
+        out.share = 1 / (1 + Math.exp(prm.theta * (gtM - gtCar - (CFG.habit ? CFG.habit.asc : 0) * hb - (CFG.choice.metroAsc || 0))));
       }
     }
     // 最快的方式

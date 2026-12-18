@@ -32,6 +32,7 @@
     this.fare = Economy.defaultFare();
     this.cross = {};           // 城市连接：各接驳口的跨境附加费（v2.7），键为设施 id
     this.cur = blankMonth(y, m, this.funds, 0);
+    this.y0 = U.ymIndex(y, m);   // 开局年月（v4.1，资金沉淀核减的宽限期从这里算）
     this.ledger = [];
     this.sat = CFG.economy.startSat;
     this.mods = [];
@@ -163,7 +164,16 @@
     const ym = U.ymIndex(y, m);
     let f = 0.6 + 0.8 * this.sat / 100, mf = 1;
     for (const md of this.mods) if (md.kind === 'grant' && md.until >= ym && (!this.cityAccounts || !md.account)) mf *= md.factor;
-    return this.grantQuota(y, m) * this.fiscalFactor() * f * this.rateFactor() * Math.max(CFG.economy.grantModFloor || 0.6, mf);
+    return this.grantQuota(y, m) * this.fiscalFactor() * f * this.rateFactor() * Math.max(CFG.economy.grantModFloor || 0.6, mf) * this.idleFactor(y, m);
+  };
+  // 资金沉淀核减（v4.1 玩家反馈：中后期钱越攒越多）：一般资金结余超过 idle.m0 个月的基础拨款后，拨款与运营补贴逐步核减，
+  // 到 idle.m1 个月时只发 idle.floor。把钱用在建设、车队和服务上就不受影响；建设专项资金（债券）不计入
+  Economy.prototype.idleMonths = function (y, m) { const q = this.grantQuota(y, m) * this.fiscalFactor(); return q > 0 ? Math.max(0, this.funds) / q : 0; };
+  Economy.prototype.idleFactor = function (y, m) {
+    const I = CFG.economy.idle; if (!I || this.isFree()) return 1;
+    if (this.y0 != null && U.ymIndex(y, m) - this.y0 < (I.grace || 0) * 12) return 1;   // 开局宽限期：开局资金本来就多的地图（伦敦、纽约等）不受影响
+    const r = this.idleMonths(y, m); if (r <= I.m0) return 1;
+    return 1 - (1 - I.floor) * Math.min(1, (r - I.m0) / Math.max(1, I.m1 - I.m0));
   };
   Economy.prototype.grantFor = function (y, m) {
     const total = this.baseGrantFor(y, m);
@@ -179,6 +189,7 @@
     if (this.fisc) list.push({ label: '财力系数（' + (this.fisc.y || y) + ' 年预算）', f: this.fiscalFactor(), kind: 'fisc' });
     list.push({ label: '满意度系数（' + Math.round(this.sat) + '）', f: 0.6 + 0.8 * this.sat / 100, kind: 'sat' });
     if (this.rate) list.push({ label: '履约信誉（' + this.rate.grade + ' 级 · ' + this.rate.score + ' 分）', f: this.rateFactor(), kind: 'corp' });
+    { const fi = this.idleFactor(y, m); if (fi < 1) list.push({ label: '资金沉淀核减（结余约 ' + Math.round(this.idleMonths(y, m)) + ' 个月拨款）', f: fi, kind: 'idle' }); }
     for (const md of this.mods) if (md.kind === 'grant' && md.until >= ym) list.push({ label: md.reason + '（至 ' + Math.floor(md.until / 12) + '年' + (md.until % 12 + 1) + '月）', f: md.factor, kind: 'task' });
     return list;
   };
@@ -225,7 +236,7 @@
     const k = Economy.opsSubRate(), L = this.ledger[this.ledger.length - 1];
     if (!(k > 0) || !L) return 0;
     const gap = (L.ops || 0) - (L.fare || 0);
-    return gap > MONEY_EPS ? gap * k * this.fiscalFactor() : 0;
+    return gap > MONEY_EPS ? gap * k * this.fiscalFactor() * (this.cur ? this.idleFactor(this.cur.y, this.cur.m) : 1) : 0;
   };
   Economy.prototype.startMonth = function (y, m) { this.openMonth(y, m); this.payGrant(y, m); };
   // 封账：记录期末并归档；之后的收支一律记入下一个月
@@ -585,7 +596,7 @@
   Economy.prototype.serialize = function () {
     return { mode: this.mode, funds: this.funds, fare: this.fare, cross: this.cross, cur: this.cur, ledger: this.ledger, sat: this.sat, mods: this.mods, negMonths: this.negMonths, lowSatMonths: this.lowSatMonths, failed: this.failed, satFactors: this.satFactors, lastDay: this.lastDay,
       capex: this.capex, bonds: this.bonds, bondIssued: this.bondIssued, overdue: this.overdue, overdueParts: this.overdueParts || null, overdueMonths: this.overdueMonths, flow: this.flow, bondSeq: this.bondSeq, svc: this._svc == null ? null : this._svc,
-      fisc: this.fisc || null, built: this.built || 0, rate: this.rate || undefined, fareMark: this.fareMark != null ? this.fareMark : undefined, fareAuto: this.fareAuto || undefined, fareNote: this.fareNote || undefined, cityAccounts: this.cityAccounts };
+      y0: this.y0, fisc: this.fisc || null, built: this.built || 0, rate: this.rate || undefined, fareMark: this.fareMark != null ? this.fareMark : undefined, fareAuto: this.fareAuto || undefined, fareNote: this.fareNote || undefined, cityAccounts: this.cityAccounts };
   };
   // 当前账本日期缺失时使用存档时钟。同一条已封账记录还能恢复旧版的月末断点。
   Economy.recoverMonth = function (s, clock) {
@@ -616,6 +627,7 @@
       capex: s.capex || 0, bonds: s.bonds || [], bondIssued: s.bondIssued || {}, overdue: s.overdue || 0, overdueParts: s.overdueParts || null, overdueMonths: s.overdueMonths || 0, flow: s.flow || [], bondSeq: s.bondSeq || 1, built: s.built || 0 });
     for (const id of Object.keys(s.cross || {})) if (Number.isFinite(s.cross[id]) && s.cross[id] >= 0) e.cross[id] = s.cross[id];
     e._svc = s.svc == null ? null : s.svc;
+    e.y0 = s.y0 != null ? s.y0 : (s.ledger && s.ledger.length ? U.ymIndex(s.ledger[0].y, s.ledger[0].m) : null);   // 4.0 及更早的存档按最早的账本月份
     e.fareMark = Number.isFinite(s.fareMark) ? s.fareMark : null;   // 没调过价（含旧存档）：物价涨幅从开局算起，读档不改变
     const fa = s.fareAuto;
     e.fareAuto = fa && Number.isFinite(fa.idx) && fa.idx > 0 && ['flat', 'inc', 'cap'].every(function (k) { return Number.isFinite(fa[k]) && fa[k] >= 0; }) ? { flat: fa.flat, inc: fa.inc, cap: fa.cap, idx: fa.idx } : null;
@@ -1659,6 +1671,13 @@
       a.push({cycle:g.model.cycles,value});s.values.set(t.id,a.slice(-3));
     }
   };
+  // 复核的各轮结果都在达标一侧（v4.1 玩家反馈：任务卡显示「已达标」，却因为离达标线不够远连续顺延几个月不结算）：
+  // 达成方向一致就按达成结算；未达成时仍按原规则等结果稳定
+  Tasks.prototype.reviewAllMet=function(t,g){
+    const a=this.trafficReviewState(g).values.get(t.id);if(!a||a.length<2)return false;
+    const atMost=t.type==='stationCrowd'||t.type==='zoneCong';
+    return a.every(function(x){return atMost?x.value<=t.target:x.value>=t.target;});
+  };
   Tasks.prototype.reviewSafe=function(t,g){
     const a=this.trafficReviewState(g).values.get(t.id);if(!a||a.length<3)return false;
     const values=a.map(x=>x.value),last=values[values.length-1],spread=Math.max(...values)-Math.min(...values);
@@ -1689,9 +1708,12 @@
     }
     return near;
   };
+  // 跳转合并期间（v3.5 性能，game.js）：只为当月或下月截止的任务预先复核，其余到截止月或跳转结束后再复核
+  Tasks.jumpLag=function(g){return !!(g.jumping&&g.jumping.months>=3);};
   Tasks.prototype.prepareTrafficReviews=function(g){
     if(!g.model.trafficReady())return;
-    for(const t of this.active)if(t.evaluatedYM!==g.ym()&&['zoneCong','stationCrowd','ridership','facShare'].includes(t.type)){
+    const lag=Tasks.jumpLag(g),ym=g.ym();
+    for(const t of this.active)if(t.evaluatedYM!==g.ym()&&['zoneCong','stationCrowd','ridership','facShare'].includes(t.type)&&!(lag&&t.deadline&&U.ymIndex(t.deadline[0],t.deadline[1])>ym+1)){
       const basis=Tasks.basisOf(t);if(!g.model.trafficVerified(basis)&&this.nearTrafficThreshold(t,g,this.evaluate(t,g))&&!this.reviewSafe(t,g))this.startTrafficReview(t,g);
     }
   };
@@ -1702,7 +1724,8 @@
   //    地点还没开放时等开放再发（截止相应顺延）；
   //  · 动态任务期限按 dynScale 缩短（不少于 dynMin 个月）；
   //  · 上手阶段（Tasks.ramp：开局头 rampYears 年、线网不到 rampStations 座车站）动态任务的目标降低，不出拥堵与收支类任务
-  Tasks.PACE = { maxActive: 3, histWindow: 36, minLeft: 12, histLate: 24, dynScale: 0.75, dynMin: 12, rampYears: 8, rampStations: 16 };
+  //  · 开局头一年发布的历史参考任务期限至少 minLeftStart 个月（v4.1 玩家反馈：晚开局时一上来就挂出只剩几个月的任务，修不完就失败）
+  Tasks.PACE = { maxActive: 3, histWindow: 36, minLeft: 12, minLeftStart: 24, histLate: 24, dynScale: 0.75, dynMin: 12, rampYears: 8, rampStations: 16 };
   // 动态任务结束后的冷却（v3.4 玩家反馈：任务不要重复）：同一地点或设施完成或失败后 10 年不再发（失败的原样再发也算重复），同名的片区（几个小区同叫
   // 「某某街道一带」）一并算；同类任务完成后 1 年、失败后 2 年
   Tasks.COOL = { place: [120, 120], type: [12, 24] };
@@ -1803,6 +1826,7 @@
     const local = (a, filter) => this.active.filter(t => filter(t) && account(t) === a);
     const full = a => local(a, t => t.kind !== 'opt').length >= P.maxActive;
     if (this.startYM == null) this.startYM = U.ymIndex(g.startYear || CFG.START.y, 1);
+    if (g.noTasks) return out;   // 自由建造关闭任务（v4.1）：不发布、不考核任何任务与可选挑战
     // 发布历史参考任务（节奏见 Tasks.PACE）。等待中的记在 issued['hw:id']（开始等待的月份，随存档保存）
     for (const h of D.histTasks) {
       if (this.issued[h.id]) continue;
@@ -1822,7 +1846,8 @@
       }
       this.issued[h.id] = 1; delete this.issued['hw:' + h.id];
       const t = Object.assign({ kind: 'hist', status: 'active', issuedAt: [y, m], streak: 0 }, JSON.parse(JSON.stringify(tp)));
-      if (dl0 < ym + P.minLeft) { t.deadline = ymPair(ym + P.minLeft); t.delayNote = '排队或等地点开放后才发布，期限顺延到 ' + t.deadline[0] + ' 年 ' + t.deadline[1] + ' 月（原为 ' + h.deadline[0] + ' 年 ' + h.deadline[1] + ' 月）'; }
+      const early = ym - this.startYM < 12, minL = early ? Math.max(P.minLeft, P.minLeftStart || 0) : P.minLeft;
+      if (dl0 < ym + minL) { t.deadline = ymPair(ym + minL); t.delayNote = (early ? '开局时离史实期限已不远' : '排队或等地点开放后才发布') + '，期限顺延到 ' + t.deadline[0] + ' 年 ' + t.deadline[1] + ' 月（原为 ' + h.deadline[0] + ' 年 ' + h.deadline[1] + ' 月）'; }
       t.reward = t.reward * g.econ.costIndex(y);
       Tasks.prepare(t, g, true);
       this.active.push(t);
@@ -1972,11 +1997,13 @@
       if(!fareOnly&&['zoneCong','stationCrowd','ridership','facShare'].includes(t.type)){
         const near=this.nearTrafficThreshold(t,g,ev),basis=Tasks.basisOf(t);
         if(near&&!g.model.trafficVerified(basis)&&!this.reviewSafe(t,g)){
+          // 跳转合并期间、还没到截止月：不为它多算复核，保留进度，跳转结束后（taskRecheckYM）或截止月再判定
+          if(Tasks.jumpLag(g)&&!due){g.taskRecheckYM=ym;t.graced='跳转中接近达标线，结束后再复核';continue;}
           this.startTrafficReview(t,g);
           if(!g.model.reviewComplete(basis)){g.taskRecheckYM=ym;t.graced='交通目标正在复核，暂不奖惩';continue;}
           // Strict stability or a clear margin outside recent variation permits a decision.
           // 最多顺延 3 个月：结果一直在门槛附近时按当前结果结算，任务不会无限挂着，也不会每月多算一轮复核
-          if(!this.reviewSafe(t,g)&&(t.graceN=(t.graceN||0)+1)<=3){
+          if(!this.reviewSafe(t,g)&&!(ev.ok&&this.reviewAllMet(t,g))&&(t.graceN=(t.graceN||0)+1)<=3){
             if(ym>=U.ymIndex(t.deadline[0],t.deadline[1])){const n=ym+1;t.deadline=[Math.floor(n/12),n%12+1];}
             t.graced='交通结果仍有波动，保留进度并顺延到期评估';continue;
           }

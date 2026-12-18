@@ -56,6 +56,9 @@
     M({ id: 'gen-steel', name: '不锈钢 B 型车', short: 'B 型车', from: 1968, to: 2015, cap: 250, price: 300, ops: 1, kmh: 80, look: 'steel', desc: '车宽 2.8 m 的标准地铁车' }),
     M({ id: 'gen-a', name: '大运量 A 型车', short: 'A 型车', from: 1985, to: 9999, cap: 310, price: 420, ops: 0.96, kmh: 80, look: 'white', desc: '车宽 3 m、每节 5 对车门的大运量车' }),
     M({ id: 'gen-eco', name: '节能变频车', short: '节能车', from: 2008, to: 9999, cap: 300, price: 460, ops: 0.85, kmh: 100, look: 'paint', desc: '永磁电机与再生制动，运营费用低' }),
+    // 市域快线（v4.1 玩家建议：各城都能修 160 km/h 的市域线）：只在线路运行速度高于 120 km/h 时推荐
+    M({ id: 'gen-rapid140', name: '市域快线列车（140 km/h）', short: '市域 140', from: 2005, to: 9999, cap: 260, price: 470, ops: 0.95, max: 8, kmh: 140, fastStock: true, look: 'future', desc: '站距大的市域快线用，最高 140 km/h' }),
+    M({ id: 'gen-rapid160', name: '市域 D 型车（160 km/h）', short: '市域 160', from: 2016, to: 9999, cap: 250, price: 500, ops: 0.92, max: 8, kmh: 160, fastStock: true, look: 'future', desc: '市域快线用的 D 型车，最高 160 km/h；站距大、弯道缓的区段才开得出速度' }),
     M({ id: 'gen-auto', name: '全自动无人驾驶车', short: '无人驾驶车', from: 2025, to: 9999, cap: 320, price: 540, ops: 0.75, kmh: 120, look: 'future', desc: '无人驾驶、贯通客室，运营费用最低' }),
     // 广州
     M({ id: 'gz-a1', maps: ['gz', 'gf'], name: '广州地铁 A1 型（西门子）', short: 'A1 型', from: 1995, to: 2004, cap: 310, price: 560, ops: 0.97, max: 6, look: 'white', desc: '1 号线引进车，白色车身配线路色带' }),
@@ -143,6 +146,9 @@
     M({ id: 'tk-n1000', maps: ['tk'], name: '东京地铁 1000 系（复古涂装）', short: '新 1000 系', from: 2012, to: 2017, cap: 220, price: 360, ops: 0.86, max: 6, look: 'paint', lookX: { body: '#f2b100', band: '#3a3634' }, desc: '银座线的复古黄色新车' }),
     M({ id: 'tk-13000', maps: ['tk'], name: '东京地铁 13000 系', short: '13000 系', from: 2016, to: 9999, cap: 250, price: 400, ops: 0.84, look: 'paint', desc: '日比谷线的新车' }),
     // 成都：1、2 号线 B 型车，随后开放 A 型车、机场快车与全自动列车。
+    M({ id: 'qd-b', maps: ['qd'], name: '青岛地铁 B 型车（2、3 号线）', short: '青岛 B 型', from: 2014, to: 9999, cap: 250, price: 360, ops: 0.92, max: 6, look: 'whiteNew', lookX: { band: '#0098d8' }, desc: '2015 年 3 号线通车时的 6 节 B 型车，2 号线也用同类车型' }),
+    M({ id: 'qd-fast', maps: ['qd'], name: '120 km/h 快线列车（11、13 号线）', short: '青岛快线', from: 2017, to: 9999, cap: 250, price: 420, ops: 0.95, max: 4, kmh: 120, look: 'paint', lookX: { band: '#7ac143' }, desc: '通往鳌山卫和西海岸南部的 11、13 号线用的 4 节 B 型车，站距大、速度快' }),
+    M({ id: 'qd-8', maps: ['qd'], name: '8 号线跨海快车', short: '8 号线快车', from: 2019, to: 9999, cap: 260, price: 480, ops: 0.9, max: 6, kmh: 120, look: 'future', lookX: { band: '#e5007f' }, desc: '2020 年从海底穿过胶州湾北部、通往胶东机场的 8 号线用的 6 节 B 型车（车型数据为近似）' }),
     M({ id: 'cd-b', maps: ['cd'], name: '成都地铁 B 型车（1、2 号线）', short: '成都 B 型', from: 2008, to: 9999, cap: 250, price: 360, ops: 0.92, max: 6, look: 'whiteNew', lookX: { band: '#2a66c2' }, desc: '2010 年 1 号线通车时的 6 节 B 型车，2 号线也用同一车型' }),
     M({ id: 'cd-a', maps: ['cd'], name: '成都地铁 A 型车', short: '成都 A 型', from: 2014, to: 9999, cap: 310, price: 400, ops: 0.88, max: 8, look: 'whiteNew', lookX: { band: '#e4007f' }, desc: '3、4、7 号线以后的大运量 A 型车，7 号线环线为 8 节编组' }),
     M({ id: 'cd-a18', maps: ['cd'], name: '18 号线 A 型快车', short: '18 号线快车', from: 2019, to: 9999, cap: 300, price: 480, ops: 0.9, max: 8, kmh: 120, look: 'paint', lookX: { band: '#00578a' }, desc: '通往天府新区与天府国际机场的 18 号线用的 8 节 A 型车，站距大、速度快' }),
@@ -225,13 +231,13 @@
   F.recommend = function (mapId, y, need, sys) {
     sys ??= systemConfig(mapId)?.def;
     const a = F.available(mapId, y, sys);
-    if (need > 80) { const fast = a.find(m => m.kmh >= need); if (fast) return fast; }
+    if (need > 80) { const fast = a.find(m => m.kmh >= need && !m.id.startsWith('gen-rapid')) || a.find(m => m.kmh >= need); if (fast) return fast; }
     return a.find(m => !m.fastStock) || F.eraModel(mapId, y, sys);
   };
   F.speedOpen = function (mapId, y, kmh, sys) {
     const S = systemConfig(mapId);
     sys ??= S?.def;
-    const max = S?.[sys]?.maxKmh || 120;
+    const max = S?.[sys]?.maxKmh || 160;
     if (kmh > max) return { ok: false, year: null, hidden: true };
     if (kmh <= 80 || F.available(mapId, y, sys).some(m => m.kmh >= kmh)) return { ok: true };
     const later = F.upcoming(mapId, y, sys).find(m => m.kmh >= kmh);
@@ -731,25 +737,96 @@
   };
 
   // ---------------- 车型侧视图（购车界面） ----------------
+  // 按车体型式（v3.6，见 FORM）：地铁与双层车画两节车厢，轻轨画一辆斜头铰接车，有轨电车画一辆多模块低地板车，胶轮车画两辆圆头短车，跨座式单轨画两辆骑在轨道梁上的车（v3.8），蒸汽列车画机车与一节客车
   F.sideSVG = function (m, line, w) {
-    const L = m.look, pick = function (c) { return c === 'line' ? line : c; }, body = pick(L.body), band = pick(L.band), roof = pick(L.roof), W = w || 168, H = 40;
-    const mono = F.formOf(m).id === 'mono';
+    const L = m.look, fm = F.formOf(m), pick = function (c) { return c === 'line' ? line : c; }, body = pick(L.body), band = pick(L.band), roof = pick(L.roof), W = 168, H = 40;
     const ends = { early: 'square', classic: 'round', modern: 'square', current: 'round', future: 'pointed' }[L.era] || 'round';
-    const car = function (x, first) {
-      const cw = 74, r = ends === 'round' ? 7 : 3;
-      let s = '<rect x="' + x + '" y="9" width="' + cw + '" height="22" rx="' + r + '" fill="' + body + '" stroke="#1f2731" stroke-width="0.8"/>';
-      s += '<rect x="' + (x + 1) + '" y="7" width="' + (cw - 2) + '" height="3.5" rx="1.5" fill="' + roof + '"/>';
-      if (L.era === 'early') s += '<rect x="' + (x + 12) + '" y="4.5" width="' + (cw - 24) + '" height="3" rx="1" fill="' + roof + '"/>';
-      s += '<rect x="' + (x + 2) + '" y="' + (L.era === 'current' ? 13 : 22) + '" width="' + (cw - 4) + '" height="' + (L.era === 'current' ? 8 : 3) + '" fill="' + band + '" opacity="' + (L.era === 'future' ? 0.9 : 1) + '"/>';
-      for (let i = 0; i < 4; i++) s += '<rect x="' + (x + 6 + i * 17) + '" y="13" width="10" height="6" rx="1" fill="#2b3a4a" opacity="0.85"/>';
-      for (const fx of [0.3, 0.7]) s += '<rect x="' + (x + cw * fx - 3) + '" y="13" width="6" height="16" fill="none" stroke="#1f2731" stroke-width="0.5" opacity="0.6"/>';
-      if (!mono) s += '<rect x="' + (x + 8) + '" y="31" width="14" height="3" rx="1" fill="#39424d"/><rect x="' + (x + cw - 22) + '" y="31" width="14" height="3" rx="1" fill="#39424d"/>';
-      if (first && ends === 'pointed') s += '<path d="M' + (x + cw) + ' 9 Q' + (x + cw + 10) + ' 14 ' + (x + cw + 8) + ' 31 L' + (x + cw) + ' 31 Z" fill="' + body + '" stroke="#1f2731" stroke-width="0.8"/>';
-      if (first) s += '<rect x="' + (x + cw - 5) + '" y="12" width="4" height="7" rx="1" fill="#2b3a4a"/>';
+    const GL = '#2b3a4a', ST = ' stroke="#1f2731" stroke-width="0.8"';
+    const rect = function (x, y, w, h, rx, fill, extra) { return '<rect x="' + (+x).toFixed(1) + '" y="' + y + '" width="' + (+w).toFixed(1) + '" height="' + h + '"' + (rx ? ' rx="' + rx + '"' : '') + ' fill="' + fill + '"' + (extra || '') + '/>'; };
+    const panto = function (x, y) { return '<path d="M' + (x - 6) + ' ' + y + ' L' + (x + 3) + ' ' + (y - 5) + ' L' + (x - 3) + ' ' + (y - 9) + ' M' + (x - 7) + ' ' + (y - 9) + ' L' + (x + 1) + ' ' + (y - 9) + '" fill="none" stroke="#2f353c" stroke-width="1"/>'; };
+    const car = function (x, first, deck, pan) {
+      const cw = 74, r = ends === 'round' ? 7 : 3, y0 = deck ? 4 : 9, hh = deck ? 27 : 22;
+      let s = rect(x, y0, cw, hh, r, body, ST);
+      s += rect(x + 1, y0 - 2, cw - 2, 3.5, 1.5, roof);
+      if (L.era === 'early') s += rect(x + 12, y0 - 4.5, cw - 24, 3, 1, roof);
+      if (pan) s += panto(x + 24, y0 - 2);
+      if (deck) {   // 双层车：上下两排车窗、两层之间一道色带
+        s += rect(x + 2, 16.5, cw - 4, 2.5, 0, band);
+        for (const wy of [8, 21]) for (let i = 0; i < 5; i++) s += rect(x + 5 + i * 13.5, wy, 9, 5, 1, GL, ' opacity="0.85"');
+      } else {
+        s += rect(x + 2, L.era === 'current' ? 13 : 22, cw - 4, L.era === 'current' ? 8 : 3, 0, band, ' opacity="' + (L.era === 'future' ? 0.9 : 1) + '"');
+        for (let i = 0; i < 4; i++) s += rect(x + 6 + i * 17, 13, 10, 6, 1, GL, ' opacity="0.85"');
+      }
+      for (const fx of fm.doors) s += rect(x + cw * fx - 3, deck ? 17 : 13, 6, deck ? 13 : 16, 0, 'none', ' stroke="#1f2731" stroke-width="0.5" opacity="0.6"');
+      if (fm.rubber) { for (const wx of [x + 15, x + cw - 15]) s += '<circle cx="' + wx + '" cy="32.6" r="2.6" fill="#15181b"/>'; }
+      else s += rect(x + 8, 31, 14, 3, 1, '#39424d') + rect(x + cw - 22, 31, 14, 3, 1, '#39424d');
+      if (first && ends === 'pointed') s += '<path d="M' + (x + cw) + ' 9 Q' + (x + cw + 10) + ' 14 ' + (x + cw + 8) + ' 31 L' + (x + cw) + ' 31 Z" fill="' + body + '"' + ST + '/>';
+      if (first) s += rect(x + cw - 5, deck ? 7 : 12, 4, 7, 1, GL);
       return s;
     };
-    const track = mono ? '<rect x="0" y="29" width="' + W + '" height="8" fill="#b9bfc6"/>' : '<line x1="0" y1="35.5" x2="' + W + '" y2="35.5" stroke="#9aa5b2" stroke-width="1"/>';
-    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" aria-hidden="true">' + track + car(4, false) + car(82, true) + '</svg>';
+    let s = '';
+    if (fm.id === 'lrv') {
+      // 高地板铰接轻轨车：一辆车（一段或两段），两头斜面大窗，车底露出转向架，车顶受电弓
+      const n = Math.max(1, Math.min(2, fm.sec || 1)), x0 = 4, x1 = 164, sw = (x1 - x0 - (n - 1) * 4) / n;
+      for (let i = 0; i < n; i++) {
+        const a = x0 + i * (sw + 4), b = a + sw, lf = i === 0, rt = i === n - 1;
+        s += '<path d="M' + a + ' 30 L' + a + ' ' + (lf ? 20 : 10) + (lf ? ' L' + (a + 7) + ' 10' : '') + ' L' + (rt ? b - 7 : b) + ' 10' + (rt ? ' L' + b + ' 20' : '') + ' L' + b + ' 30 Z" fill="' + body + '"' + ST + '/>';
+        s += rect(a + (lf ? 7 : 1), 8.5, sw - (lf ? 7 : 1) - (rt ? 7 : 1), 2, 1, roof);
+        s += rect(a + 1, L.era === 'current' ? 12.5 : 23, sw - 2, L.era === 'current' ? 8 : 2.5, 0, band);
+        if (lf) s += '<path d="M' + (a + 1) + ' 19.5 L' + (a + 7.5) + ' 11 L' + (a + 11) + ' 11 L' + (a + 11) + ' 19.5 Z" fill="' + GL + '"/>';
+        if (rt) s += '<path d="M' + (b - 1) + ' 19.5 L' + (b - 7.5) + ' 11 L' + (b - 11) + ' 11 L' + (b - 11) + ' 19.5 Z" fill="' + GL + '"/>';
+        const ws = a + (lf ? 14 : 5), we = b - (rt ? 14 : 5), nw = Math.max(2, Math.round((we - ws) / 15));
+        for (let k = 0; k < nw; k++) s += rect(ws + k * (we - ws) / nw + 1, 13, (we - ws) / nw - 4, 6, 1, GL, ' opacity="0.85"');
+        for (const fx of fm.doors) s += rect(a + sw * fx - 3, 13, 6, 16, 0, 'none', ' stroke="#1f2731" stroke-width="0.5" opacity="0.6"');
+        if (i < n - 1) s += rect(b, 12, 4, 17, 0, '#3b4148');
+      }
+      for (const bx of n > 1 ? [x0 + 10, x0 + sw + 2, x1 - 22] : [x0 + 14, x1 - 26]) s += rect(bx, 30.5, 12, 3.5, 1, '#39424d');
+      if (fm.panto) s += panto(n > 1 ? x0 + sw - 6 : 84, 8.5);
+    } else if (fm.id === 'tram') {
+      // 低地板多模块有轨电车：车身贴近轨面、落地大窗、模块间折棚、裙边色带、车顶设备舱、两头圆弧大窗
+      const n = Math.max(3, Math.min(7, fm.sec || 5)), x0 = 4, x1 = 164, mw = (x1 - x0 - (n - 1) * 2.5) / n;
+      s += rect(x0, 12, x1 - x0, 21, 9, body, ST);
+      for (let i = 0; i < n; i++) {
+        const a = x0 + i * (mw + 2.5), lf = i === 0, rt = i === n - 1;
+        if (i % 2 === 0) s += rect(a + mw * .2, 9.5, mw * .6, 3, 1, roof === body ? '#c9ced4' : roof);
+        s += rect(a + (lf ? 9 : 2), 15, mw - (lf ? 9 : 2) - (rt ? 9 : 2), 10, 1.5, GL, ' opacity="0.85"');
+        s += rect(a + mw * fm.doors[0] - 3, 15, 6, 17, 0, 'none', ' stroke="#1f2731" stroke-width="0.5" opacity="0.6"');
+        if (i < n - 1) s += rect(a + mw, 13, 2.5, 19, 0, '#3b4148');
+      }
+      s += rect(x0 + 1, 29.5, x1 - x0 - 2, 2.5, 1, band);
+      s += '<path d="M' + (x0 + 1.5) + ' 25 Q' + (x0 + 1.5) + ' 14 ' + (x0 + 8) + ' 13.5 L' + (x0 + 8) + ' 25 Z" fill="' + GL + '"/><path d="M' + (x1 - 1.5) + ' 25 Q' + (x1 - 1.5) + ' 14 ' + (x1 - 8) + ' 13.5 L' + (x1 - 8) + ' 25 Z" fill="' + GL + '"/>';
+      if (fm.panto) s += panto(x0 + Math.floor(n / 2) * (mw + 2.5) + mw / 2, 12);
+    } else if (fm.id === 'apm') {
+      // 胶轮全自动车：两辆短车，两端整面圆弧玻璃、环绕大窗，下面是胶轮
+      for (const x of [16, 88]) {
+        const cw = 64;
+        s += rect(x, 9, cw, 21, 10, body, ST) + rect(x + 10, 7, cw - 20, 3, 1.5, roof);
+        s += rect(x + 2, 12, cw - 4, 11, 5, GL, ' opacity="0.85"') + rect(x + 3, 25, cw - 6, 2.5, 1, band);
+        for (const fx of fm.doors) s += rect(x + cw * fx - 3, 12, 6, 17, 0, 'none', ' stroke="#f2f4f6" stroke-width="0.6" opacity="0.8"');
+        for (const wx of [x + 13, x + cw - 13]) s += '<circle cx="' + wx + '" cy="32" r="3" fill="#15181b"/>';
+      }
+      s += rect(0, 34.5, W, 2.5, 0, '#c3c9cf');   // 导向轨道梁
+    } else if (fm.id === 'mono') {
+      // 跨座式单轨：两辆圆头车骑在一根轨道梁上，车底裙板包住梁的上部
+      s += rect(0, 27, W, 9, 0, '#b9bfc6', ' stroke="#8d96a0" stroke-width="0.6"');   // 轨道梁
+      for (const x of [6, 86]) {
+        const cw = 76, first = x > 50;
+        s += rect(x, 6, cw, 25, 8, body, ST) + rect(x + 8, 4, cw - 16, 3, 1.5, roof);
+        s += rect(x + 1.5, 24, cw - 3, 7, 2, band);   // 裙板
+        for (let i = 0; i < 4; i++) s += rect(x + 9 + i * 15.5, 10, 10, 7, 1.5, GL, ' opacity="0.85"');
+        for (const fx of fm.doors) s += rect(x + cw * fx - 3, 10, 6, 14, 0, 'none', ' stroke="#1f2731" stroke-width="0.5" opacity="0.6"');
+        s += '<path d="M' + (first ? x + cw - 1.5 : x + 1.5) + ' 18 Q' + (first ? x + cw - 1.5 : x + 1.5) + ' 9 ' + (first ? x + cw - 8 : x + 8) + ' 8.5 L' + (first ? x + cw - 8 : x + 8) + ' 18 Z" fill="' + GL + '"/>';
+      }
+    } else if (fm.id === 'steam') {
+      // 蒸汽列车：前面是水柜式蒸汽机车（锅炉、烟囱、汽包、司机室、动轮），后面一节木质客车
+      s += car(4, false, false, false);
+      const g = '#2d4a37', bk = '#1d2124';
+      s += rect(84, 26, 78, 3.5, 0, bk) + rect(100, 13, 50, 11, 5.5, g, ST) + rect(147, 12.5, 9, 12, 2, bk) + rect(150.5, 4, 5, 9.5, 1, bk);
+      s += '<circle cx="124" cy="13" r="3.2" fill="' + g + '"/>' + rect(104, 18, 40, 8, 1.5, g) + rect(86, 8, 19, 19, 1, g, ST) + rect(85, 6.5, 21, 2.5, 1, bk) + rect(89, 11, 6, 5, 1, GL);
+      for (const wx of [112, 126]) s += '<circle cx="' + wx + '" cy="30" r="4.6" fill="#2a2c2e" stroke="#555" stroke-width="0.6"/>';
+      s += '<circle cx="147" cy="31.8" r="2.8" fill="#2a2c2e"/>' + rect(160, 24, 3, 5, 0, '#a8322a');
+    } else s += car(4, false, fm.decks === 2, fm.panto) + car(82, true, fm.decks === 2, false);
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + (w || W) + '" height="' + H + '" aria-hidden="true"><line x1="0" y1="35.5" x2="' + W + '" y2="35.5" stroke="#9aa5b2" stroke-width="1"/>' + s + '</svg>';
   };
 
   // ================= 界面 =================
@@ -845,7 +922,7 @@
         h('li', null, '买车按车型与编组整列购买，编组不能超过沿线最小车站的站台长度；车型按城市与年代开放。'),
         h('li', null, '运营按车厢公里计费，老车型与超龄列车更费钱；出售按残值回收（买价的 75% 起逐年折旧，最低 8%）。'),
         h('li', null, '新线与延长按最低服务水平随线配车，费用计入建设；车辆段有闲置列车时先用闲置列车。'),
-        h('li', null, '运行速度：速度越低，允许的转弯半径越小（40 km/h 约 100 m，120 km/h 约 600 m）；高于 80 km/h 的线路要用足够快的车型，运营费用也更高。'),
+        h('li', null, '运行速度是全线最高速度：比不限速半径急的弯道只在弯道处限速（半径 300 m 约 67 km/h，1000 m 约 122 km/h），其他区段照常全速；转弯半径最小 100 m。高于 80 km/h 的线路要用足够快的车型，运营费用也更高；140、160 km/h 适合站距大的市域线。'),
         h('li', null, '运行交路：快车跳过的车站不停车，节省时间但服务变少；区间车集中运力在客流大的一段。各交路分别配车，同一条轨道合计最多 ' + CFG.metro.fMax + ' 列/时，游戏不模拟越行。')));
     }, false, 'info'));
   };
@@ -854,9 +931,9 @@
     const g = this.g(), self = this, MM = CM.Metro, net = g.draft ? g.draft.net : g.net, L = net.lines[lid], cur = MM.lineKmh(L), y = g.clock.y;
     let tight = Infinity; for (const s of MM.lineSegs(net, lid)) { const v = MM.segGeom(net, s, g.city).minRadiusM; if (isFinite(v)) tight = Math.min(tight, v); }
     const ctl = h('div', { class: 'seg-ctl sm' }, CFG.metro.speedGrades.filter(x => !F.speedOpen(g.mapId, y, x.kmh, MM.sysId(L)).hidden).map(function (x) {
-      const minRadius = MM.minRadius({ ...L, speed: x.kmh });
-      const open = F.speedOpen(g.mapId, y, x.kmh, MM.sysId(L)), over = isFinite(tight) && tight < minRadius, on = cur === x.kmh;
-      const tip = x.kmh + ' km/h：最小转弯半径 ' + minRadius + ' m，运营成本 ×' + x.ops.toFixed(2) + (x.track ? '，轨道造价附加 ' + Math.round(x.track * 100) + '%' : '') + (open.ok ? '' : '；需要最高速度不低于 ' + x.kmh + ' km/h 的车型' + (open.year ? '（' + open.year + ' 年起开放）' : '')) + (over ? '；本线最急处约 ' + Math.round(tight) + ' m，要先放缓弯道' : '');
+      const fullR = MM.fullSpeedRadius({ ...L, speed: x.kmh });
+      const open = F.speedOpen(g.mapId, y, x.kmh, MM.sysId(L)), on = cur === x.kmh;
+      const tip = x.kmh + ' km/h：半径小于约 ' + fullR + ' m 的弯道处限速，运营成本 ×' + x.ops.toFixed(2) + (x.track ? '，轨道造价附加 ' + Math.round(x.track * 100) + '%' : '') + (open.ok ? '' : '；需要最高速度不低于 ' + x.kmh + ' km/h 的车型' + (open.year ? '（' + open.year + ' 年起开放）' : ''));
       return h('button', { class: on ? 'on' : '', disabled: on || open.ok ? null : true, 'data-tip': tip, 'data-silent': '1', onclick: function () {
         if (on) return;
         const r = g.edit(function (n) { const l = n.lines[lid]; if (!l) return { error: '线路不存在' }; if (x.kmh === 80) delete l.speed; else l.speed = x.kmh; });
@@ -865,7 +942,7 @@
     }));
     const G = MM.speedGrade(L);
     return h('div', { class: 'fo-speed' }, h('div', { class: 'fo-speed-h' }, h('b', { class: 'grow' }, '运行速度'), ctl, h('span', { class: 'tiny muted' }, 'km/h')),
-      h('div', { class: 'tiny muted' }, '最小转弯半径 ' + MM.minRadius(L) + ' m' + (isFinite(tight) ? ' · 本线最急处约 ' + Math.round(tight) + ' m' : '') + ' · 运营成本 ×' + G.ops.toFixed(2)));
+      h('div', { class: 'tiny muted' }, '半径小于约 ' + MM.fullSpeedRadius(L) + ' m 的弯道处限速' + (isFinite(tight) ? ' · 本线最急处约 ' + Math.round(tight) + ' m（限速约 ' + MM.curveKmh(tight) + ' km/h）' : '') + ' · 运营成本 ×' + G.ops.toFixed(2)));
   };
   // 新增或编辑运行交路：选类型、区间与停靠站，预览用时后保存
   UI.prototype.showServiceEditor = function (lid, id) {

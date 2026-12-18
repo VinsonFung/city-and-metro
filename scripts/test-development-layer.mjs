@@ -15,7 +15,8 @@ for(const [,src]of(await readFile(new URL('index.html',root),'utf8')).matchAll(/
   vm.runInContext(await readFile(new URL(src,root),'utf8'),context,{filename:src});if(src==='js/save.js')break;
 }
 vm.runInContext(await readFile(new URL('js/settings.js',root),'utf8'),context,{filename:'js/settings.js'});
-vm.runInContext(await readFile(new URL('js/render.js',root),'utf8'),context,{filename:'js/render.js'});
+for(const src of ['js/vendor/three/three.min.js','js/render-core.js','js/render.js','js/view3d.js'])
+  vm.runInContext(await readFile(new URL(src,root),'utf8'),context,{filename:src});
 context.document={createElement:name=>{assert.equal(name,'canvas');return canvas();}};
 const C=context.CM,M=C.Metro;C.useMap('tutorial');const g=C.Game.create({mode:'free',tutorial:true,seed:20000101});
 let net;
@@ -31,18 +32,26 @@ for(let b=0;b<g.startBase.d.length;b++)g.startBase.d[b]=Math.max(0,g.startBase.d
 g.eraBase=JSON.parse(JSON.stringify(g.startBase));g.city.version++;
 const before=JSON.stringify(g.serialize());
 const R=new C.Renderer(canvas());R.game=g;R.w=800;R.h=600;R.cam.cx=24;R.cam.cy=20;R.cam.zoom=R.cam.tz=12;R.overviewStale=false;R.agentsOn=false;
-R.resize=()=>{};R.updateCamera=()=>R.computeTransform();R.syncFacModels=()=>{};R.markDirty=()=>{};R.rasterLevel=()=>0;R.prefetch=()=>{};
+R.resize=()=>{};R.updateCamera=()=>R.computeTransform();R.syncFacModels=()=>{};R.markDirty=()=>{};
 for(const name of Object.getOwnPropertyNames(C.Renderer.prototype))if(name.startsWith('draw'))R[name]=()=>{};
-C.R=R;
+// Keep the real perspective projection and capture uploads before GPU rasterization.
+const T=context.THREE;
+R.v3={
+  camera:new T.PerspectiveCamera(35,1,.05,2000),pv:new T.Matrix4(),pvi:new T.Matrix4(),
+  p3:[],p3i:[],frustum:new T.Frustum(),setupCamera:C.View3D.prototype.setupCamera,
+  usable:()=>true,show(){},frame(){},stats:{},
+  overlay(name,cv){if(name==='heat') draws.push(cv);}
+};
+C.GroundGL={};C.R=R;
 let cases=0;
-for(const view of [0,1])for(const basis of ['era','start'])for(const mode of ['pop','jobs','land','pull']){
-  R.cam.view=R.cam.t=view;R.layer='dev';R.layerFade=1;R.layerOpt.devB=basis;R.layerOpt.devK=mode;draws.length=0;
+for(const pitch of [48,77])for(const basis of ['era','start'])for(const mode of ['pop','jobs','land','pull']){
+  R.cam.view=R.cam.t=1;R.cam.pitch=pitch;R.layer='dev';R.layerFade=1;R.layerOpt.devB=basis;R.layerOpt.devK=mode;draws.length=0;
   R.render(1/60,null);
-  assert.ok(R.heat&&draws.includes(R.heat),`${view?'2.5D':'2D'} ${basis}/${mode}: heat overlay must reach the frame canvas`);
+  assert.ok(R.heat&&draws.includes(R.heat),`3D ${pitch}° ${basis}/${mode}: heat overlay must reach the frame canvas`);
   const coloured=R.heat.pixels?.some((v,i)=>i%4===3&&v>0);assert.ok(coloured,`${basis}/${mode}: expected non-empty development colours`);
   const cached=R.heat;R.layer='none';R.render(1/60,null);R.layer='dev';draws.length=0;R.render(1/60,null);
   assert.ok(draws.includes(cached),`${basis}/${mode}: cached overlay must draw after reopening`);
   cases++;
 }
 assert.equal(JSON.stringify(g.serialize()),before,'Viewing layers must not alter progress');
-console.log('PASS development layer: '+cases+' 2D/2.5D, basis and metric combinations draw non-empty overlays; cached reopening and progress preservation');
+console.log('PASS development layer: '+cases+' 3D pitch, basis and metric combinations draw non-empty overlays; cached reopening and progress preservation');

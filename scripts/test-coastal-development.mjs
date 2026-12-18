@@ -8,7 +8,7 @@ scope.window = scope;
 vm.createContext(scope);
 const load = async file => vm.runInContext(await readFile(new URL(file, root), 'utf8'), scope, { filename: file });
 for (const [, file] of (await readFile(new URL('index.html', root), 'utf8')).matchAll(/<script src="([^"]+)"/g)) {
-  if (/^js\/(?:util|config|accessibility|geo(?:_\w+|-index)?|data_\w+|terminals|traits|maps|facility|eras|city|metro|sim|bgnet|economy|taskplans|milestones|render|bgtransit)\.js$/.test(file)) await load(file);
+  if (/^js\/(?:util|config|accessibility|geo(?:_\w+|-index)?|data_\w+|terminals|traits|maps|facility|eras|city|metro|sim|bgnet|economy|taskplans|milestones|road-plan|bgtransit)\.js$/.test(file)) await load(file);
 }
 const C = scope.CM, T = C.Tasks;
 assert.ok(C.CFG.RULES_REVISION >= 17);
@@ -68,49 +68,47 @@ decline.decline(g, decline.offerMonthly(g)[0].task.id);
 assert.ok(!decline.offerCands(g).some(t => t.type === 'fiscal'));
 console.log('PASS fiscal eligibility, publication, acceptance, three-month settlement and decline cooldown');
 
-const renderer = Object.create(C.Renderer.prototype);
+const roads = C.RoadPlan;
 const way = (g, ...p) => ({ g, p, bbox: C.Geo.bbox(p) });
 const long = way(0, 0, 1, 3, 1), bridge = way(1, 0, 1, 3, 1), tunnel = way(2, 0, 1, 3, 1);
 const inlet = way(0, 0, 0, 3, 0);
 const coast = {
-  FS: 4, FW: 24, FH: 16, terrainYear: 2000, terrainVer: 1, wsdf: true, roadReclaimMask: null,
+  W: 6, H: 4, FS: 4, FW: 24, FH: 16, terrainYear: 2000, terrainVer: 1, roadWays: [long,bridge,tunnel,inlet],
   waterDistAt: (x, y) => (y ? x > 1 && x < 2 : x > 1.4 && x < 1.5) ? -0.3 : 0.3,
   roadGroups: [{ flags: 0 }, { flags: 1 }, { flags: 2 }],
 };
-const parts = renderer.roadParts(coast, long);
+const cuts = roads.partitions(coast), parts = cuts.get(0);
 assert.equal(parts.length, 2);
-assert.ok(parts[0].bbox[2] <= 1.051 && parts[1].bbox[0] >= 1.949);
-assert.equal(renderer.roadParts(coast, bridge)[0], bridge);
-assert.equal(renderer.roadParts(coast, tunnel)[0], tunnel);
-assert.equal(renderer.roadParts(coast, inlet)[0], inlet);
+assert.ok(parts[0].p.at(-2) <= 1.051 && parts[1].p[0] >= 1.949);
+for (const id of [1,2,3]) assert.ok(!cuts.has(id), 'Bridges, tunnels and short inlets must remain intact');
 const priorReclaim = C.DATA.reclaim;
 C.DATA.reclaim = [{ year: 2002 }];
-coast.roadReclaimMask = new Uint16Array(coast.FW * coast.FH).fill(60001);
-coast.waterDistAt = x => x > 1 && x < 2 ? -0.08 : 0.3;
-coast.terrainVer++;
-assert.equal(renderer.roadParts(coast, long).length, 2);
-coast.terrainYear = 2002;
-coast.terrainVer++;
-assert.equal(renderer.roadParts(coast, long)[0], long);
+const reclaimed={...coast,reclaimGeom:()=>({mask:new Uint16Array(coast.FW * coast.FH).fill(60001)}),
+  waterDistAt:x => x > 1 && x < 2 ? -0.08 : 0.3};
+const segments=roads.partitions(reclaimed).get(0);
+assert.deepEqual(Array.from(segments,p=>p.zone),[-1,0,-1]);
+const exposed=y=>segments.filter(p=>p.zone<0 || C.DATA.reclaim[p.zone].year<=y);
+assert.equal(exposed(2000).length,2);
+assert.equal(exposed(2002).length,3);
 C.DATA.reclaim = priorReclaim;
-coast.roadReclaimMask = null;
 coast.waterDistAt = () => 0.3;
 coast.terrainVer++;
 coast.roadVersion = 1;
 coast.roadGroups = Array.from({ length: 5 }, () => ({ flags: 0 }));
 coast.roadWays = [way(0, 0, 1, 1, 1), way(1, 1.5, 1, 2, 1), way(2, 1, 1, 1.5, 1), way(3, 2, 1, 3, 1), way(4, 0, 1, 2, 1)];
+for (const w of coast.roadWays) coast.roadGroups[w.g].ways = [w.p];
 coast.roadsBuilt = Uint8Array.of(1, 1, 0, 0, 0);
-assert.deepEqual(Array.from(renderer.roadGaps(coast)), [2]);
+assert.deepEqual(Array.from(roads.visible(coast)), [1,1,1,0,0]);
 assert.deepEqual(Array.from(coast.roadsBuilt), [1, 1, 0, 0, 0]);
 coast.roadsBuilt[1] = 0;
 coast.roadVersion++;
-assert.equal(renderer.roadGaps(coast).size, 0);
+assert.deepEqual(Array.from(roads.visible(coast)), [1,0,0,0,0]);
 console.log('PASS reclaimed shore, permanent water, short inlets, structures and display-only road gaps');
 
 C.useMap('hk');
 const city = new C.City();
 for (const _ of city.generateGen(778291, 1970, { deferGraphs: true })) { /* keep the real geography */ }
-const realParts = city.roadWays.filter(w => city.roadsBuilt[w.g] && renderer.roadParts(city, w)[0] !== w);
+const realParts = city.roadWays.filter((w,i) => city.roadsBuilt[w.g] && roads.partitions(city).has(i));
 assert.ok(realParts.length > 0);
 const history = { city, clock: { y: 1970 }, net: { segments: {} }, year() { return this.clock.y; }, visualRate: () => 3 };
 const piers = C.BgNet.piers(history.year(), city);

@@ -5,7 +5,9 @@
 self.window = self;
 importScripts('util.js', 'config.js', 'accessibility.js');
 self.CM.DATA = {};
-importScripts('geo.js', 'city.js', 'render.js', 'terminals.js', 'sites.js', 'scenery.js');
+importScripts('geo.js', 'city.js', 'road-plan.js', 'render-core.js', 'buildings.js', 'render.js', 'terminals.js');
+// 正式图只读主线程已排好的楼群，不在每个地面块或每个线程重复选址。
+importScripts('native-mesh.js','native-parcels.js','native-estates.js','native-sites.js','site-walks.js','sites.js');
 self.document = { createElement: function (tag) { if(tag !== 'canvas') throw Error('Unsupported worker element'); return new OffscreenCanvas(1,1); } };
 CM.Settings = { get: function (key) { return key === 'lighting' ? (!CM.workerRenderer || CM.workerRenderer.lightOn) : key === 'gfx' ? 'auto' : null; } };
 self.matchMedia = function () { return {matches:false}; };
@@ -20,12 +22,9 @@ self.matchMedia = function () { return {matches:false}; };
     Object.assign(CM.DATA, m.data);
     Object.assign(CFG, m.cfg);
     CM.curMap = function () { return { region: m.region }; };
-    Geo.ready = false; Geo.init();
-    if (m.regionalRailYears && m.regionalRailYears.length === Geo.rail.length) {
-      m.regionalRailYears.forEach(function (year, i) { if (year) Geo.rail[i].year = year; });
-      Geo.resetRailJoins();
-    }
-    R = new CM.Renderer(new OffscreenCanvas(1, 1)); CM.workerRenderer = R;
+    Geo.ready = false; Geo.init(m.mapTiles);
+    for (const [k, year, close, dated] of m.railDates) Object.assign(Geo.rail[k], { year, close, dated });
+    R = new CM.Renderer(new OffscreenCanvas(1, 1));
     city = null; game = null;
   };
   const applyState = function (m) {
@@ -36,27 +35,28 @@ self.matchMedia = function () { return {matches:false}; };
       city.lockState = function () { return LK; };
       city.reclaimWater = function () { return reclaim; };
       game = { city: city, clock: { y: 0, m: 1, d: 1 } };
-      R.game = game; R._facm = null; R._mt = null; R._tf = null; R._hs = null; R._lmc = null; R._lmcCity = null;
+      R.game = game; R._facm = null; R._mt = null; R._tod = null; R._bc = null; R._tf = null; R._lmc = null; R._lmcCity = null;
     }
     if (m.roads) {
       const q = m.roads, groups = [], ways = [];
-      for (let i = 0; i < q.cls.length; i++) groups.push({ cls: q.cls[i], flags: q.flags[i], sim: !!q.synthetic[i] });
+      for (let i = 0; i < q.cls.length; i++) groups.push({ cls: q.cls[i], flags: q.flags[i] });
       for (let i = 0; i < q.wayRoad.length; i++) {
         const k = q.wayRoad[i], rd = k >= 0 ? Geo.roads[k] : null, p = rd ? rd.p : q.extra[-1 - k];
-        ways.push({ g: q.wayGroup[i], p: p, bbox: rd ? rd.bbox : Geo.bbox(p) });
+        ways.push({ g: q.wayGroup[i], one: !!q.one[i], p: p, bbox: rd ? rd.bbox : Geo.bbox(p) });
       }
-      city.roadGroups = groups; city.roadWays = ways; city.roadWayBk = Geo.buckets(ways, 4, city.W, city.H);
+      city.displayRoads = {ways,cuts:q.cuts}; city.roadGroups = groups; city.roadWays = ways; city.roadWayBk = Geo.buckets(ways, 4, city.W, city.H);
     }
     if (m.terrain) { const t = m.terrain; reclaim = t.reclaim || []; delete t.reclaim; Object.assign(city, t); R.geoPaths = new WeakMap(); R._bankPaths = null; }
     if (m.cells) Object.assign(city, m.cells);
-    if (m.built) { city.roadsBuilt = m.built; city.roadVersion = m.roadVersion; city.roadGrowthVersion = m.roadGrowthVersion; }
+    if (m.built) { city.roadsBuilt = m.built; city.displayRoads.on=m.displayOn; }
     if (m.lock) LK = m.lock;
-    if (m.facm !== undefined) R._facm = m.facm ? Object.assign(m.facm, { city: city }) : null;
+    if (m.facm !== undefined) R._facm = m.facm ? Object.assign(m.facm, { city, plots: m.plots===undefined ? R._facm?.plots : m.plots }) : null;
     if (m.mt !== undefined) R._mt = m.mt;
+    if (m.tod !== undefined) R._tod = m.tod;   // 车站带动的楼宇长高与站城一体（v3.3）
     if (m.view) {
       const v = m.view;
-      if (v.theme !== R.themeName) { R.applyTheme(v.theme); R._hs = null; }
-      R.lightOn = v.lightOn; R.styleYear = v.styleYear; R.styleEpoch = v.styleEpoch;
+      if (v.theme !== R.themeName) R.applyTheme(v.theme);
+      R.styleYear = v.styleYear; R.styleEpoch = v.styleEpoch;
       game.clock = v.clock; R._rk = null;
     }
   };
@@ -64,7 +64,7 @@ self.matchMedia = function () { return {matches:false}; };
     const m = e.data;
     try {
       if (m.type === 'map') initMap(m);
-      else if (m.type === 'state') applyState(m);
+      if (m.type === 'state') applyState(m);
       else if (m.type === 'tile') {
         const it = R.groundChunkGen(m.lvl, m.ci, m.cj, true);
         let r = it.next(); while (!r.done) r = it.next();

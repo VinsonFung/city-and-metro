@@ -54,11 +54,18 @@
   const cache = new Map();
   Geo.forget = function (G) { if (Geo.src !== G) cache.delete(G); };
   const KEYS = ['names', 'water', 'waterLines', 'roads', 'streets', 'rail', 'parks', 'reserves', 'woods', 'admin', 'places', 'streetBk'];
-  Geo.init = function () {
-    if (Geo.ready && Geo.src === CM.GEO) return Geo;
+  Geo.init = function (pack) {
+    const index = pack || (CM.MapTiles && CM.MapTiles.get(CM.GEO)) || null;
+    if (Geo.ready && Geo.src === CM.GEO && Geo.index === index) return Geo;
+    Geo.index = index;
     const G = CM.GEO, names = G.names;
     const hit = cache.get(G);
-    if (hit) { for (const k of KEYS) Geo[k] = hit[k]; Geo.src = G; Geo.ready = true; return Geo; }
+    if (hit) {
+      for (const k of KEYS) Geo[k] = hit[k];
+      if (index && index.counts.streets === Geo.streets.length) hit.streetBk = Geo.streetBk = index.grids.streets;
+      else if (Geo.streetBk.offsets) Geo.streetBk = Geo.buckets(Geo.streets, 4, CM.CFG.W, CM.CFG.H);
+      Geo.src = G; Geo.ready = true; return Geo;
+    }
     Geo.names = names;
     Geo.water = []; Geo.waterLines = [];
     for (const row of G.water) {
@@ -85,7 +92,7 @@
     Geo.woods = G.woods.map(function (r) { return polyFeat(r, names); });
     Geo.admin = (G.admin || []).map(function (r) { const f = polyFeat(r.slice(1), names); f.level = r[0]; return f; });
     Geo.places = G.places || [];
-    Geo.streetBk = Geo.buckets(Geo.streets, 4, CM.CFG.W, CM.CFG.H);
+    Geo.streetBk = index && index.counts.streets === Geo.streets.length ? index.grids.streets : Geo.buckets(Geo.streets, 4, CM.CFG.W, CM.CFG.H);
     const saved = {}; for (const k of KEYS) saved[k] = Geo[k];
     cache.set(G, saved);
     Geo.src = G; Geo.ready = true;
@@ -265,8 +272,24 @@
     const i0 = U.clamp(Math.floor(x0 / t), 0, bk.TW - 1), i1 = U.clamp(Math.floor(x1 / t), 0, bk.TW - 1);
     const j0 = U.clamp(Math.floor(y0 / t), 0, bk.TH - 1), j1 = U.clamp(Math.floor(y1 / t), 0, bk.TH - 1);
     seen = seen || new Set();
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const k of bk.b[j * bk.TW + i]) if (!seen.has(k)) { seen.add(k); out.push(k); }
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const cell = j * bk.TW + i;
+      const ids = bk.offsets ? bk.ids : bk.b[cell];
+      const start = bk.offsets ? bk.offsets[cell] : 0, end = bk.offsets ? bk.offsets[cell + 1] : ids.length;
+      for (let n = start; n < end; n++) {
+        const k = ids[n];
+        if (!seen.has(k)) { seen.add(k); out.push(k); }
+      }
+    }
     return out;
+  };
+  // 位图和后台绘制只取范围内的静态要素。保留原始顺序和整条环线，全图预览直接遍历。
+  Geo.visible = function (key, items, x0, y0, x1, y1) {
+    const index = Geo.index, grid = index && index.grids[key];
+    if (!grid || index.counts[key] !== items.length || (x1 - x0 >= CM.CFG.W && y1 - y0 >= CM.CFG.H)) return items;
+    const ids = Geo.query(grid, x0, y0, x1, y1);
+    ids.sort((a, b) => a - b);
+    return ids.map(i => items[i]);
   };
   // ---------- 铁路的显示规则与连续性（v2.9） ----------
   // 地铁线、主要走隧道的线路（规划中的城际等）不算地图上的铁路，地面图只有这些线路的地面段

@@ -15,7 +15,9 @@ js/geo_wh.js (Wuhan), js/geo_sh.js (Shanghai), js/geo_bj.js (Beijing),
 js/geo_sz.js (Shenzhen), js/geo_ld.js (London), js/geo_ny.js (New York),
 js/geo_sg.js (Singapore), js/geo_sy.js (Sydney), js/geo_nj.js (Nanjing),
 js/geo_mi.js (Miami), js/geo_tj.js (Tianjin), js/geo_cq.js (Chongqing),
-and js/geo_cd.js (Chengdu, from the Geofabrik Sichuan extract) contain
+js/geo_cd.js (Chengdu, from the Geofabrik Sichuan extract) and
+js/geo_qd.js (Qingdao, from the Geofabrik China extract with additional
+coastline data from Overpass) contain
 preprocessed OpenStreetMap geographic data, including waterways, roads,
 railways, green areas, boundaries and place names.
 That database remains available under ODbL 1.0. The game's non-commercial
@@ -64,3 +66,13 @@ Included license text: licenses/Simple-Icons-CC0-1.0.txt
 Adaptation: theme-dependent currentColor, cropped empty viewBox margins;
 the original path and proportions are unchanged. Bundled locally; no CDN requests.
 Brand names and marks remain the property of their respective owners.
+
+Three.js
+--------
+Copyright (c) 2010-2024 Three.js Authors
+Source: https://threejs.org/ (npm package three@0.170.0)
+License: MIT
+Included license: js/vendor/three/LICENSE.txt
+Used by the 3D view / 用于三维视图。js/vendor/three/three.min.js is the official
+build/three.module.min.js wrapped as a classic script; its export list is
+exposed as window.THREE and the code is otherwise unchanged.

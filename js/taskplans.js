@@ -102,7 +102,7 @@
       sz8: { parts: [regCov(['qianhai', 'houhai'], '前海与后海', 0.2)] },
       sz9: { parts: [fac('sz_bantian', 0.15)] },
       sz10: { parts: [speed(90), fac('sz_t3', 0.15)] },
-      sz11: { parts: [regCov(['guangming'], '光明', 0.15)] },
+      sz11: { parts: [regCov(['guangming'], '光明', 0.13)] },   // v3.5 光明片区并入北侧新增范围后按人口比例由 15% 换算
       'sz-g2': { base: 'direct' },
       'sz-g3': { parts: [fac('sz_keji', 0.2)] },
       'sz-g4': { parts: [fac('sz_qh', 0.2)] },
@@ -111,7 +111,7 @@
     // 杭州：不碰西湖、跨钱塘江、新城东进
     hz: {
       hz1: { base: 'direct', parts: [cross(1, 500, '跨钱塘江轨道'), noSt(['westlake'], '西湖风景名胜区')] },
-      hz2: { parts: [regCov(['xiaoshan'], '萧山', 0.2)] },
+      hz2: { parts: [regCov(['xiaoshan'], '萧山', 0.18)] },   // v3.5 萧山片区并入南侧新增范围后按人口比例由 20% 换算
       hz3: { parts: [fac('hz_xiasha', 0.12)] },
       hz4: { parts: [fac('hz_zjg', 0.12)] },
       hz5: { parts: [hub('杭州东站', 2), fac('hz_east', 0.2)] },
@@ -130,7 +130,7 @@
       wh2: { base: 'direct', parts: [cross(1, 500, '跨长江轨道')] },
       wh3: { parts: [fac('wh_station', 0.2)] },
       wh4: { parts: [cross(2, 100, '跨江轨道')] },
-      wh5: { parts: [regCov(['hankou'], '汉口老城', 0.35), regCov(['hanyang'], '汉阳', 0.25), regCov(['wuchang'], '武昌', 0.3)], desc: '2016 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 26%，而且汉口、汉阳、武昌三镇都要覆盖到，不能只顾一处。' },
+      wh5: { parts: [regCov(['hankou'], '汉口老城', 0.35), regCov(['hanyang'], '汉阳', 0.25), regCov(['wuchang'], '武昌', 0.3)], desc: '2016 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 24%，而且汉口、汉阳、武昌三镇都要覆盖到，不能只顾一处。' },   // v3.5 与任务目标一致（扩图后按人口比例换算）
       wh6: { parts: [fac('wh_sports', 0.12)] },
       wh7: { parts: [cross(4, 300, '跨江轨道')] },
       whd1: { parts: [cross(1, 500, '跨长江轨道')] },

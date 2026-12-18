@@ -582,6 +582,29 @@
     requestAnimationFrame(function () { syncTl(false); });
   }
   // ---------- 城市特色：招牌大卡 → 特色线（小列车停在当前年份）→ 其余机制的图鉴。内容都由机制库生成 ----------
+  let activeFind = null;
+  function closeFind() {
+    if (!activeFind) return;
+    const {button, thumb} = activeFind;
+    activeFind = null;
+    button.classList.remove('live');
+    button.setAttribute('aria-expanded', 'false');
+    button.replaceChildren(thumb);
+  }
+  function findPreview(q, url) {
+    const thumb = h('img', { src: url, alt: '' });
+    const button = h('button', { class: 'tr-artifact', 'data-tip': '查看出土文物（示意模型）', 'aria-label': '查看出土文物', 'aria-expanded': 'false', onclick: function () {
+      if (activeFind?.button === button) { closeFind(); return; }
+      // 同时只展开一件文物，避免在移动端占用多个 WebGL 上下文。
+      closeFind();
+      button.replaceChildren();
+      if (!CM.Artifact.mount(button, q.kind, q.id)) { button.appendChild(thumb); return; }
+      activeFind = {button, thumb};
+      button.classList.add('live');
+      button.setAttribute('aria-expanded', 'true');
+    } }, thumb);
+    return button;
+  }
   function pageTraits(g, el) {
     const T = CM.Traits, groups = T.view(g), seed = g.mapId, D = CM.DATA, mp = CM.curMap();
     const all = []; groups.forEach(function (m) { m.items.forEach(function (x) { x.mod = m; all.push(x); }); });
@@ -644,9 +667,12 @@
       if (!F.length) box.appendChild(h('div', { class: 'tr-find-empty' }, '还没有发现。保护区内的地下车站和隧道在确认建设时判定，草案栏会提示概率。'));
       for (const q of F) {
         const st = !q.fac ? { cls: '', text: '已入藏' } : now < q.from ? { cls: 'info', text: Math.floor(q.from) + ' 年展出' } : now < q.to + 2 ? { cls: 'good', text: '展示中' } : { cls: '', text: '已结束' };
-        const art = CM.Sketch ? CM.Sketch.traitArt('archaeo', q.id) : '';
-        const pic = art ? h('div', { class: 'tr-artifact still', html: art }) : h('span', { class: 'badge b-violet' }, CM.icon('search', 14));
-        box.appendChild(h('article', { class: 'tr-find' + (art ? ' has-art' : '') }, pic,
+        // 文物缩略图（v3.0）：点开在原处转动查看
+        const url = CM.Artifact ? CM.Artifact.thumb(q.kind, q.id, 64) : null;
+        const drawing = !url && CM.Sketch ? CM.Sketch.traitArt('archaeo', q.id) : '';
+        const pic = url ? findPreview(q, url)
+          : drawing ? h('div', { class: 'tr-artifact still', html: drawing }) : h('span', { class: 'badge b-violet' }, CM.icon('search', 14));
+        box.appendChild(h('article', { class: 'tr-find' + (url || drawing ? ' has-art' : '') }, pic,
           h('h4', null, h('span', null, q.site), ' · ', h('span', null, q.kind)),
           h('span', { class: 'tr-stamp ' + (st.cls || 'off') }, st.text),
           h('p', null, q.y + ' 年 ' + q.m + ' 月发现，调查与保护费 ' + U.fmtMoney(q.fee) + '。' + (q.fac ? '在' + q.facName + '展示：' + Math.floor(q.from) + '–' + Math.floor(q.to) + ' 年游客约多 ' + Math.round((q.k - 1) * 100) + '%，之后两年回落。' : '附近没有对外开放的景点，文物移交博物馆收藏。')),
@@ -711,6 +737,7 @@
     if (instant) { void tabInd.offsetWidth; tabInd.style.transition = ''; }
   }
   function renderBody(g, swap, keepScroll) {
+    closeFind();
     charts = [];
     if (!PAGES[tab]) tab = 'overview';
     const page = h('div', { class: 'stats-page' + (swap ? ' swap-in' : '') });
@@ -763,7 +790,7 @@
 
   const Stats = {
     open: function (u, t) { ui = u; if (t) { tab = t; if (t === 'milestones') msAt = null; } isOpen = true; ui.statsEl.classList.remove('hidden'); build(); render(); },
-    close: function () { if (!isOpen) return; isOpen = false; if (ui) { ui.statsEl.classList.add('hidden'); CM.Sound && CM.Sound.play('close'); } },
+    close: function () { if (!isOpen) return; closeFind(); isOpen = false; if (ui) { ui.statsEl.classList.add('hidden'); CM.Sound && CM.Sound.play('close'); } },
     isOpen: function () { return isOpen; },
     redraw: function () { if (isOpen) render(); },
     tick: function () { const g = game(); if (!isOpen || !g) return; if (signature(g) !== sig) renderBody(g, false, true); },

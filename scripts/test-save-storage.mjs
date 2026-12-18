@@ -186,6 +186,16 @@ for (const indexFailure of [false, true]) {
   assert.equal((await h.S.load(first.slotId)).clock.m, 1);
 }
 
+// A quota error can discard the optional solver snapshot, never the game itself.
+{
+  const h = setup(), base = h.game.serialize();
+  h.game.serialize = () => ({ ...base, trafficWarm: { v: 1, per: {} } });
+  h.state.failTransaction = 'QuotaExceededError';
+  const slot = await save(h);
+  assert.equal(JSON.stringify(await h.S.load(slot.slotId)), JSON.stringify(base));
+  assert.equal(h.state.opens, 1);
+}
+
 // A temporary read/open error must not claim that an indexed save disappeared.
 {
   const h = setup(), first = await save(h), original = h.memory.get('cm1.index');

@@ -11,13 +11,13 @@ const scope = vm.createContext({
   performance: { now: () => (time += tick) },
   navigator: { hardwareConcurrency: 12 }, matchMedia: () => ({ matches: false }),
   localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k) },
-  postMessage: data => { workerResult = data; },
+  onmessage: null, postMessage: data => { workerResult = data; },
 });
 scope.window = scope;
 for (const [, file] of (await readFile(new URL('index.html', root), 'utf8')).matchAll(/<script src="([^"]+)"/g)) {
   let source = await readFile(new URL(file, root), 'utf8');
   if (file === 'js/sim.js') source = source.replace('  CM.CarPool = CarPool;',
-    '  CM.CarPool = CarPool; CM.testRoad = { carGraph, carOriginRow, carTimes, carWork, carWorkerMain };');
+    '  CM.CarPool = CarPool; CM.testRoad = { carGraph, carGroupRows, carOriginRow, carTimes, carWork, carWorkerMain };');
   vm.runInContext(source, scope, { filename: file });
   if (file === 'js/save.js') break;
 }
@@ -38,7 +38,7 @@ const nodes = int(zones.flat());
 const rd = { start: rowStarts(zones), nodes, times: Float64Array.of(0, 0, 0.15, 0, 0, 0, 0.25, 0, 0),
   km: new Float64Array(nodes.length), zones: int(zones.flatMap((ends, i) => ends.length ? [i] : [])),
   arcKm: Float64Array.of(0.1, 0.2, 0.3, 0.8, 1.1, 1.1, 0.7) };
-const G = I.carGraph({ roadData: rd, road, Z });
+const G = I.carGraph({ roadData: rd, road, Z, zCx: int([0,1,2,3,4,5,6,7]), zCy: int([0,0,0,0,0,0,0,0]) });
 assert.equal(G.comp[0], G.comp[3]);
 assert.equal(G.comp[4], G.comp[6]);
 assert.notEqual(G.comp[0], G.comp[4]);
@@ -77,11 +77,16 @@ assert.ok(C.RoadKernel.module, 'The bundled WASM kernel must be available');
 vm.runInContext(C.RoadKernel.worker.toString(), scope);
 I.carWorkerMain();
 for (const module of [null, C.RoadKernel.module]) {
-  scope.onmessage({ data: { type: 'graph', G: structuredClone(G), kernel: module } });
+  const compact = C.CarPool.payload(G);
+  assert.equal(compact.nodes.BYTES_PER_ELEMENT, 2);
+  assert.equal(compact.outArc.BYTES_PER_ELEMENT, 2);
+  scope.onmessage({ data: { type: 'graph', G: structuredClone(compact), kernel: module } });
+  const recycled = new Float32Array(G.nA).fill(99);
   const block = { type: 'block', req: 1, gid: G.id, origins, tStart, tDest: ends, dem };
-  for (const data of [{ ...block, time: timeByArc }, block]) {
+  for (const data of [{ ...block, time: timeByArc }, { ...block, scratch: recycled }]) {
     scope.onmessage({ data });
     assert.equal(!!workerResult.kernel, !!module);
+    if (!module && data.scratch) assert.equal(workerResult.aux, recycled);
     for (const key of Object.keys(reference)) assert.deepEqual([...workerResult[key]], [...reference[key]], key);
   }
   scope.onmessage({ data: { ...block, req: 2 } });
@@ -92,9 +97,22 @@ for (const module of [null, C.RoadKernel.module]) {
 }
 console.log('PASS disconnected and mixed road access with exact JS, Worker and WASM times, distances and flows');
 
+// Far suburbs sharing an origin tree must return the same distances and flows
+// in the browser worker and main-thread paths, including a member-to-centre-only block.
+for (const short of [false, true]) {
+  const dests = short ? int([0]) : int([1,3,0,2,3]), starts = short ? int([0,0,1]) : int([0,2,5]);
+  const os = int([0,1]), demand = new Float32Array(dests.length).fill(1);
+  const expected = { rowsT: blank(dests.length), rowsK: blank(dests.length), aux: new Float32Array(road.nA) };
+  I.carGroupRows(G,times,os,0,2,i=>[starts[i],starts[i+1],0],dests,demand,I.carWork(G),expected.rowsT,expected.rowsK,expected.aux);
+  assert.ok(expected.rowsT[starts[1]] > 0 && expected.rowsK[starts[1]] > 0);
+  scope.onmessage({data:{type:'graph',G:structuredClone(G),kernel:C.RoadKernel.module}});
+  scope.onmessage({data:{type:'block',req:3,gid:G.id,time:timeByArc,origins:os,tDest:dests,tStart:starts,dem:demand,share:Uint8Array.of(0,1)}});
+  for (const key of Object.keys(expected)) assert.deepEqual([...workerResult[key]],[...expected[key]],key);
+}
+console.log('PASS grouped suburban routes and distances to the representative zone');
 const pool = C.CarPool;
 const posts = [];
-const slots = extra => Array.from({ length: 8 }, (_, i) => ({ n: 0, fastOnly: extra && i === 7, w: { postMessage: msg => { if (msg.type === 'block') posts.push({ i, time: msg.time }); } } }));
+const slots = extra => Array.from({ length: 8 }, (_, i) => ({ n: 0, fastOnly: extra && i === 7, w: { postMessage: msg => { if (msg.type === 'block') posts.push({ i, time: msg.time, block: msg.b }); } } }));
 const blocks = Array.from({ length: 16 }, () => ({ origins: int([0]), tStart: int([0, 1]), tDest: int([1]), dem: Float32Array.of(1) }));
 const checkSlots = (game, loading, interacting, expected, extra = false) => {
   C.game = game; C.isLoading = () => loading; C.R = { interacting };
@@ -110,6 +128,35 @@ checkSlots({ jumping: true }, false, true, 8, true);
 checkSlots({}, true, true, 7, true);
 checkSlots({}, true, true, 8);
 checkSlots(null, false, false, 8);
+// An actual search shared by three origins counts once. On a large network,
+// avoid issuing a second block to a busy slot when the queue is nearly empty.
+pool.list = slots(false).slice(0,2); posts.length = 0; pool.reqs.clear();
+const tail = [ { ...blocks[0], origins:int([0,1,2]), share:Uint8Array.of(0,1,1), tDest:int([1,2,3,4]) },
+  { ...blocks[1], origins:int([0,1]), tDest:int([1,2]) }, blocks[2] ];
+const more = { ...G, nN:5000, id:'tail' };
+const endReq = pool.submit(more, timeByArc, tail, () => true);
+assert.deepEqual(posts.map(x=>x.block),[1,0]);
+assert.equal(pool.queue.length,1);
+pool.list[0].n=0; pool.pump();
+assert.equal(posts.at(-1).block,2);
+assert.equal(endReq.res.length,3);
+pool.recycle(new Float32Array(more.nA));
+assert.equal(pool.spare.length,1);
+for (const count of [32768,32769,65536,65537]) {
+  const high = int([count-1]);
+  const input = {...G,id:count,nN:count,nA:count,nodes:high,arcTo:high,arcFrom:high,outArc:high,csrTo:high};
+  const packed = pool.payload(input), work=I.carWork(packed);
+  assert.equal(pool.spare.length,0);
+  for (const name of ['nodes','arcTo','arcFrom','outArc','csrTo']) {
+    assert.equal(packed[name][0],count-1);
+    assert.equal(packed[name].BYTES_PER_ELEMENT,count<=65536?2:4);
+  }
+  work.order[0]=-1; work.order[1]=work.heapV[1]=count-1;
+  assert.equal(work.order[0],-1);
+  assert.equal(work.order[1],count-1);
+  assert.equal(work.heapV[1],count-1);
+}
+console.log('PASS shared-origin scheduling, queue tail, graph changes and 16-bit capacity limits');
 C.game = null; C.R = null; pool.list = null; pool.queue.length = 0; pool.reqs.clear();
 scope.Blob = class {};
 scope.URL = { createObjectURL: () => 'blob:road-worker-test', revokeObjectURL: () => {} };
@@ -177,7 +224,7 @@ scope.structuredClone = structuredClone;
 scope.Blob = class { constructor(parts) { demandSource = parts.join(''); } };
 scope.Worker = class {
   constructor() {
-    this.workerScope = vm.createContext({ postMessage: (data, transfer) => {
+    this.workerScope = vm.createContext({ onmessage: null, postMessage: (data, transfer) => {
       const message = structuredClone(data, { transfer });
       queueMicrotask(() => { if (!this.closed) this.onmessage({ data: message }); });
     } });

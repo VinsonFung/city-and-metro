@@ -20,7 +20,7 @@ export async function runReplayChecks({E,send,until,screenshot,delay,settle,tap,
   if(await E('CM.NetReplay.info().p')<=.5)throw Error('Range keyboard handling failed');
   await E('var r=document.querySelector(".nr-range");r.value=1000;r.dispatchEvent(new Event("input",{bubbles:true}));r.dispatchEvent(new Event("change",{bubbles:true}));true');await settle();
   if(lang==='en'&&width===390&&scale===1)await screenshot('replay-mobile-en');
-  await tap('.nr-bar .btn');await until('!CM.NetReplay.active()&&!document.querySelector(".nr-canvas,.nr-bar,.nr-wait")');
+  await tap('.nr-bar .nr-exit');await until('!CM.NetReplay.active()&&!document.querySelector(".nr-canvas,.nr-bar,.nr-wait")');
   if(!await E('!document.querySelector(".nm-export").disabled&&!document.querySelector(".nm-replay").disabled&&!document.querySelector(".nm-svg").classList.contains("replaying")'))throw Error('Replay did not restore diagram');
   console.log('PASS replay phone',lang,width,height,scale);
  }
@@ -99,7 +99,7 @@ export async function runReplayChecks({E,send,until,screenshot,delay,settle,tap,
   await tap('.nm-replay');await until('!!CM.NetReplay.info()',10000);await tap('.nr-play');
   await E('var r=document.querySelector(".nr-range");r.value=500;r.dispatchEvent(new Event("input",{bubbles:true}));r.dispatchEvent(new Event("change",{bubbles:true}));true');await settle();
   if(!await E('/[1-9][0-9]* km/.test(document.querySelector(".nr-hud small").textContent)'))throw Error('Historical mileage is missing');
-  await audit('demolished network '+mode,'#netmap button,.nr-range');await tap('.nr-bar .btn');
+  await audit('demolished network '+mode,'#netmap button,.nr-range');await tap('.nr-bar .nr-exit');
   if(!await E('document.querySelector(".nm-export").disabled'))throw Error('History-only diagram enabled empty PNG export');
  }
  await close();await E('CM.game.net=archivedFixture.net;CM.game.compiled=archivedFixture.compiled;CM.game.netGone=archivedFixture.gone;true');

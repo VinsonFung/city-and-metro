@@ -8,7 +8,13 @@ City & Metro is a single-player metro planning and city management game for your
 
 **[Play online](https://city-and-metro.pages.dev)** · [Source repository](https://github.com/VinsonFung/city-and-metro) · [License](./LICENSE.txt)
 
-The current web edition is **v3.2**.
+The current web edition is **v3.4**.
+
+In v3.4, all playable maps use 3D with the original day and night colors. Drag with the right mouse button or drag the compass on a phone to rotate and tilt the camera. The game requires WebGL 2. A train shows startup progress while the core files load. Detailed maps for additional cities load on demand.
+
+Under Construction at an interchange, you can pair two nearby parallel lines of the same rail system on the same level. Two island platforms halve the transfer time between those lines and raise station transfer capacity by 20%. Existing saves keep their platform layouts. Look for local festivals on 18 more maps, new ferry models, and new sounds for trains and track construction. Compatible devices can use WebGPU for moving traffic and compositing.
+
+v3.3 adds the three-star Qingdao scenario. In 2000, commuters rely on ferries and roads around Jiaozhou Bay. Adjust service as the bridge and tunnel open, the airport moves to Jiaodong and summer visitors head to the beaches. You can offset platforms at an interchange by up to 300 m, adding to walking time. Speed limits now apply to individual curves. New regional trains can reach 140 or 160 km/h on long, straight sections.
 
 v3.2 adds two-star Chengdu, starting in 2000 on a 49 × 57 km map. The Hi-Tech Zone, Financial City and Tianfu New Area develop in stages. Four local train models serve intercity rail, Shuangliu Airport and the Tianfu Airport gateway, with venue tasks for the Food and Drinks Fair, the Universiade and the World Games. This release also expands Guangzhou–Foshan, Beijing and Shanghai and backs up older saves before migrating them.
 
@@ -46,11 +52,11 @@ Community-edition links will be collected and integrated into the original game 
 
 ## What you can do
 
-- **Choose a city and era.** Nineteen real-city scenarios and the separate Qingwan tutorial have distinct geography, development stages, and local goals. Free Build also lets you choose a starting year and unlock construction across the map.
+- **Choose a city and era.** Twenty real-city scenarios and the separate Qingwan tutorial have distinct geography, development stages, and local goals. Free Build also lets you choose a starting year and unlock construction across the map.
 - **Design your network.** Build underground, surface, and elevated lines, curves, loops, branches, and multilevel interchanges. Adjust platform directions, split or merge lines, and preview or undo drafts before construction.
 - **Run a city's metro.** Choose unlimited funds or balance construction, operations, fares, grants, and debt in financial challenges. Use ridership, congestion, walking coverage, and construction impact reports to plan your next move.
 - **Grow with the city.** New districts, airports, campuses, and attractions open over time. Historical events affect travel and the economy; complete facility-access tasks and review stage summaries and the city chronicle. Airports outside the map show direction, distance, and demand beyond the boundary; connect a line to their boundary entrance to serve them.
-- **Watch the city move.** Switch between 2D, 2.5D, and underground views, follow trains into stations, and watch street traffic, landmarks, and night scenes. Ambient sound changes with the area on screen.
+- **Watch the city move.** Switch between the 3D city and underground views, follow trains into stations, and watch street traffic, landmarks, and night scenes. Ambient sound changes with the area on screen.
 
 - **Let metro shape the city.** Residents gradually develop a metro habit after stations open, while new homes and jobs cluster around the network. Compare congestion over time and inspect the metro-led development layer.
 - **Develop and decorate stations.** Add advertising and convenience stores, shopping streets, or integrated station developments for non-fare revenue. Choose station styles, theme colours, public art, and signs.
@@ -101,7 +107,7 @@ Economic statistics show GDP, growth, local finances, and transport efficiency. 
 
 | Map | Default year | Planning features |
 | --- | --- | --- |
-| Qingwan | 2000 | Fictional city, 13-step tutorial (~12 minutes), unlimited funds |
+| Qingwan | 2000 | Fictional city, 15-step tutorial (~15 minutes), unlimited funds |
 | Guangzhou–Foshan | 1990 | A 82.5 × 79.5 km two-city scenario linking the Pearl River, Chancheng, Guicheng and the towns of Shunde |
 | Hangzhou | 2000 | West Lake, the Qiantang River, new districts, and Xiaoshan Airport |
 | Hong Kong | 1970 | Mountains, harbor, new towns, reclamation, and Chek Lap Kok Airport |
@@ -121,8 +127,9 @@ Economic statistics show GDP, growth, local finances, and transport efficiency. 
 | Tianjin | 1990 | Take over the original metro, link central Tianjin to Binhai, and build regional rapid transit from 2000 |
 | Chongqing | 2000 | Build a metro and straddle-beam monorail across the mountain districts, with cableway, ferry and dated bridge and tunnel connections |
 | Chengdu | 2000 | 49 × 57 km spanning the city centre, Hi-Tech Zone, Financial City and Tianfu New Area, with intercity rail and major events |
+| Qingdao | 2000 | Cross-bay travel, changing port districts, summer tourism and airport relocation |
 
-All nineteen real-city scenarios support financial challenges and Free Build, with currency, fares, and financial parameters appropriate to each city and era. You design the metro network as the city develops.
+All twenty real-city scenarios support financial challenges and Free Build, with currency, fares, and financial parameters appropriate to each city and era. You design the metro network as the city develops.
 
 Hong Kong, London, Paris, Singapore, and Sydney gain light rail or trams in their applicable eras. Tianjin unlocks regional rapid transit in 2000. Chongqing offers elevated and underground straddle-beam monorail from the start. Different systems can share interchange stations and use their own trains and tracks.
 
@@ -146,7 +153,7 @@ Change bindings under **Settings → Controls**; in-game hints update with them.
 | Batch demolition | In the demolition tool, `Ctrl` + click to select, `Shift` + drag to box-select; `Enter` / `Delete` executes |
 | Draft | `Ctrl+Z` Undo · `Ctrl+Y` Redo · `Ctrl+Enter` Confirm Build |
 | Time | `Space` Pause / Resume; `1` / `2` / `3` / `4` select speed; `.` advances one month |
-| Views | `T` 2D / 2.5D · `U` Underground · `K` Network Map · `F` Full Map |
+| Views | `Q` / `E` Rotate · `PageUp` / `PageDown` Tilt · `U` Underground · `K` Network Map · `F` Full Map |
 | Layers / immersion | `C` / `Shift+C` switches analysis layers · `H` hides / shows the interface |
 | Shortcuts | `/` Search · `J` Tasks · `G` Statistics · `Ctrl+S` Save · `F10` Settings |
 | Help / menu | `F1` Help; `Esc` pauses and opens the menu, or cancels / goes back in dialogs |

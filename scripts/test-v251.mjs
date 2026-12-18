@@ -10,11 +10,11 @@ for(const[,src]of(await readFile(new URL('index.html',root),'utf8')).matchAll(/<
 const C=c.CM,M=C.Metro,copy=x=>JSON.parse(JSON.stringify(x));
 C.UI=function(){};for(const src of ['settings','corp','fleet','screens'])await load('js/'+src+'.js');
 const F=C.Fleet;
-assert.equal(C.CFG.GAME_VERSION,'3.1.0');assert.ok(C.CFG.RULES_REVISION>=15);
-assert.equal(C.MAP_ORDER.length,19);assert.equal(F.MODELS.length,104);assert.ok(C.MAPS.ld&&C.Traits);
-assert.equal(C.NEWS[0].v,'3.1');
+assert.equal(C.CFG.GAME_VERSION,'3.4.0');assert.ok(C.CFG.RULES_REVISION>=15);
+assert.equal(C.MAP_ORDER.length,21);assert.equal(F.MODELS.length,117);assert.ok(C.MAPS.ld&&C.Traits);
+assert.equal(C.NEWS[0].v,'3.4');
 assert.equal(C.UI.prototype.newsUnread(),true);
-for(const seen of ['3.1','3.1.0','3.1.1']){
+for(const seen of ['3.4','3.4.0','3.4.1']){
   memory.set('cm1.newsSeen',seen);
   assert.equal(C.UI.prototype.newsUnread(),false,seen);
 }
@@ -212,7 +212,7 @@ for(const id of ['wh','bj','tk']){
  const list=C.Fac.list(city);
  for(const f of list.filter(f=>f.gen)){assert.ok(!city.regions[f.gen.k].hub);assert.notEqual(city.regions[f.gen.k].open,null);assert.ok(city.landMax[city.cellAt(f.x,f.y)]>=.5);}
  if(id==='wh'){const model=new C.Model(city,{deferDemand:true});model.setYear(2024);model.buildZones();assert.equal(model.fn.reach.length,model.fn.F);assert.ok(model.fn.reach.every(d=>d>=0&&d<=1000));assert.ok(list.some(f=>f.name.includes('蔡甸')&&f.gen));}
- if(id==='bj'){await load('js/render.js');await load('js/scenery.js');const ctx=new Proxy({},{get:(o,k)=>o[k]||(()=>{})}),R=new C.Renderer({getContext:()=>ctx});assert.ok(R.hubModels(city,2024).some(x=>x.lm.kind==='terminal'&&x.id.startsWith('hbj_pek_')));}
+ if(id==='bj'){await load('js/render-core.js');await load('js/render.js');await load('js/scenery.js');const ctx=new Proxy({},{get:(o,k)=>o[k]||(()=>{})}),R=new C.Renderer({getContext:()=>ctx});assert.ok(R.hubModels(city,2024).some(x=>x.lm.kind==='terminal'&&x.id.startsWith('hbj_pek_')));}
  if(id==='tk'){const f=list.find(f=>f.id==='tk_narita');assert.ok(f?.ext);assert.equal(C.Fac.active(f,1978+3/12,city),false);assert.equal(C.Fac.active(f,1978+4/12,city),true);const p=C.Fac.portal(f);assert.ok(p.x>=0&&p.x<city.W&&p.y>=0&&p.y<city.H);}
 }
 console.log('PASS road-aware district facilities, airport exclusions, Beijing terminal and Narita opening month');
@@ -223,7 +223,9 @@ assert.equal(C.I18n.text('已购买 DK 系列 4 节 × 7 列，停入车辆段')
 assert.equal(C.I18n.text('已购买 DK 系列 4 节 × 7 列，配属1 号线'),'Bought DK series 4 cars × 7, assigned to Line 1');
 assert.equal(C.I18n.text('随线配属列车 · 1 号线：2 列（DK 系列 4 节）'),'Trains for Line 1: 2 (DK series 4 cars)');
 assert.equal(C.I18n.text('共 13 步 · 约 12 分钟'),'13 steps · about 12 min');
+assert.equal(C.I18n.text('共 15 步 · 约 15 分钟'),'15 steps · about 15 min');
 assert.equal(C.I18n.text('H 显示界面 · Esc 暂停并打开菜单'),'H shows the interface · Esc pauses and opens the menu');
+assert.equal(C.I18n.text('H 显示界面 · Esc 退出跟随'),'H shows the interface · Esc stops following');
 assert.equal(C.I18n.text('恢复居民出行'),"Restoring residents' travel");
 assert.equal(C.I18n.missing().length,0);
 console.log('PASS complete English size, sale title, follow controls, load progress and tutorial duration');

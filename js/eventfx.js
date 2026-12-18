@@ -1,5 +1,5 @@
 'use strict';
-// 事件与冲击的画面表现（v3.7，只是画面，不影响模拟）：灾害、战争、工程事故的特色（D.traits）里写 viz，按游戏日期在地图上显示——
+// 事件与冲击的画面表现（v3.7，只是画面，不影响模拟）：灾害、战争、工程事故的特色（D.traits）里写 viz，按游戏日期在三维地图上显示——
 //   flood 水浸（内涝、风暴潮）：范围内的陆地罩一层半透明的水色，几周后退去
 //   quake 地震、storm 风灾、fire 山火：地面一层尘土或焦黑色，范围内的楼宇（山火连同树木和山坡）变灰，之后几年随重建淡去，重建期间立起塔吊
 //   ruin 战争破坏：同上，用 from、hold、fade 写年限
@@ -141,6 +141,7 @@
     e[key] = { city: city, cov: cov, idx: idx };
     return e[key];
   };
+  const hash = function (c, k) { return U.hash2 ? U.hash2(c, k, 71) : ((Math.sin(c * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1; };
   const FX = CM.EventFx = { KIND: KIND, list: list, shapes: shapes };
   // 当前在显示的表现：[{ e, v（强度）}]
   FX.active = function (g) {
@@ -153,113 +154,180 @@
     }
     return out;
   };
-  // 灾后、战后重建的塔吊：范围里有楼的街区，随城市数据版本更新选点。
+  // 灾后、战后重建的塔吊（render.js 的 craneList 汇总）：范围里有楼的街区，按哈希挑几处
   FX.craneSites = function (g) {
-    if (!g || !g.city || !g.clock || g.tutorial) return [];
+    if (!g || !g.city || !g.clock) return [];
     const now = nowOf(g), city = g.city, out = [];
     for (const e of list(CM.DATA)) {
       if (!e.crane || !e.area) continue;
       const age = now - e.start, a = e.crane[0], b = e.crane[1];
       if (age < a || age > b) continue;
-      const C = coverOf(city, e), fade = Math.max(0, Math.min(1, (age - a) / 1.5, (b - age) / 4));
-      if (!C.cranes || C.cranes.version !== city.version) {
-        const cells = [];
-        for (const c of C.idx) {
-          if (C.cov[c] > 0.6 && city.bh[c] > 0.02 && U.hash2(c, 5, 71) < 0.05) cells.push(c);
-          if (cells.length === 12) break;
-        }
-        C.cranes = { version: city.version, cells };
-      }
-      for (const c of C.cranes.cells) out.push({ c, fade });
+      const C = coverOf(city, e); let n = 0;
+      const picks = C.idx.filter(function (c) { return C.cov[c] > 0.6 && city.bh && city.bh[c] > 0.02 && hash(c, 5) < 0.05; });
+      for (const c of picks) { if (n >= 12) break; out.push({ c: c, fade: Math.max(0, Math.min(1, (age - a) / 1.5, (b - age) / 4)) }); n++; }
     }
     return out;
   };
 
-
-  let blackout = null;
-  FX.blackoutMask = function (g) {
-    const active = FX.active(g).filter(x => x.v.dark);
-    if (!active.length) return null;
-    const key = active.map(x => x.e.id).join('|'), city = g.city;
-    if (blackout?.city === city && blackout.key === key) return blackout.mask;
-    const mask = new Uint8Array(city.N);
-    for (const { e } of active) {
-      const { cov, idx } = coverOf(city, e);
-      for (const c of idx) if (cov[c] >= 0.35) mask[c] = 1;
-    }
-    blackout = { city, key, mask };
-    return mask;
-  };
-
-  // 沿用事件区域与强度，在网页版地面投影内绘制。只画陆地，避免海湾和锁区遮罩相互覆盖。
-  function paths(city, event, urban) {
-    const coverage = coverOf(city, event), key = urban ? 'urbanPath' : 'landPath';
-    const revision = urban ? city.version : city.terrainVer;
-    const prior = coverage[key];
-    if (prior?.revision === revision) return prior.paths;
-    const paths = Array.from({ length: 5 }, () => new Path2D()), W = city.W;
-    for (let y = 0; y < city.H; y++) {
-      let start = 0, last = 0;
-      for (let x = 0; x <= W; x++) {
-        const c = y * W + x;
-        const k = x < W && city.landFrac[c] >= 0.5 && (!urban || city.bh[c] > 0.02) ? Math.round(coverage.cov[c] * 4) : 0;
-        if (k !== last) { if (last) paths[last].rect(start, y, x - start, 1); start = x; last = k; }
-      }
-    }
-    coverage[key] = { revision, paths };
-    return paths;
+  // ---------------- 三维 ----------------
+  const GROUND_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+  const GROUND_FS = [
+    'uniform sampler2D uTex; uniform float uA, uNight; varying vec2 vUv;',
+    'void main(){',
+    '  vec4 e = texture2D(uTex, vUv);',
+    // 颜色偏浅、透明度低（v3.7 用户反馈：深色太重影响观感）：水色淡蓝，尘土与焦土为浅灰褐
+    '  float aF = e.r * 0.5, aS = e.g * 0.34;',
+    '  if (aF + aS < 0.004) discard;',
+    '  vec3 cF = mix(vec3(0.45, 0.66, 0.84), vec3(0.2, 0.34, 0.5), uNight), cS = mix(vec3(0.6, 0.56, 0.51), vec3(0.24, 0.22, 0.2), uNight);',
+    '  vec3 c = mix(cS, cF, aF / (aF + aS));',
+    '  gl_FragColor = vec4(c, (1.0 - (1.0 - aF) * (1.0 - aS)) * uA);',
+    '}'].join('\n');
+  const FENCE_MAX = 1600;
+  function Fx3D(V) {
+    const T = V.T; this.V = V; this.T = T;
+    this.group = new T.Group(); this.group.name = 'eventfx'; V.scene.add(this.group);
+    this.mask = null; this.maskKey = ''; this.city = null; this.fKey = '';
+    this.uG = { uTex: { value: V.uEv.tex.value }, uA: { value: 1 }, uNight: { value: 0 } };
+    this.groundMat = new T.ShaderMaterial({ uniforms: this.uG, vertexShader: GROUND_VS, fragmentShader: GROUND_FS, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.ground = new T.Mesh(V.groundGeo, this.groundMat); this.ground.frustumCulled = false; this.ground.renderOrder = 1; this.ground.visible = false; this.ground.position.y = 0.002;
+    V.scene.add(this.ground);
+    // 施工围挡与警示牌：单位方块（底面在 y = 0）按实例缩放、着色
+    const box = new T.BoxGeometry(1, 1, 1); box.translate(0, 0.5, 0);
+    this.fenceMat = new T.MeshLambertMaterial({ color: 0xffffff });
+    this.fence = new T.InstancedMesh(box, this.fenceMat, FENCE_MAX); this.fence.count = 0; this.fence.frustumCulled = false; this.fence.castShadow = false;
+    this.group.add(this.fence);
   }
-  FX.draw = function (R, ctx, alpha) {
-    const g = R.game;
-    if (!g?.city || g.preview || alpha <= 0.02) return;
-    const active = FX.active(g);
-    if (!active.length) return;
-    const city = g.city, z = R.z, m = R.M, night = R.th.night;
-    ctx.save();
-    ctx.transform(m[0] * z, m[2] * z, m[1] * z, m[3] * z, R.ox, R.oy);
-    const shade = (event, urban, color, opacity) => {
-      if (!opacity) return;
-      const p = paths(city, event, urban);
-      ctx.fillStyle = color;
-      for (let i = 1; i < p.length; i++) { ctx.globalAlpha = alpha * opacity * i / 4; ctx.fill(p[i]); }
-    };
-    const fence = (x, y, r) => {
-      ctx.globalAlpha = alpha * 0.85; ctx.lineWidth = Math.max(0.012, 1 / z);
-      ctx.strokeStyle = night ? '#f6bc80' : '#bb6f27';
-      ctx.setLineDash([0.10, 0.055]); ctx.beginPath(); ctx.rect(x - r, y - r, 2 * r, 2 * r); ctx.stroke();
-    };
-    for (const { e, v } of active) {
-      shade(e, false, night ? '#416988' : '#80b6d9', v.flood * 0.48);
-      shade(e, !!e.K.urban, night ? '#23282d' : '#786860', v.scorch * 0.32);
-      shade(e, true, night ? '#15202e' : '#767c81', Math.max(v.grey || 0, night && v.dark ? 0.65 : 0) * 0.46);
-      if (v.site) fence(e.at.x, e.at.y, e.at.r);
-      if (v.repair && e.repair.area && z >= 8) {
-        const area = e.repair.area;
-        const pts = repairSites(g, e, area);
-        for (const [x, y] of pts) fence(x, y, 0.11);
+  // 事件遮罩：每格 RGBA = 水色、焦土色、楼宇变灰、窗灯熄灭（立面着色器与地面层共用）
+  Fx3D.prototype.updateMask = function (city, act) {
+    const T = this.T, V = this.V, W = city.W, H = city.H, N = W * H;
+    let key = W + 'x' + H + '|';
+    for (const a of act) key += a.e.id + ':' + Math.round((a.v.flood || 0) * 48) + ',' + Math.round((a.v.scorch || 0) * 48) + ',' + Math.round((a.v.grey || 0) * 48) + ',' + (a.v.dark || 0) + ';';
+    if (key === this.maskKey) return this.hasGround;
+    this.maskKey = key;
+    if (!this.mask || this.mask.image.width !== W || this.mask.image.height !== H) {
+      if (this.mask) this.mask.dispose();
+      this.mask = new T.DataTexture(new Uint8Array(N * 4), W, H, T.RGBAFormat);
+      this.mask.magFilter = T.LinearFilter; this.mask.minFilter = T.LinearFilter; this.mask.wrapS = this.mask.wrapT = T.ClampToEdgeWrapping; this.mask.generateMipmaps = false;
+    }
+    const px = this.mask.image.data, LF = city.landFrac, BH = city.bh; px.fill(0);
+    let ground = false, any = false;
+    for (const a of act) {
+      const v = a.v, f = v.flood || 0, s = v.scorch || 0, gr = v.grey || 0, dk = v.dark || 0;
+      if (!(f || s || gr || dk)) continue;
+      any = true; if (f || s) ground = true;
+      const C = coverOf(city, a.e), urban = !!a.e.K.urban;
+      for (const c of C.idx) {
+        const w = C.cov[c], land = LF ? Math.min(1, LF[c] * 1.4) : 1, o = c * 4, built = urban ? (BH ? Math.min(1, BH[c] / 6) : 1) : 1;
+        if (f) px[o] = Math.max(px[o], Math.round(255 * f * w * land));
+        if (s) px[o + 1] = Math.max(px[o + 1], Math.round(255 * s * w * land * built));
+        if (gr) px[o + 2] = Math.max(px[o + 2], Math.round(255 * gr * w));
+        if (dk) px[o + 3] = Math.max(px[o + 3], Math.round(255 * dk * w));
       }
     }
-    ctx.restore();
+    this.mask.needsUpdate = true;
+    V.uEv.tex.value = this.mask; V.uEv.size.value.set(W, H); V.uEv.on.value = any ? 1 : 0;
+    this.uG.uTex.value = this.mask;
+    this.ground.scale.set(W, 1, H);
+    this.hasGround = ground;
+    return ground;
   };
-  // 维修围挡只针对事件发生时已建成且位于受损范围的地面、高架轨道和车站。
-  function repairSites(g, event, area) {
-    if (event._fences?.net === g.net && event._fences.version === g.netVersion) return event._fences.points;
-    const points = [], M = CM.Metro;
-    const affected = o => event.repair.types.includes(o.type) && (!o.built || mo(o.built[0], o.built[1], 1) <= event.start);
-    for (const station of Object.values(g.net.stations)) {
-      if (!station.v && affected(station) && inShapes(area, station.x, station.y)) points.push([station.x, station.y]);
-      if (points.length >= 120) break;
-    }
-    for (const seg of Object.values(g.net.segments)) {
-      if (points.length >= 120) break;
-      if (!affected(seg)) continue;
-      const line = M.segGeom(g.net, seg, g.city)?.pts || [];
-      for (let i = 1; i < line.length && points.length < 120; i++) {
-        const a = line[i-1], b = line[i], x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
-        if (inShapes(area, x, y)) points.push([x, y]);
+  // 围挡：受损轨道两侧每约 40 m 一段（高架只在桥下一侧），受损车站与事故地点围一圈
+  Fx3D.prototype.layoutFences = function (g, act) {
+    const M = CM.Metro, net = g.net, city = g.city, T = this.T, mesh = this.fence, o = new T.Object3D(), col = new T.Color();
+    const OR = 0xe9792c, WH = 0xf1efe8, YE = 0xf2c230, EXm = 2 / CFG.CELL_M;
+    let n = 0;
+    const put = function (x, y, ang, len, h, w, c) {
+      if (n >= FENCE_MAX) return;
+      o.position.set(x, 0, y); o.rotation.set(0, -ang, 0); o.scale.set(len, h * EXm, w); o.updateMatrix();
+      mesh.setMatrixAt(n, o.matrix); col.setHex(c); mesh.setColorAt(n, col); n++;
+    };
+    const ring = function (x, y, r, k) {
+      for (let i = 0; i < k; i++) { const a = i / k * Math.PI * 2, b = a + Math.PI / 2; put(x + Math.cos(a) * r, y + Math.sin(a) * r, b, 2 * Math.PI * r / k * 0.92, 2.4, 0.012, i & 1 ? WH : OR); }
+    };
+    for (const a of act) {
+      const e = a.e;
+      if (a.v.site && e.at) {
+        ring(e.at.x, e.at.y, e.at.r, 16);
+        put(e.at.x + e.at.r * 1.15, e.at.y, 0, 0.03, 4.5, 0.03, YE); put(e.at.x - e.at.r * 1.15, e.at.y + 0.04, 0, 0.03, 4.5, 0.03, YE);   // 警示牌
+      }
+      if (!a.v.repair || !e.repair || !net || !M) continue;
+      const R = e.repair, startY = Math.floor(e.start / 12), startM = Math.floor(e.start % 12) + 1, built = function (s) { return !s.built || s.built[0] * 12 + s.built[1] - 1 <= startY * 12 + startM - 1; };
+      const seen = new Set(), step = 40 / CFG.CELL_M, side = 14 / CFG.CELL_M, flen = 26 / CFG.CELL_M;
+      for (const id in net.segments) {
+        const s = net.segments[id]; if (R.types.indexOf(s.type) < 0 || !built(s)) continue;
+        const k = M.trackKey ? M.trackKey(s) : id; if (seen.has(k)) continue; seen.add(k);
+        const pts = (M.segGeom(net, s, city) || {}).pts || [];
+        let acc = step / 2, kk = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const ax = pts[i - 1][0], ay = pts[i - 1][1], dx = pts[i][0] - ax, dy = pts[i][1] - ay, l = Math.hypot(dx, dy); if (l < 1e-6) continue;
+          const ang = Math.atan2(dy, dx), nx = -dy / l, ny = dx / l;
+          while (acc <= l) {
+            const x = ax + dx * acc / l, y = ay + dy * acc / l;
+            if (inShapes(R.area, x, y)) {
+              const sd = s.type === 'elevated' ? [kk & 1 ? 1 : -1] : [1, -1];
+              for (const q of sd) put(x + nx * side * q, y + ny * side * q, ang, flen, 2.4, 0.012, kk & 1 ? WH : OR);
+            }
+            acc += step; kk++;
+          }
+          acc -= l;
+        }
+      }
+      for (const id in net.stations) {
+        const s = net.stations[id]; if (s.v || !built(s) || !inShapes(R.area, s.x, s.y)) continue;
+        const lv = s.lv && M.stationLevels ? M.stationLevels(net, id) : [s.type];
+        if (lv.some(function (t) { return R.types.indexOf(t) >= 0; })) ring(s.x, s.y, 0.42, 14);
       }
     }
-    event._fences = { net: g.net, version: g.netVersion, points };
-    return points;
-  }
+    mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    return n;
+  };
+  Fx3D.prototype.update = function (R, info) {
+    const g = R.game, V = this.V; if (!g || !g.city) return;
+    if (this.city !== g.city) { this.city = g.city; this.maskKey = ''; this.fKey = ''; this.fence.count = 0; }
+    const act = FX.active(g), under = info.under || 0, show = under < 0.5 && R.tEase > 0.5;
+    const ground = this.updateMask(g.city, act);
+    this.ground.visible = show && ground;
+    this.uG.uNight.value = R.th && R.th.night ? 1 : 0;
+    this.uG.uA.value = 1 - Math.min(1, under * 2);
+    // 围挡：表现集合、线网规模或月份变化时重排
+    const fa = act.filter(function (a) { return a.v.site || a.v.repair; });
+    let fk = '';
+    if (fa.length) { fk = fa.map(function (a) { return a.e.id; }).join(',') + '|' + (g.net ? Object.keys(g.net.segments).length + ':' + Object.keys(g.net.stations).length : 0) + '|' + g.clock.y + '-' + g.clock.m; }
+    if (fk !== this.fKey) { this.fKey = fk; if (fa.length) this.layoutFences(g, fa); else this.fence.count = 0; }
+    this.group.visible = show && this.fence.count > 0 && (R.cam ? R.cam.zoom : 0) >= 10;
+    this.group.scale.y = R.h3 || 0.5;
+  };
+  // 停电范围里（夜间）的地标模型：亮窗、灯带、发光点隐藏，泛光材质的自发光关掉；状态变化时才遍历
+  Fx3D.prototype.darkAt = function (x, y) {
+    const M = this.mask; if (!M || !this.V.uEv.on.value) return false;
+    const W = M.image.width, H = M.image.height, i = Math.floor(x), j = Math.floor(y);
+    if (i < 0 || j < 0 || i >= W || j >= H) return false;
+    return M.image.data[(j * W + i) * 4 + 3] > 128;
+  };
+  Fx3D.prototype.applyDark = function (m, it, V) {
+    const dark = this.darkAt(it.x, it.y);
+    if (!!m.evDark === dark) return;
+    m.evDark = dark;
+    const lit = [V.matWin, V.matGlowLine, V.matGlowMesh], own = [m.ownMat].concat(m.ownedMaterials || []).filter(Boolean);
+    m.group.traverse(function (o) {
+      const mat = o.material; if (!mat || Array.isArray(mat)) return;
+      // 共用材质（亮窗、灯带、发光点、地标脚下的加色光晕）：只切换显示
+      if (lit.indexOf(mat) >= 0 || (mat.isPointsMaterial && mat.map === V.dotTex) || mat.blending === V.T.AdditiveBlending) o.visible = !dark;
+    });
+    for (const mat of own) {   // 本模型自己的材质：地标立面的夜窗（uDark）与泛光（自发光）关掉
+      if (mat.userData.uDark) mat.userData.uDark.value = dark ? 1 : 0;
+      if (!mat.emissive) continue;
+      if (mat.userData.evEm == null) mat.userData.evEm = mat.emissiveIntensity;
+      mat.emissiveIntensity = dark ? 0 : mat.userData.evEm;
+    }
+    V.geoVer++;
+  };
+  Fx3D.prototype.dispose = function () {
+    const V = this.V;
+    this.group.removeFromParent(); this.ground.removeFromParent();
+    this.fence.geometry.dispose(); this.fenceMat.dispose(); this.groundMat.dispose();
+    if (this.mask) this.mask.dispose();
+    if (V && V.uEv) { V.uEv.on.value = 0; V.uEv.tex.value = V.uEvBlank; }
+  };
+  FX.Fx3D = Fx3D;
 })(window.CM);

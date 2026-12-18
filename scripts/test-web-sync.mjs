@@ -42,7 +42,7 @@ C.useMap('gz');{
   const cell=pick();assert.ok(cell!==undefined,'Need a locked expansion district');
   const station={x:cell%city.W+.5,y:Math.floor(cell/city.W)+.5},net={stations:{s1:station}};
   city.keepLegacyOpen(net,{active:[]},1990,1);assert.equal(city.cellLocked(cell),false,'Existing station must keep its connected land buildable');
-  const saved=JSON.parse(JSON.stringify(city.serialize()));assert.equal(saved.lockRule,2);
+  const saved=JSON.parse(JSON.stringify(city.serialize()));assert.equal(saved.lockRule,3);
   const control=new C.City();control.generate(19900101,1990);control.restore(saved,1990);control.keepLegacyOpen(net,{active:[]},1990,1);
   const untouched=Array.from(control.lockState().mask.keys()).find(k=>control.cellLocked(k)&&control.regions[control.lockRegion(k)].open!=null&&!control.regions[control.lockRegion(k)].scenic);
   assert.ok(untouched!=null,'Need an untouched locked district for the reload regression');
@@ -75,7 +75,7 @@ C.useMap('hz');{
 console.log('PASS browser synchronization integration checks');
 // Outside-map airports retain demand at their city-side host node. A lone gate
 // station is insufficient: it must be served by an operating metro route.
-for (const [map,id,year] of [['bj','bj_pkx',2024],['tp','tp_tpe',2024],['sy','sy_wsi',2027]]) {
+for (const [map,id,year] of [['cd','cd_tfu',2024],['tp','tp_tpe',2024],['sy','sy_wsi',2027]]) {
   C.useMap(map);const city=new C.City();city.generate(12345,year);
   const model=new C.Model(city,{deferDemand:true});model.setYear(year);model.buildZones();model.buildDemand();
   const f=model.fn.list.find(f=>f.id===id);assert.ok(f?.ext,map+' outside airport');

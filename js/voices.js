@@ -345,7 +345,7 @@
     const backBtn = function () { return h('button', { class: 'vx-backbtn', 'aria-label': '返回', onclick: goBack }, ic('arrowL', 18)); };
     const ymText = function (ym) { return Math.floor(ym / 12) + '年' + (ym % 12 + 1) + '月'; };
     const when = function (p) { return p.ym && p.ym < g.ym() ? ymText(p.ym) : p.ago + '天'; };
-    const nav = function (icon, label, fn, on) { return h('button', { class: 'vx-nav' + (on ? ' on' : ''), 'aria-label': label, onclick: fn }, ic(icon, 22), h('span', null, label)); };
+    const nav = function (icon, label, fn, on) { return h('button', { class: 'vx-nav' + (on ? ' on' : ''), 'data-v': icon, 'aria-label': label, onclick: fn }, ic(icon, 22), h('span', null, label)); };
     const navs = {
       home: nav('home', '首页', function () { st.f = 'all'; st.topic = ''; st.q = ''; search.value = ''; setView('feed'); }, st.view === 'feed'),
       fol: nav('people', '关注的人', function () { setView('following'); }, st.view === 'following'),

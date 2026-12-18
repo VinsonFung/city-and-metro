@@ -1,3 +1,4 @@
+import { prepareMapTiles } from './map-tiles.mjs';
 // 网页版资源与版本校验：只检查本工程，不读取独立版或玩家数据。
 import { readFile, writeFile, readdir, lstat } from 'node:fs/promises';
 import path from 'node:path';
@@ -20,7 +21,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Give executable entry scripts a new URL whenever their contents change.
 export function deploymentEntry(source, manifest) {
-  const html = source.replace(/<script src="(js\/[^"]+)"([^>]*)>/g, (tag, file, attrs) => {
+  const html = source.replace('href="css/style.css"', 'href="css/style.css?v=' + manifest.hashes['css/style.css'].slice(0,16) + '"').replace(/<script src="(js\/[^"]+)"([^>]*)>/g, (tag, file, attrs) => {
     const hash = manifest.hashes[file];
     if (!hash || attrs.includes('application/city-metro-geo')) return tag;
     return '<script src="' + file + '?v=' + hash.slice(0, 16) + '"' + attrs + '>';
@@ -69,12 +70,12 @@ export async function inspectGame(root = projectRoot) {
   const scripts = [...html.matchAll(/<script\s+src=["']([^"']+)["'][^>]*>\s*<\/script>/g)].map(m => m[1].split(/[?#]/)[0]);
   if (new Set(scripts).size !== scripts.length) throw new Error('入口重复加载脚本');
   if (scripts.at(-1) !== 'js/main.js') throw new Error('入口必须最后加载主循环');
-  if (scripts.some(f => /(?:^|\/)(?:intro|desktop|achievements|view3d|actors3d|models3d|world|world_hd|world_water|worldmap|transitions)\.js$|\/vendor\/three\//i.test(f))) throw new Error('网页版不得加载独立版专属模块');
+  if (scripts.some(f => /(?:^|\/)(?:intro|desktop|achievements|world|world_hd|world_water|worldmap|transitions)\.js$/i.test(f))) throw new Error('网页版不得加载独立版专属模块');
   for (const file of ['js/netmap.js', 'js/settings.js', 'js/stats.js']) {
     if (/CM\.Achievements|LSTYLE|Settings\.get\(['"]lineStyle/.test(files.get(path.join(root,file)).bytes.toString())) throw new Error('网页版包含独立版线路风格或成就入口：' + file);
   }
   for (const [first, next] of [['js/ui.js','js/sketch.js'],['js/sketch.js','js/pages.js'],['js/pages.js','js/impact.js'],['js/impact.js','js/voices.js'],['js/journey.js','js/folks.js'],['js/folks.js','js/voices.js'],['js/voices.js','js/main.js']]) if (scripts.indexOf(first) < 0 || scripts.indexOf(next) <= scripts.indexOf(first)) throw new Error('v2.3 模块缺失或加载顺序错误：' + first + ' → ' + next);
-  for (const [first, next] of [['js/util.js', 'js/i18n.js'], ['js/locales/en.js', 'js/i18n.js'], ['js/vendor/opencc/cn2t.js', 'js/i18n.js'], ['js/vendor/pinyin/pinyin-pro.js', 'js/i18n.js'], ['js/data_ld.js', 'js/traits.js'], ['js/data_sz.js', 'js/traits.js'], ['js/traits.js', 'js/maps.js'], ['js/citylink.js', 'js/game.js'], ['js/netlayout.js', 'js/netmap.js'], ['js/netmap.js', 'js/netreplay.js'], ['js/netreplay.js', 'js/review.js'], ['js/config.js', 'js/maps.js'], ['js/maps.js', 'js/main.js'], ['js/settings.js', 'js/main.js'], ['js/ui.js', 'js/main.js'], ['js/road-kernel.js', 'js/sim.js'], ['js/sim-stamp.js', 'js/traffic-cache.js'], ['js/traffic-cache.js', 'js/save.js'], ['js/render.js', 'js/sites.js'], ['js/sites.js', 'js/main.js'], ['js/pages.js', 'js/quick.js'], ['js/quick.js', 'js/main.js'], ['js/economy.js', 'js/taskplans.js'], ['js/pages.js', 'js/corp.js'], ['js/corp.js', 'js/fleet.js'], ['js/fleet.js', 'js/opsapp.js'], ['js/voices.js', 'js/opsapp.js'], ['js/opsapp.js', 'js/main.js']]) {
+  for (const [first, next] of [['js/util.js', 'js/i18n.js'], ['js/locales/en.js', 'js/i18n.js'], ['js/vendor/opencc/cn2t.js', 'js/i18n.js'], ['js/vendor/pinyin/pinyin-pro.js', 'js/i18n.js'], ['js/data_ld.js', 'js/traits.js'], ['js/data_sz.js', 'js/traits.js'], ['js/traits.js', 'js/maps.js'], ['js/citylink.js', 'js/game.js'], ['js/netlayout.js', 'js/netmap.js'], ['js/netmap.js', 'js/netreplay.js'], ['js/netreplay.js', 'js/review.js'], ['js/config.js', 'js/maps.js'], ['js/maps.js', 'js/main.js'], ['js/settings.js', 'js/main.js'], ['js/ui.js', 'js/main.js'], ['js/road-kernel.js', 'js/sim.js'], ['js/sim-stamp.js', 'js/traffic-cache.js'], ['js/traffic-cache.js', 'js/save.js'], ['js/vendor/three/three.min.js','js/view3d.js'], ['js/game-gpu.js','js/view3d.js'], ['js/ferry-model.js','js/bgtransit.js'], ['js/road-plan.js','js/agents.js'], ['js/artifact3d.js','js/stats.js'], ['js/native-mesh.js','js/sites.js'], ['js/sites.js','js/view3d.js'], ['js/view3d.js','js/render.js'], ['js/render-core.js','js/render.js'], ['js/render.js','js/scenery.js'], ['js/pages.js', 'js/quick.js'], ['js/quick.js', 'js/main.js'], ['js/economy.js', 'js/taskplans.js'], ['js/pages.js', 'js/corp.js'], ['js/corp.js', 'js/fleet.js'], ['js/fleet.js', 'js/opsapp.js'], ['js/voices.js', 'js/opsapp.js'], ['js/opsapp.js', 'js/main.js']]) {
     if (!scripts.includes(first) || !scripts.includes(next) || scripts.indexOf(first) >= scripts.indexOf(next)) throw new Error('脚本依赖或加载顺序错误：' + first + ' → ' + next);
   }
   if (scripts.indexOf('js/scenery.js') <= scripts.indexOf('js/sites.js') || scripts.indexOf('js/settings.js') <= scripts.indexOf('js/scenery.js')) throw new Error('Canvas 场景扩展必须在 sites.js 之后、settings.js 之前加载');
@@ -91,7 +92,7 @@ export async function inspectGame(root = projectRoot) {
     }
   }
   for (const { rel } of files.values()) if (rel.endsWith('.js') && !referenced.has(path.join(root, rel))) throw new Error('未引用的游戏脚本：' + rel);
-  for (const name of ['js/vendor/opencc/LICENSE.txt', 'js/vendor/opencc/Apache-2.0.txt', 'js/vendor/pinyin/LICENSE.txt', 'licenses/Rust-MIT.txt', 'licenses/Rust-Apache-2.0.txt', 'licenses/Rust-stdlib-third-party.txt']) {
+  for (const name of ['js/vendor/three/LICENSE.txt', 'js/vendor/opencc/LICENSE.txt', 'js/vendor/opencc/Apache-2.0.txt', 'js/vendor/pinyin/LICENSE.txt', 'licenses/Rust-MIT.txt', 'licenses/Rust-Apache-2.0.txt', 'licenses/Rust-stdlib-third-party.txt']) {
     if (!files.has(path.join(root, name))) throw new Error('缺少依赖许可：' + name);
   }
   const context = { console, performance, btoa, atob, TextEncoder, TextDecoder };
@@ -100,7 +101,7 @@ export async function inspectGame(root = projectRoot) {
   let loaded = false;
   for (const file of scripts) {
     // 数据检查不启动DOM、渲染、工作线程或存储。
-    if (!/^js\/(?:util|config|news|legal|geo(?:_\w+|-index)?|data_\w+|traits|maps)\.js$/.test(file)) continue;
+    if (!/^js\/(?:util|config|news|legal|map-tiles|geo(?:_\w+|-index)?|data_\w+|traits|maps)\.js$/.test(file)) continue;
     if (html.includes('<script src="' + file + '" type="application/city-metro-geo">')) continue;
     const asset = requireAsset(root, file);
     vm.runInContext(files.get(asset).bytes.toString(), context, { filename: file, timeout: 10000 });
@@ -108,6 +109,7 @@ export async function inspectGame(root = projectRoot) {
   }
   const CM = context.CM;
   if (!loaded || !CM?.MAP_ORDER?.length) throw new Error('地图登记未加载');
+  await prepareMapTiles(CM, root, true);
   const releaseLine = v => String(v || '').split('.').slice(0, 2).join('.');
   if (!Array.isArray(CM.NEWS) || CM.NEWS.some(n => !/^\d+\.\d+$/.test(n.v))) throw new Error('更新公告只接受主、次版本号');
   if (releaseLine(CM.CFG.GAME_VERSION) !== CM.NEWS[0]?.v) throw new Error('游戏与最新更新公告的主、次版本不一致');

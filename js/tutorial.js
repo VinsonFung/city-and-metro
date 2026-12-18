@@ -2,7 +2,7 @@
 // 新手教程（青湾地图）：左上角的引导卡片按步骤给出目标与操作说明，自动检测完成情况；
 // 相关按钮闪烁提示，地图上高亮目标位置。进度随存档保存，可跳过任意一步。
 // v2.5 重新设计：第一次进入青湾先给一个明确的小目标——用一条地铁把南岸居民区和老城就业中心连起来；
-// 主线分五章约 12 分钟：修第一条线（看需求 → 规划 → 预测 → 建设 → 运行 → 看效果）、管好线路（地铁芯与列车）、扩大线网、读懂城市、学会经营。
+// 主线分五章约 15 分钟：修第一条线（看需求 → 规划 → 预测 → 建设 → 运行 → 看效果）、管好线路（地铁芯与列车）、扩大线网、读懂城市、学会经营。
 // 每步一两个小动作，都可以跳过；跟随列车、线路图与财政图文是选学。
 (function (CM) {
   const U = CM.U, h = U.h, M = CM.Metro;
@@ -63,7 +63,7 @@
     for (let z = 0; z < Z; z++) {
       if (SOUTH.indexOf(rid(z)) < 0) continue;
       trips += P.zTrips[z] || 0; metro += P.zMetro[z] || 0;
-      for (let k = od.start[z]; k < od.start[z + 1]; k++) { const dz = od.dest[k], w = od.t[0][k] || 0; if (dz < Z && w > 0 && NORTH.indexOf(rid(dz)) >= 0) { cross += w; tt += w * m.carSkim(z, dz, P.skimLay ? P : m.ctxs.wd.per[0]); } }
+      for (let k = od.start[z]; k < od.start[z + 1]; k++) { const dz = od.dest[k], w = od.t[0][k] || 0; if (dz < Z && w > 0 && NORTH.indexOf(rid(dz)) >= 0) { cross += w; tt += w * (m.carSkim(z, dz, P.skimLay ? P : m.ctxs.wd.per[0]) || 0); } }
     }
     return { cross: Math.round(cross), carMin: cross > 0 ? tt / cross : 0, share: trips > 0 ? metro / trips : 0 };
   };
@@ -120,31 +120,31 @@
   // main：主线（计入进度条），ch 为所属章节；ext：选学（可跳过）；info：小知识（可跳过）
   const STEPS = [
     { id: 'intro', title: '你的任务：连接两岸', manual: '开始任务',
-      body: '南岸的人每天过江去老城上班。先用一条地铁连起两岸，再学怎么管理线路、扩大线网和经营，全程约 12 分钟。',
+      body: '南岸的人每天过江去老城上班，路上要等红灯、过桥还会堵。先用一条地铁连起两岸，再学怎么管理线路、扩大线网、读懂城市和经营，全程约 15 分钟。',
       hint: '跟着发光的气泡操作；右上角目录可以回看，每一步都能跳过。',
       enter: function () { if (!g.tutorial.base) g.tutorial.base = baseline(); ctx.at = performance.now(); } },
-    { id: 'look', main: true, ch: '修第一条线', title: '看看人住在哪、在哪上班',
-      body: '橙色是住宅，蓝色是就业岗位：南岸住的人多，老城工作的人多。',
-      hint: '拖动地图、滚轮缩放可以看得更清楚；按 {view.toggle} 切换 2D / 2.5D。',
+    { id: 'look', main: true, ch: '修第一条线', title: '找出最缺地铁的地方',
+      body: '「地铁服务缺口」图层越红，出行需求越大、走路 15 分钟内又没有车站：南岸住得密，老城上班的人多，两边都是红的。',
+      hint: '「住宅与就业」图层能分开看住在哪、在哪上班。双指捏合缩放，拖动指南针调整视角。电脑上也能滚轮缩放、右键拖动。',
       hl: twoEnds,
       enter: function () { const p = place('钟楼'), q = place('南岸'); ui.fitBox(Math.min(p.x, q.x) - 6, p.y - 4, Math.max(p.x, q.x) + 6, q.y + 4, 22); },
       sub: [
-        { t: layerAsk('jobs'), el: function () { return ui.layerBtn; }, done: function () { return ui.layerPanelOpen() || ui.layer === 'jobs'; } },
-        { t: '选「住宅与就业」', el: function () { return ui.dockBtns.jobs; }, done: function () { return ui.layer === 'jobs'; } },
+        { t: layerAsk('gap'), el: function () { return ui.layerBtn; }, done: function () { return ui.layerPanelOpen() || ui.layer === 'gap'; } },
+        { t: '选「地铁服务缺口」', el: function () { return ui.dockBtns.gap; }, done: function () { return ui.layer === 'gap'; } },
       ] },
     { id: 'station', main: true, ch: '修第一条线', title: '在南岸建第一座车站',
-      body: '车站建在住宅最密的地方，走路就能到。放下前，光标旁会显示站名。',
-      hint: '放错了可以撤销（Ctrl+Z）；站名之后可以改。',
+      body: '车站建在红色最深、住得最密的地方。按住拖动可以同时定下站台方向（顺着之后要画线的方向，北边的老城），只点一下也行。',
+      hint: '放下前会显示站名。放错了可以点「撤销」，站名之后可以改。',
       hl: function () { const k = regionIdx('nanan'), rg = g.city.regions[k]; return k >= 0 ? { kind: 'region', region: k, lx: rg.cx, ly: rg.cy, label: '南岸居民区' } : null; },
       enter: function () { const p = place('南岸'); ui.R.flyTo(p.x, p.y, Math.max(ui.R.cam.zoom, 22)); },
       check: function () { return nets().some(function (n) { for (const id in n.stations) if (inSouth(n.stations[id])) return true; return false; }); },
       sub: [
         { t: '点底部的「建站」', el: function () { return ui.tbtns.station; }, done: function () { return T().tool === 'station'; } },
-        { t: '在南岸亮区里人多的地方点一下', at: function () { return place('南岸'); } },
+        { t: '在南岸亮区长按片刻，朝老城方向拖动再松开', at: function () { return place('南岸'); } },
       ] },
     { id: 'line', main: true, ch: '修第一条线', title: '画线过江，连到老城',
-      body: '从南岸站出发，跨过青江，一直画到钟楼附近的就业中心。',
-      hint: '站距 4–6 格（1–1.5 km）比较合适；跨江段建地下就是隧道，建高架就是桥。',
+      body: '从南岸站出发，跨过青江，一直画到钟楼附近的就业中心。线路会顺着站台方向画出平滑的弯。',
+      hint: '站距 4–6 格（1–1.5 km）比较合适；跨江段建地下就是隧道，建高架就是桥。画好后拖动线上的菱形可以加转弯点。',
       hl: twoEnds,
       enter: function () { const a = place('钟楼'), b = place('南岸'); ui.fitBox(Math.min(a.x, b.x) - 4, a.y - 3, Math.max(a.x, b.x) + 4, b.y + 3, 24); },
       check: function () { return nets().some(function (n) { return !!mainLine(n); }); },
@@ -152,14 +152,14 @@
         { t: '点底部的「绘线」', el: function () { return ui.tbtns.line; }, done: function () { return T().tool === 'line' || chainOn(); } },
         { t: '先点南岸的车站', at: southStation, done: function () { return chainOn() || nets().some(function (n) { for (const lid in n.lines) if (lineStations(n, lid).some(inSouth)) return true; return false; }); } },
         { t: '过江后在北岸江边点一下放一站', at: function () { return place('滨江'); }, done: function () { return nets().some(function (n) { for (const lid in n.lines) { const ss = lineStations(n, lid); if (ss.some(inSouth) && ss.some(function (s) { return NORTH.indexOf(regionId(s)) >= 0; })) return true; } return false; }); } },
-        { t: '点亮圈里的钟楼，再右键结束', at: function () { return place('钟楼'); } },
+        { t: '点亮圈里的钟楼，再点「完成」结束绘线', at: function () { return place('钟楼'); } },
       ] },
     { id: 'confirm', main: true, ch: '修第一条线', title: '看预测，确认建设',
-      body: '右侧会预测这条线的效果：多少人改坐地铁、通勤快多少、票款够不够运营。',
+      body: '建设前可以看预测，了解有多少人改坐地铁、通勤快多少、票款够不够运营。',
       hint: '确认前可以撤销或放弃，不花钱；青湾是自由建造，资金不限。',
       check: function () { return !!mainLine(g.net) && g.compiled.routes.length > 0; },
       sub: [
-        { t: '等右侧「效果预测」算完', el: function () { return ui.rBody && ui.rBody.querySelector('.sec.open'); }, done: function () { return !g.draft || (g.draft.pred && g.draft.pred.state === 'done'); } },
+        { t: '等「效果预测」算完', el: function () { return ui.rBody && ui.rBody.querySelector('.sec.open'); }, done: function () { return !g.draft || (g.draft.pred && g.draft.pred.state === 'done'); } },
         { t: '点「确认建设」', el: confirmBtn },
       ] },
     { id: 'run', main: true, ch: '修第一条线', title: '开通运营：让时间走起来',
@@ -188,7 +188,7 @@
       check: function () { const s = opsState(); return !!s && s.root === 'lines'; },
       sub: [
         { t: '点右下角的「地铁芯」', el: function () { return ui.opsDock; }, done: function () { return !!ui.opsApp; } },
-        { t: '点左侧的「线路管理」', el: function () { return opsEl('.mc-nav[data-v="lines"]'); } },
+        { t: '点「线路管理」', el: function () { return opsEl('.mc-nav[data-v="lines"]'); } },
       ] },
     { id: 'fleet', main: true, ch: '管好线路', title: '给线路加一列车',
       body: '发车间隔由投入的列车决定：列车越多越密，运营费也越高。智能调度只用已有的列车。',
@@ -202,14 +202,23 @@
         { t: '点「购买列车」，买 1 列', el: function () { return opsEl('.fo-svc .btn.primary'); } },
       ] },
     { id: 'xfer', main: true, ch: '扩大线网', title: '建一座换乘站',
-      body: '两条线共用一座车站，就是换乘站。线网这样连起来，乘客才能到更多地方。',
-      hint: '换乘站会显示 ⇄ 标志；新线的运行速度、线形可以在底部的绘线选项里选。',
+      body: '新线经过已有车站时点一下它，两条线就在这里换乘。各线的站台不必在同一个点：顺路偏开一点（最远 300 m）也算同一座站，换乘时多走一段通道。',
+      hint: '换乘站显示 ⇄ 标志。离得近的两座车站不会自动连通：可以合并车站，或用「建站 → 换乘通道」修一条通道（最长 800 m）。修改工具里拖动线路色的菱形可以挪动本线站台。',
       enter: function () { if (ui.opsApp) ui.opsApp.close(); },
       check: function () { for (const id in g.net.stations) if (M.stationLines(g.net, id).length >= 2) return true; return false; },
       sub: [
         { t: '点底部的「绘线」', el: function () { return ui.tbtns.line; }, done: function () { return T().tool === 'line' || chainOn(); } },
         { t: '从空地开始，中途点这座已有车站', at: midStation, done: function () { if (!g.draft) return false; const n = g.draft.net; for (const id in n.stations) if (M.stationLines(n, id).length >= 2) return true; return false; } },
-        { t: '右键结束，再点「确认建设」', el: confirmBtn },
+        { t: '点「完成」结束绘线，再点「确认建设」', el: function () { return ui.toolopts.querySelector('[data-act="build.finish"]') || confirmBtn(); } },
+      ] },
+    { id: 'gapview', main: true, ch: '读懂城市', title: '回头看服务缺口',
+      body: '车站走路 15 分钟能到的地方已经不算缺口，图层上变白了；剩下的红色就是下一条线该去的地方。',
+      hint: '住处离车站远一些的居民也会坐公交或骑车去车站（约 4 km 以内），所以车站的客流比步行范围里的人更多。',
+      enter: function () { if (ui.opsApp) ui.opsApp.close(); if (ui.layer === 'gap') ui.setLayer('none'); const lid = mainLine(g.net); if (lid) { const ss = lineStations(g.net, lid); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const s of ss) { x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y); x1 = Math.max(x1, s.x); y1 = Math.max(y1, s.y); } ui.fitBox(x0 - 6, y0 - 5, x1 + 6, y1 + 5, 22); } },
+      check: function () { return ui.layer === 'gap'; },
+      sub: [
+        { t: layerAsk('gap'), el: function () { return ui.layerBtn; }, done: function () { return ui.layerPanelOpen() || ui.layer === 'gap'; } },
+        { t: '选「地铁服务缺口」，看看车站周围', el: function () { return ui.dockBtns.gap; }, done: function () { return ui.layer === 'gap'; } },
       ] },
     { id: 'flow', main: true, ch: '读懂城市', title: '看车站客流与拥挤',
       body: '「车站客流」图层标出哪些站最忙。点开车站能看到客流、负荷和解决办法。',
@@ -223,7 +232,7 @@
       ] },
     { id: 'adv-cong', main: true, ch: '读懂城市', title: '找出最堵的片区',
       body: function () { return ctx.zone && !ctx.zone.busy ? '青湾的道路现在还算畅通：亮圈里是开车出行最多的片区，以后最可能堵。' : '亮圈里是早高峰最堵的片区，在这里修地铁效果最好。'; },
-      hint: '片区详情会告诉你本地居民有多少开车、地铁能替代多少；点到道路也算完成。其他图层在左下「图层」面板。',
+      hint: '开车要等红灯、高峰还会堵，路越堵，地铁越有吸引力。片区详情会告诉你本地居民有多少开车、地铁能替代多少；点到道路也算完成。',
       enter: function () { ui.R.layerOpt.cong = 'am'; ctx.zone = hotZone(); },
       hl: function () { const z = ctx.zone || hotZone(); return z ? { kind: 'circle', x: z.x, y: z.y, r: 2.4, lx: z.x, ly: z.y - 2.4, label: z.busy ? '早高峰最堵的片区' : '开车出行最多的片区' } : null; },
       check: function () { return ui.layer === 'cong' && ui.topIs(['zone', 'road']); },
@@ -232,14 +241,24 @@
         { t: '点顶部的「拥堵指数」', el: function () { return ui.metricEl('cong'); }, done: function () { return ui.layer === 'cong'; } },
         { t: '点亮圈里的片区（点到道路也行）', at: function () { const z = ctx.zone; return z ? { x: z.x, y: z.y } : null; } },
       ] },
+    { id: 'journey', main: true, ch: '读懂城市', title: '查一次出行：地铁比开车快吗',
+      body: '「地铁圈」的导航能查任意两点之间居民会怎么走：步行、候车、乘车、换乘各要几分钟，和开车、公交比谁快。',
+      hint: '开车的时间含路口等灯、高峰拥堵和停车取车；地铁慢的时候，看看是走路太远、等车太久还是绕路。',
+      enter: function () { if (ui.layer !== 'none') ui.setLayer('none'); if (ui.opsApp) ui.opsApp.close(); },
+      check: function () { const N = ui._nav; return !!(N && N.g === g && N.a && N.b); },
+      sub: [
+        { t: '点右下角的满意度，打开「地铁圈」', el: function () { return ui.satDock; }, done: function () { return !!ui.voApp; } },
+        { t: '点「导航」', el: function () { return ui.voApp ? ui.voApp.el.querySelector('.vx-nav[data-v="route"]') : null; }, done: function () { const b = ui.voApp && ui.voApp.el.querySelector('.vx-nav[data-v="route"]'); return !!(b && b.classList.contains('on')); } },
+        { t: '在小地图上先点南岸、再点老城，看看各种走法要多久', el: function () { return ui.voApp ? ui.voApp.el.querySelector('.nv-map') : null; }, done: function () { const N = ui._nav; return !!(N && N.g === g && N.a && N.b); } },
+      ] },
     { id: 'adv-fare', main: true, ch: '学会经营', title: '票价与财政',
       body: '票价越高收入越多，乘客越少。票价在地铁芯的「票价管理」；收入、运营费和债券在顶栏的「资金」。',
-      hint: '调好后点「应用新票价」。青湾资金不限，真实城市选「经营挑战」要自己平衡收支。相邻的城市接通口岸后，地铁芯里还会出现「口岸管理」。',
-      enter: function () { if (ui.layer !== 'none') ui.setLayer('none'); },
+      hint: '调好后点「应用新票价」。真实城市选「经营挑战」要自己平衡收支：钱攒太多不用，政府会核减拨款，把钱花在新线、列车和服务上。',
+      enter: function () { if (ui.layer !== 'none') ui.setLayer('none'); if (ui.voApp) ui.voApp.close(); },
       check: function () { const s = opsState(); return !!s && s.root === 'fare'; },
       sub: [
         { t: '点右下角的「地铁芯」', el: function () { return ui.opsDock; }, done: function () { return !!ui.opsApp; } },
-        { t: '点左侧的「票价管理」，看看票价怎么调', el: function () { return opsEl('.mc-nav[data-v="fare"]'); } },
+        { t: '点「票价管理」，看看票价怎么调', el: function () { return opsEl('.mc-nav[data-v="fare"]'); } },
       ] },
     { id: 'tasks', main: true, ch: '学会经营', title: '任务与政府合同',
       body: '经营挑战里，政府会发布任务和招标项目。任务可能同时考核多项条件，合同则按建设进度与运营表现支付。',
@@ -248,14 +267,14 @@
       check: function () { return ui.topIs(['tasks']); },
       sub: [{ t: '点顶栏的「任务」', el: function () { return ui.hbtns && ui.hbtns.tasks; } }] },
     { id: 'follow', ext: true, title: '跟随一列列车',
-      body: '跟着列车逛逛青湾。',
-      hint: '按 Esc 退出跟随；列车 06:00–24:00 运行。',
+      body: '跟着列车逛逛青湾。站牌会显示列车位置、下一站和可换乘线路，点左右箭头可以换一列车。',
+      hint: '点「退出」或按 Esc 结束跟随。列车在 06:00–24:00 运行。',
       enter: function () { if (ui.layer !== 'none') ui.setLayer('none'); },
       check: function () { return !!g.tutorial.followed; },   // 按本进度判定，不受其他进度的跟随影响
       sub: [PICK, { t: '点一列行驶中的列车（列车在线上移动，暂停时也能点）', at: midStation }] },
     { id: 'netmap', ext: true, title: '线路示意图',
       body: '像地铁站里挂的线路图，下方写着每条线的站数和公里数。',
-      hint: '可以缩放，也能导出图片；点「成长回放」能看线网这些年的变化。',
+      hint: '可以缩放，也能导出带标题和图例的海报。点「成长回放」能看线网这些年的变化，部分浏览器还支持导出视频。',
       check: function () { return !!(CM.NetMap && CM.NetMap.isOpen()); },
       sub: [{ t: '点左下的「线路示意图」', el: function () { return CM.Follow && CM.Follow.active() ? null : ui.tbtns.netmap; } }] },
     // 经济小知识（v2.3 改为图文分页；可跳过、可回看；青湾为自由建造，不实际发行债券）
@@ -278,7 +297,7 @@
     const b = g.tutorial.base || baseline(), self = ui;
     const start = function () { self.closeScreen(); if (STEPS[idx] && STEPS[idx].id === 'intro') go(idx + 1); };
     const card = h('div', { class: 'card mission-card' },
-      h('div', { class: 'card-head' }, h('span', { class: 'badge b-blue' }, ic('flag')), h('div', { class: 'grow' }, h('h2', null, '第一个任务：连接两岸'), h('div', { class: 'tiny muted' }, '新手教程 · 青湾 · 约 12 分钟')), h('button', { class: 'iconbtn', 'data-tip': '关闭', 'data-key': 'Esc', onclick: function () { self.closeScreen(); } }, ic('close'))),
+      h('div', { class: 'card-head' }, h('span', { class: 'badge b-blue' }, ic('flag')), h('div', { class: 'grow' }, h('h2', null, '第一个任务：连接两岸'), h('div', { class: 'tiny muted' }, '新手教程 · 青湾 · 约 15 分钟')), h('button', { class: 'iconbtn', 'data-tip': '关闭', 'data-key': 'Esc', onclick: function () { self.closeScreen(); } }, ic('close'))),
       h('div', { class: 'sl-pic', html: CM.Sketch.draw('mission', { clock: b.carMin ? '开车 ' + U.fmtNum(b.carMin, 0) + ' 分钟' : '' }) }),
       h('div', { class: 'mission-facts' },
         h('div', null, h('b', null, b.cross ? U.fmtPeople(b.cross) + ' 人' : '—'), h('span', null, '每天从南岸过江去北岸上班')),
@@ -341,7 +360,7 @@
     if (st.info) return '小知识 · 可跳过';
     if (st.ext) return '选学 ' + (EXT.indexOf(st) + 1) + ' / ' + EXT.length + ' · 可跳过';
     if (st.main) return st.ch + ' · ' + (MAIN.indexOf(st) + 1) + ' / ' + MAIN.length;
-    return '共 ' + MAIN.length + ' 步 · 约 12 分钟';
+    return '共 ' + MAIN.length + ' 步 · 约 15 分钟';
   }
   function render() {
     if (!el) return;
@@ -490,7 +509,11 @@
       if (!g.tutorial.reportSeen && g.tutorial.cardSeen && ui.topIs(['impact'])) g.tutorial.reportSeen = true;
       // 当前小动作：要点的按钮闪烁并加外圈，气泡指向按钮或地图位置（打开全屏界面时隐藏）
       const sub = !doneAt && st.sub ? st.sub[subIdx] : null;
-      setTarget(sub && sub.el && !ui.blocking() ? sub.el() : null);
+      const app = ui.voApp || ui.opsApp;
+      const blocked = ui.blocking();
+      let next = sub && sub.el && (!blocked || app) ? sub.el() : null;
+      if (doneAt && st.id === 'journey' && ui.voApp) next = ui.voApp.el.querySelector('.vx-exit');
+      setTarget(next && (!blocked || app?.el.contains(next)) ? next : null);
       placeTip(sub);
       if (doneAt) {
         // 鼠标停在卡片上、打开目录或全屏界面时暂停倒计时；回看与手动模式不自动跳走

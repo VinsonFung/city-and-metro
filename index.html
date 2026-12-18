@@ -6,7 +6,7 @@
   <title>城市与地铁</title>
   <meta name="author" content="VinsonFung">
   <meta name="copyright" content="Copyright © 2026 VinsonFung. Non-commercial use only. All rights reserved.">
-  <meta name="description" content="城市与地铁 v3.2：单人地铁规划与城市经营游戏，有成都、广州—佛山、北京、上海等十九个真实城市剧本和青湾教程。支持简体中文、繁体中文和英语，桌面与手机均可游玩。">
+  <meta name="description" content="城市与地铁 v3.4：3D 单人地铁规划与城市经营游戏，有青岛、成都、广州—佛山、北京、上海等二十个真实城市剧本和青湾教程。支持简体中文、繁体中文和英语，桌面与手机均可游玩。">
   <meta name="theme-color" content="#eaf1f7">
   <link rel="icon" type="image/png" href="img/favicon.png">
   <script>
@@ -21,13 +21,45 @@
       document.documentElement.style.setProperty('--uiz', String(z));
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css">
+  <style>
+    #boot { position:fixed; inset:0; z-index:2147483646; display:grid; place-items:center; overflow:auto; isolation:isolate; font:14px system-ui,"Microsoft YaHei",sans-serif; color:#f4fbff; background:radial-gradient(ellipse at 50% 44%,#173655,#08192f 68%,#061325); transition:opacity .28s; }
+    #boot::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,#6dbcf409 1px,transparent 1px),linear-gradient(#6dbcf409 1px,transparent 1px); background-size:42px 42px; mask-image:radial-gradient(ellipse,#000,transparent 85%); }
+    #boot .boot-center { box-sizing:border-box; padding:24px 0; text-align:center; width:min(78vw,410px); }
+    #boot img { width:clamp(60px,14vh,104px); height:auto; filter:drop-shadow(0 5px 24px #3ca7ec55); animation:boot-arrive .6s ease-out both; }
+    #boot h1 { font-size:clamp(24px,6vw,38px); margin:8px auto 0; font-weight:800; line-height:1.35; color:white; letter-spacing:.09em; }
+    #boot small { display:block; font:600 11px/2.3 system-ui; color:#a8caeb; letter-spacing:.31em; }
+    #boot .boot-line { position:relative; height:5px; margin:clamp(32px,7vh,66px) 5px 19px; background:#39516d; border-radius:6px; }
+    #boot .boot-line::after { content:""; position:absolute; inset:-5px -7px; background:radial-gradient(circle at center,#0c2038 0 3px,#daeeff 3.5px 5.5px,transparent 6px) center/20% 100% repeat-x; }
+    #boot .boot-done { position:relative; width:var(--loaded,0%); height:100%; border-radius:6px; background:linear-gradient(90deg,#2ca3fe,#68ffe7); transition:width .22s ease; box-shadow:0 0 12px #63f5ea66; }
+    #boot .boot-train { position:absolute; right:-13px; bottom:7px; width:36px; height:13px; border-radius:3px 10px 3px 3px; background:#effaff; border-bottom:3px solid #42cbbc; animation:boot-ride .64s ease-in-out infinite alternate; }
+    #boot .boot-train::before { content:""; position:absolute; inset:3px 2px 3px 3px; border-radius:1px 5px 1px 1px; background:repeating-linear-gradient(90deg,#203e5b 0 6px,transparent 6px 8px); }
+    #boot .boot-train::after { content:""; position:absolute; top:8px; right:0; width:4px; height:2px; background:#fff; box-shadow:4px 0 8px 2px #fff9; }
+    #boot .boot-label { display:flex; gap:10px; justify-content:space-between; align-items:baseline; line-height:1.6; text-align:left; color:#bfd8f2; }
+    #boot output { color:#72ede0; font-variant-numeric:tabular-nums; }
+    #boot button { margin:18px auto 0; padding:10px 24px; border:0; border-radius:12px; background:#74e7e0; color:#091f36; cursor:pointer; font-weight:700; }
+    #boot [hidden] { display:none; }
+    #boot.ready { opacity:0; pointer-events:none; }
+    @keyframes boot-ride { to { transform:translateY(-1.5px) } }
+    @keyframes boot-arrive { from { opacity:0; transform:translateY(9px) } }
+    @media (prefers-reduced-motion:reduce) { #boot,#boot * { animation:none!important; transition:none!important; } }
+  </style>
 </head>
 <body>
   <canvas id="map" aria-label="城市地图"></canvas>
   <div id="menubg" aria-hidden="true"><div class="mbg-cam"><i class="mbg-l"></i><i class="mbg-d"></i></div></div>
-  <div id="app"></div>
-  <noscript>本游戏需要启用 JavaScript。</noscript>
+  <div id="app" inert></div>
+  <noscript><style>#boot,#map,#menubg { display:none }</style>本游戏需要启用 JavaScript。</noscript>
+  <div id="boot">
+    <div class="boot-center">
+      <img src="img/logo-white.png" alt="" width="104" height="104">
+      <h1>城市与地铁</h1><small>CITY AND METRO</small>
+      <div class="boot-line" role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="boot-done"><i class="boot-train"></i></div></div>
+      <div class="boot-label"><span role="status">正在加载游戏资源…</span><output>0%</output></div>
+      <button type="button" hidden>重新加载</button>
+    </div>
+  </div>
+  <template id="startup">
+  <link rel="stylesheet" href="css/style.css">
   <script src="js/util.js"></script>
   <script src="js/vendor/opencc/cn2t.js"></script>
   <script src="js/vendor/pinyin/pinyin-pro.js"></script>
@@ -43,6 +75,7 @@
   <script src="js/data_tutorial.js"></script>
   <script src="js/geo_hz.js" type="application/city-metro-geo"></script>
   <script src="js/geo-index.js"></script>
+  <script src="js/map-tiles.js"></script>
   <script src="js/data_hz.js"></script>
   <script src="js/geo_hk.js" type="application/city-metro-geo"></script>
   <script src="js/data_hk.js"></script>
@@ -78,6 +111,8 @@
   <script src="js/data_cq.js"></script>
   <script src="js/geo_cd.js" type="application/city-metro-geo"></script>
   <script src="js/data_cd.js"></script>
+  <script src="js/geo_qd.js" type="application/city-metro-geo"></script>
+  <script src="js/data_qd.js"></script>
   <script src="js/terminals.js"></script>
   <script src="js/traits.js"></script>
   <script src="js/maps.js"></script>
@@ -102,11 +137,34 @@
   <script src="js/sim-stamp.js"></script>
   <script src="js/traffic-cache.js"></script>
   <script src="js/save.js"></script>
-  <script src="js/render.js"></script>
+  <script src="js/road-plan.js"></script>
+  <script src="js/native-mesh.js"></script>
+  <script src="js/native-parcels.js"></script>
+  <script src="js/native-trains.js"></script>
+  <script src="js/native-buildings.js"></script>
+  <script src="js/native-estates.js"></script>
+  <script src="js/native-sites.js"></script>
+  <script src="js/vendor/three/three.min.js"></script>
+  <script src="js/models3d.js"></script>
+  <script src="js/models3d-landmarks.js"></script>
+  <script src="js/rail-view.js"></script>
+  <script src="js/actors3d.js"></script>
+  <script src="js/artifact3d.js"></script>
+  <script src="js/render-core.js"></script>
+  <script src="js/site-walks.js"></script>
   <script src="js/sites.js"></script>
+  <script src="js/game-gpu.js"></script>
+<script src="js/view3d.js"></script>
+  <script src="js/festivals.js"></script>
+  <script src="js/flights3d.js"></script>
+  <script src="js/metro3d.js"></script>
+  <script src="js/groundgl.js"></script>
+  <script src="js/buildings.js"></script>
+  <script src="js/render.js"></script>
   <script src="js/scenery.js"></script>
   <script src="js/agents.js"></script>
-  <script src="js/bgtransit.js"></script>
+  <script src="js/ferry-model.js"></script>
+<script src="js/bgtransit.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/keys.js"></script>
@@ -139,5 +197,76 @@
   <script src="js/menubg-data.js"></script>
   <script src="js/menubg.js"></script>
   <script src="js/main.js"></script>
+  </template>
+  <script>
+  // 保留脚本依赖顺序，浏览器并行下载。城市地理大文件由选城和读档流程按需加载。
+  (() => {
+    const boot = document.getElementById('boot'), track = boot.querySelector('.boot-line');
+    const label = boot.querySelector('[role=status]'), percent = boot.querySelector('output'), retry = boot.querySelector('button');
+    const source = document.getElementById('startup').content;
+    const files = [...source.querySelectorAll('script[src]:not([type])')];
+    let lang;
+    try { lang = JSON.parse(localStorage.getItem('cm1.settings') || '{}').language; } catch (_) {}
+    const en = lang === 'en', tw = lang === 'zh-TW';
+    const msg = (cn, trad, english) => en ? english : tw ? trad : cn;
+    if (tw) boot.querySelector('h1').textContent = '城市與地鐵';
+    if (en) { boot.querySelector('h1').textContent = 'City and Metro'; boot.querySelector('small').hidden = true; }
+    track.setAttribute('aria-label', msg('加载进度','載入進度','Loading progress'));
+    label.textContent = msg('正在加载游戏资源…','正在載入遊戲資源…','Loading game resources…');
+    retry.textContent = msg('重新加载','重新載入','Reload');
+    retry.onclick = () => location.reload();
+    let count = 0, stopped = false, timer;
+    const total = files.length + 2; // 脚本、样式表、菜单就绪
+    function fail(name) {
+      if (stopped) return;
+      stopped = true; clearTimeout(timer);
+      label.textContent = msg('加载失败，请检查网络后重试。','載入失敗，請檢查網路後重試。','Loading failed. Check your connection and try again.') + (name ? ' ' + name.split('/').pop().split('?')[0] : '');
+      retry.hidden = false;
+    }
+    function guard() { clearTimeout(timer); timer = setTimeout(() => fail(''),60000); }
+    function loaded() {
+      if (stopped) return;
+      guard();
+      const n = Math.floor(++count * 100 / total);
+      percent.textContent = n + '%';
+      track.setAttribute('aria-valuenow', n);
+      boot.style.setProperty('--loaded', n + '%');
+      if (count === total - 1) label.textContent = msg('正在准备主菜单…','正在準備主選單…','Preparing the main menu…');
+      if (count === total) {
+        stopped = true; clearTimeout(timer);
+        window.removeEventListener('error', onError);
+        label.textContent = msg('加载完成','載入完成','Ready');
+        document.getElementById('app').inert = false;
+        requestAnimationFrame(() => { boot.classList.add('ready'); setTimeout(() => boot.remove(),300); });
+      }
+    }
+    function onError(e) { if (e.filename && e.filename.includes('/js/')) fail(e.filename); }
+    window.addEventListener('error', onError);
+    window.addEventListener('metro-ready',loaded,{once:true});
+    window.addEventListener('metro-failed',() => fail(''),{once:true});
+    guard();
+    const style = source.querySelector('link');
+    const sheet = document.createElement('link');
+    sheet.rel = 'stylesheet'; sheet.href = style.getAttribute('href');
+    sheet.onerror = () => fail(sheet.href);
+    const main = files.pop();
+    let styled = false, scriptsReady = false;
+    const start = () => { if (!stopped && styled && scriptsReady) load(main); };
+    sheet.onload = () => { styled = true; loaded(); start(); };
+    document.head.appendChild(sheet);
+    function load(node) {
+      const script = document.createElement('script');
+      script.async = false;
+      script.src = node.getAttribute('src');
+      script.onerror = () => fail(script.src);
+      script.onload = () => {
+        loaded();
+        if (node === files[files.length - 1]) { scriptsReady = true; start(); }
+      };
+      document.head.appendChild(script);
+    }
+    files.forEach(load);
+  })();
+  </script>
 </body>
 </html>
