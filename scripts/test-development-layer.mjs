@@ -17,7 +17,11 @@ for(const [,src]of(await readFile(new URL('index.html',root),'utf8')).matchAll(/
 vm.runInContext(await readFile(new URL('js/settings.js',root),'utf8'),context,{filename:'js/settings.js'});
 for(const src of ['js/vendor/three/three.min.js','js/render-core.js','js/render.js','js/view3d.js'])
   vm.runInContext(await readFile(new URL(src,root),'utf8'),context,{filename:src});
-context.document={createElement:name=>{assert.equal(name,'canvas');return canvas();}};
+const maplight = {style:{}};
+context.document = {
+  createElement(name) { assert.equal(name,'canvas'); return canvas(); },
+  getElementById(id) { return id === 'maplight' ? maplight : null; }
+};
 const C=context.CM,M=C.Metro;C.useMap('tutorial');const g=C.Game.create({mode:'free',tutorial:true,seed:20000101});
 let net;
 for(let y=5;y<g.city.H-5&&!net;y++)for(let x=6;x<g.city.W-10&&!net;x++){
@@ -47,6 +51,7 @@ let cases=0;
 for(const pitch of [48,77])for(const basis of ['era','start'])for(const mode of ['pop','jobs','land','pull']){
   R.cam.view=R.cam.t=1;R.cam.pitch=pitch;R.layer='dev';R.layerFade=1;R.layerOpt.devB=basis;R.layerOpt.devK=mode;draws.length=0;
   R.render(1/60,null);
+  assert.equal(maplight.style.visibility,'hidden','Development overlay must hide the map light');
   assert.ok(R.heat&&draws.includes(R.heat),`3D ${pitch}° ${basis}/${mode}: heat overlay must reach the frame canvas`);
   const coloured=R.heat.pixels?.some((v,i)=>i%4===3&&v>0);assert.ok(coloured,`${basis}/${mode}: expected non-empty development colours`);
   const cached=R.heat;R.layer='none';R.render(1/60,null);R.layer='dev';draws.length=0;R.render(1/60,null);
