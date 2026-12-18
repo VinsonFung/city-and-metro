@@ -217,24 +217,47 @@
   J.modeName = { metro: '地铁', bus: '公交', car: '开车', walk: '步行' };
   J.fmtMin = function (v) { v = Math.max(0, v); return v < 1 ? '不到 1' : String(Math.round(v)); };
 
-  // 小地图的清晰底图：按当前缩放（每格像素）分块重画地面（与城市地图同一套 drawGround：水系、道路、公园、街区），
-  // 若干小地图共用每座城市的清晰瓦片，最多保存 80 块。
-  const TILE = 16, tileCache = new WeakMap();
-  const tilesFor = function (R, g) {
-    const c = g.city, k = [c.version, c.roadVersion, c.terrainVer, c.lockVer, R.themeName].join('|');
-    let entry = tileCache.get(c);
-    if (entry?.key !== k) { entry = { key: k, map: new Map(), order: [] }; tileCache.set(c, entry); }
-    return entry;
-  };
-  const renderTile = function (R, g, lvl, i, j) {
-    const W = g.city.W, H = g.city.H, x0 = i * TILE, y0 = j * TILE, x1 = Math.min(W, x0 + TILE), y1 = Math.min(H, y0 + TILE);
-    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.ceil((x1 - x0) * lvl)); cv.height = Math.max(1, Math.ceil((y1 - y0) * lvl));
+  // 小地图独立于主地图的显卡与位图任务。先绘制全城底色，之后只补可见区域。
+  const tileCache = new WeakMap();
+  function tilesFor(R, city) {
+    const key = [city.version, city.roadVersion, city.terrainVer, city.lockVer, R.themeName, R.realisticCity].join('|');
+    let cache = tileCache.get(city);
+    if (cache?.key === key) return cache;
+    const base = document.createElement('canvas'), G = R.surfaceTheme().ground, LU = CM.LU;
+    base.width = 2 * city.W; base.height = 2 * city.H;
+    const ctx = base.getContext('2d');
+    ctx.scale(2, 2);
+    ctx.fillStyle = G.land; ctx.fillRect(0, 0, city.W, city.H);
+    const colors = { [LU.WATER]: G.water, [LU.HILL]: G.hill[0], [LU.PARK]: G.park, [LU.AIRPORT]: G.airport };
+    for (let i = 0; i < city.N; i++) {
+      const color = colors[city.lu[i]] || (city.street[i] ? G.urban[0] : G.farm[0]);
+      ctx.fillStyle = color; ctx.fillRect(i % city.W, Math.floor(i / city.W), 1, 1);
+    }
+    // 首帧直接给出已通车的主干道，避免低帧率设备等待细节时只有几块水面。
+    ctx.beginPath();
+    for (const {g, p} of city.roadWays || []) {
+      if (!city.roadsBuilt[g] || city.roadGroups[g].cls < 3) continue;
+      ctx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i+1]);
+    }
+    ctx.strokeStyle = R.surfaceTheme().road.artCase; ctx.lineWidth = .56; ctx.stroke();
+    cache = { key, base, tiles: new Map() };
+    tileCache.set(city, cache);
+    return cache;
+  }
+  function renderTile(R, q) {
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil(q.w * q.lvl); cv.height = Math.ceil(q.h * q.lvl);
     const c = cv.getContext('2d');
-    c.setTransform(lvl, 0, 0, lvl, -x0 * lvl, -y0 * lvl); c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip();
-    c.fillStyle = (R.th && R.th.ground && R.th.ground.land) || '#edf2f6'; c.fillRect(x0, y0, x1 - x0, y1 - y0);
-    try { R.drawGround(c, x0, y0, x1, y1, lvl); } catch (e) { /* 画不出来就用总览图 */ }
-    return cv;
-  };
+    c.setTransform(q.lvl, 0, 0, q.lvl, -q.x * q.lvl, -q.y * q.lvl);
+    try {
+      R.drawGround(c, q.x, q.y, q.x + q.w, q.y + q.h, q.lvl);
+      return cv;
+    } catch (e) {
+      // 保留底图。失败的分块在本版城市数据内不反复排队。
+      return null;
+    }
+  }
 
   // ======================== 小地图 ========================
   // 总览底图（与城市地图同一套地面）+ 线网 + 路线与标记；拖动平移、滚轮缩放、单击选点（onPick），可选一个沿路线循环移动的小点
@@ -246,20 +269,23 @@
     const zout = h('button', { class: 'jm-z', 'aria-label': '缩小', onclick: function () { zoom(1 / 1.4); } }, CM.icon('minus', 14));
     const zfit = h('button', { class: 'jm-z', 'aria-label': '看全路线', onclick: function () { fit(true, true); } }, CM.icon('expand', 14));
     wrap.append(cv, h('div', { class: 'jm-zs' }, zin, zout, zfit));
-    if (opts.hint) wrap.appendChild(h('div', { class: 'jm-hint' }, opts.hint));
+    const hint = h('div', { class: 'jm-hint' });
+    const setHint = text => { hint.textContent = text || ''; if (text) wrap.appendChild(hint); else hint.remove(); };
+    setHint(opts.hint);
     const st = { cx: W / 2, cy: H / 2, s: 2, route: null, pins: [], anim: null, raf: 0, alive: true };
     const keep = opts.state || null;   // 导航页重绘时沿用原来的平移缩放
     if (keep && keep.s) { st.cx = keep.cx; st.cy = keep.cy; st.s = keep.s; st.restored = true; }
     let cw = 0, chh = 0, dpr = 1;
-    const base = function () {
-      if (R && R.game === g) { if (!R.overview) { try { R.renderOverview(); } catch (e) { return null; } } return R.overview; }
-      return null;
-    };
+    let fitted = !st.restored;
     const night = function () { return document.documentElement.dataset.theme === 'dark'; };
     const toS = function (x, y) { return [(x - st.cx) * st.s + cw / 2, (y - st.cy) * st.s + chh / 2]; };
     const toW = function (sx, sy) { return [(sx - cw / 2) / st.s + st.cx, (sy - chh / 2) / st.s + st.cy]; };
     const sMin = function () { return Math.max(0.5, Math.min(cw / W, chh / H) * 0.9); };
-    const clampView = function () { st.s = U.clamp(st.s, sMin(), 40); st.cx = U.clamp(st.cx, 0, W); st.cy = U.clamp(st.cy, 0, H); };
+    const clampView = function () {
+      st.s = U.clamp(st.s, sMin(), 40);
+      const dx = Math.min(W / 2, cw / (2 * st.s)), dy = Math.min(H / 2, chh / (2 * st.s));
+      st.cx = U.clamp(st.cx, dx, W - dx); st.cy = U.clamp(st.cy, dy, H - dy);
+    };
     const line = function (ctx, pts, close) { ctx.beginPath(); for (let i = 0; i < pts.length; i++) { const p = toS(pts[i][0], pts[i][1]); if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); } if (close) ctx.closePath(); };
     const routePts = function () {
       const r = st.route; if (!r) return null;
@@ -268,26 +294,44 @@
     };
     const draw = function () {
       if (!st.alive) return;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = Math.max(1, cv.offsetWidth), hh = Math.max(1, cv.offsetHeight);   // 布局尺寸：地铁圈窗口打开时的缩放动画不影响
-      if (w !== cw || hh !== chh || cv.width !== Math.round(w * dpr)) { cw = w; chh = hh; cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); clampView(); }
       const ctx = cv.getContext('2d'), dk = night(), fam = st.fam || (st.fam = getComputedStyle(document.body).fontFamily || 'sans-serif');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = dk ? '#16202e' : '#dfe8f0'; ctx.fillRect(0, 0, cw, chh);
-      const b = base();
-      if (b) { const p = toS(0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(b, 0, 0, b.width, b.height, p[0], p[1], W * st.s, H * st.s); }
-      // 清晰底图：总览图每格只有 4 像素，推近后按缩放分块重画（没画好的块先用总览图顶着）
-      const want = st.s * dpr, lvl = want <= 4.5 ? 0 : want <= 9 ? 8 : want <= 18 ? 16 : 32;
+      // 只在视口内请求细节。按屏幕像素分块，保证整屏瓦片能同时留在缓存里。
       st.need = null;
-      if (lvl && R && R.game === g && R.drawGround) {
-        const TC = tilesFor(R, g), a = toW(0, 0), z = toW(cw, chh), need = [];
-        const i0 = Math.max(0, Math.floor(a[0] / TILE)), j0 = Math.max(0, Math.floor(a[1] / TILE)), i1 = Math.min(Math.ceil(W / TILE) - 1, Math.floor(z[0] / TILE)), j1 = Math.min(Math.ceil(H / TILE) - 1, Math.floor(z[1] / TILE));
-        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-          const k = lvl + ':' + i + ':' + j, t = TC.map.get(k);
-          if (t) { const p = toS(i * TILE, j * TILE); ctx.drawImage(t, p[0], p[1], t.width / lvl * st.s, t.height / lvl * st.s); }
-          else need.push({ k: k, i: i, j: j, d: Math.hypot((i + 0.5) * TILE - st.cx, (j + 0.5) * TILE - st.cy) });
+      if (R && R.game === g) {
+        const cache = tilesFor(R, city), tiles = cache.tiles;
+        const p = toS(0, 0);
+        ctx.drawImage(cache.base, p[0], p[1], W * st.s, H * st.s);
+        const want = st.s * dpr, lvl = want <= 4.5 ? 4 : want <= 9 ? 8 : want <= 18 ? 16 : 32;
+        let span = 256 / lvl;
+        const a = toW(0, 0), z = toW(cw, chh), need = [];
+        const nx = Math.min(W, z[0]) - Math.max(0, a[0]), ny = Math.min(H, z[1]) - Math.max(0, a[1]);
+        while ((Math.ceil(nx / span) + 1) * (Math.ceil(ny / span) + 1) > 80) span *= 2;
+        const ready = [];
+        for (let y = Math.max(0, Math.floor(a[1] / span) * span); y < Math.min(H, z[1]); y += span) {
+          for (let x = Math.max(0, Math.floor(a[0] / span) * span); x < Math.min(W, z[0]); x += span) {
+            const key = [lvl, span, x, y].join(':');
+            if (tiles.has(key)) {
+              const t = tiles.get(key);
+              tiles.delete(key); tiles.set(key, t);
+              if (t) ready.push(t);
+            } else need.push({ key, lvl, x, y, w: Math.min(span, W - x), h: Math.min(span, H - y),
+              d: Math.hypot(x + span / 2 - st.cx, y + span / 2 - st.cy) });
+          }
         }
-        if (need.length) { need.sort(function (p, q) { return p.d - q.d; }); st.need = { lvl: lvl, list: need, TC: TC }; }
+        const paint = t => {
+          const p = toS(t.x, t.y), end = toS(t.x + t.w, t.y + t.h);
+          const x = Math.round(p[0] * dpr), y = Math.round(p[1] * dpr);
+          ctx.drawImage(t.cv, x / dpr, y / dpr, (Math.round(end[0] * dpr) - x) / dpr, (Math.round(end[1] * dpr) - y) / dpr);
+        };
+        // 缩放过程中沿用已有图块，等镜头稳定再生成下一档细节。
+        if (need.length) {
+          for (const t of tiles.values()) if (t && t.lvl !== lvl && t.x < z[0] && t.y < z[1] && t.x + t.w > a[0] && t.y + t.h > a[1]) paint(t);
+          if (!st.tw) st.need = { tiles, list: need.sort((p, q) => p.d - q.d) };
+        }
+        // 全城总览一次换上完整细节，避免初次显示时闪烁棋盘状色块。
+        if (lvl > 4 || !need.length) for (const t of ready) paint(t);
       }
       // 地名（推近后，避开彼此重叠）：帮助认出是哪一片
       if (st.s >= 4) {
@@ -356,44 +400,58 @@
     };
     const loop = function () {
       st.raf = 0; if (!st.alive || !wrap.isConnected) { if (!wrap.isConnected && st.started) st.alive = false; return; } st.started = true;
-      // 每帧最多花约 12 ms 画新的清晰分块，画完一批再刷新
+      if (!cv.offsetWidth || !cv.offsetHeight) return;
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      if (cw !== cv.offsetWidth || chh !== cv.offsetHeight || dpr !== ratio) {
+        cw = cv.offsetWidth; chh = cv.offsetHeight; dpr = ratio;
+        cv.width = Math.round(cw * dpr); cv.height = Math.round(chh * dpr);
+        st.need = null;
+        if (fitted && !st.tw) fit(true); else clampView();
+      }
+      // 只在静止时分帧补图，不阻塞缩放或拖动。
       const N = st.need;
-      if (N && N.list.length) {
+      if (N && R.game === g && !st.tw && !wrap.classList.contains('grabbing')) {
         const t0 = performance.now();
-        while (N.list.length && performance.now() - t0 < 12) {
-          const q = N.list.shift(); if (N.TC.map.has(q.k)) continue;
-          N.TC.map.set(q.k, renderTile(R, g, N.lvl, q.i, q.j)); N.TC.order.push(q.k);
-          while (N.TC.order.length > 80) N.TC.map.delete(N.TC.order.shift());
+        while (N.list.length && performance.now() - t0 < 6) {
+          const q = N.list.shift();
+          if (N.tiles.has(q.key)) continue;
+          q.cv = renderTile(R, q);
+          N.tiles.set(q.key, q.cv ? q : null);
+          if (N.tiles.size > 80) N.tiles.delete(N.tiles.keys().next().value);
         }
       }
       // 平滑缩放（v3.4 玩家反馈）：每帧向目标比例靠拢（对数插值，约 0.25 秒），有锚点时锚点下的地点保持不动，没有锚点时中心一起移过去
       if (st.tw) {
         const T = st.tw, now = performance.now(), dt = st.twLast ? Math.min(50, now - st.twLast) : 16.7; st.twLast = now;
+        T.s = U.clamp(T.s, sMin(), 40);
         const k = 1 - Math.pow(0.8, dt / 16.7), ls = Math.log(st.s), lt = Math.log(T.s), ns = Math.abs(lt - ls) < 0.003 ? T.s : Math.exp(ls + (lt - ls) * k);
         st.s = ns;
         if (T.ax != null) { st.cx = T.wx - (T.ax - cw / 2) / ns; st.cy = T.wy - (T.ay - chh / 2) / ns; }
         else { st.cx += (T.cx - st.cx) * k; st.cy += (T.cy - st.cy) * k; }
         clampView();
-        if (ns === T.s && (T.ax != null || Math.hypot(T.cx - st.cx, T.cy - st.cy) * ns < 0.5)) { if (T.ax == null) { st.cx = T.cx; st.cy = T.cy; clampView(); } st.tw = null; st.twLast = 0; }
+        if (ns === T.s && (T.ax != null || Math.hypot(T.cx - st.cx, T.cy - st.cy) * ns < 0.5 || now - T.start > 550)) { if (T.ax == null) { st.cx = T.cx; st.cy = T.cy; clampView(); } st.tw = null; st.twLast = 0; }
       }
       draw();
-      if (st.anim || st.tw || (st.need && st.need.list.length)) st.raf = requestAnimationFrame(loop);
+      if (st.anim || st.tw || (st.need && !wrap.classList.contains('grabbing'))) redraw();
     };
     const redraw = function () { if (st.alive && !st.raf) st.raf = requestAnimationFrame(loop); };
     // 缩放只改目标（连续滚动时在目标上累加），由 loop 逐帧靠拢
     const zoom = function (f, sx, sy) {
+      fitted = false;
       if (sx == null) { sx = cw / 2; sy = chh / 2; }
       const w0 = toW(sx, sy), base = st.tw ? st.tw.s : st.s;
       st.tw = { s: U.clamp(base * f, sMin(), 40), wx: w0[0], wy: w0[1], ax: sx, ay: sy }; st.twLast = 0; redraw();
     };
-    const glide = function (s, cx, cy) { st.tw = { s: U.clamp(s, sMin(), 40), cx: U.clamp(cx, 0, W), cy: U.clamp(cy, 0, H) }; st.twLast = 0; redraw(); };
+    const glide = function (s, cx, cy) { st.tw = { start: performance.now(), s: U.clamp(s, sMin(), 40), cx: U.clamp(cx, 0, W), cy: U.clamp(cy, 0, H) }; st.twLast = 0; redraw(); };
     const fit = function (force, smooth) {
+      fitted = true;
+      if (!cw || !chh) return;
+      if (!smooth) st.tw = null;
       const pts = [];
       for (const p of st.pins) pts.push([p.x, p.y]);
       const rp = routePts(); if (rp) for (const p of rp) pts.push(p);
       if (!pts.length) { if (force) { if (smooth) { glide(0, W / 2, H / 2); return; } st.cx = W / 2; st.cy = H / 2; st.s = 0; clampView(); } redraw(); return; }
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
-      cw = cv.offsetWidth || cw || 400; chh = cv.offsetHeight || chh || 300;
       const s1 = Math.min((cw - 70) / Math.max(4, x1 - x0), (chh - 80) / Math.max(4, y1 - y0)), cx1 = (x0 + x1) / 2, cy1 = (y0 + y1) / 2 - 1.5 / Math.max(1, s1);
       if (smooth) { glide(s1, cx1, cy1); return; }
       st.cx = cx1; st.cy = cy1; st.s = s1; clampView(); redraw();
@@ -408,7 +466,7 @@
     };
     cv.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || pointers.size >= 2) return;
-      st.tw = null;
+      st.tw = null; fitted = false;
       pointers.set(e.pointerId, e);
       try { cv.setPointerCapture(e.pointerId); } catch (er) { /* 不支持 */ }
       if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, cx: st.cx, cy: st.cy, moved: false }; return; }
@@ -439,7 +497,7 @@
         pinch = null; drag = a ? { x: a.clientX, y: a.clientY, cx: st.cx, cy: st.cy, moved: true } : null;
         return;
       }
-      const d = drag; drag = null; wrap.classList.remove('grabbing');
+      const d = drag; drag = null; wrap.classList.remove('grabbing'); redraw();
       if (d && !d.moved && e.type === 'pointerup' && opts.onPick) {
         const r = cv.getBoundingClientRect(), [x, y] = toW(e.clientX - r.left, e.clientY - r.top);
         if (x >= 0 && y >= 0 && x < W && y < H) opts.onPick({ x: x, y: y });
@@ -450,7 +508,7 @@
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(redraw);
     if (ro) ro.observe(wrap);
     const api = {
-      el: wrap,
+      el: wrap, setHint,
       setPins: function (pins) { st.pins = pins || []; redraw(); },
       setRoute: function (route, animate) {
         st.route = route || null;
@@ -459,10 +517,10 @@
         redraw();
       },
       fit: fit, redraw: redraw,
-      center: function (x, y, s, smooth) { if (smooth) { glide(s || st.s, x, y); return; } st.cx = x; st.cy = y; if (s) st.s = s; clampView(); redraw(); },
+      center: function (x, y, s, smooth) { fitted = false; if (smooth) { glide(s || st.s, x, y); return; } st.cx = x; st.cy = y; if (s) st.s = s; clampView(); redraw(); },
       destroy: function () { st.alive = false; if (ro) ro.disconnect(); if (st.raf) cancelAnimationFrame(st.raf); },
     };
-    requestAnimationFrame(function () { if (!st.alive) return; if (st.restored) redraw(); else fit(true); });
+    redraw();
     return api;
   };
 

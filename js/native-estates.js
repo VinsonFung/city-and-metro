@@ -81,16 +81,14 @@
   // 场地可能早于周边道路开放。道路未接通时不铺路、不点灯，也不生成路上的行人。
   const paths=(f,gates)=>gates?.length?f.site.paths:[];
 
-  function estateColor(f) {
+  // 普通视图按场地用途取日夜主题色，避免对写实材质二次调色。
+  const shops=new Set(['retail','market','arcade','avenue','office']);
+  function estateTone(f) {
     const {style}=f.site;
-    if (style==='wetland') return 0x779563;
-    if (style==='forest'||style==='hill') return 0x71915c;
-    if (style==='orchard') return 0x87a863;
-    if (style==='square'||style==='avenue') return 0x98aa79;
-    if (campus.has(style)) return 0xa2b583;
-    if (style==='arcade'||style==='temple'||style==='ancestral'||style==='sports') return 0xa7b28b;
-    if (f.kind==='park') return 0x89a972;
-    return paved.has(style)?0xc6c5b8:0xb8be9b;
+    if (campus.has(style)) return 'campus';
+    if (shops.has(style)) return 'retail';
+    if (f.kind==='park'||['garden','forest','orchard','wetland','hill','themepark'].includes(style)) return 'park';
+    return 'civic';
   }
   const pathWidth=(style,i,trunks)=>i>=trunks?3.6:i===0?(
     style==='square'||style==='avenue'?12:campus.has(style)?11.5:
@@ -309,5 +307,5 @@
       return mesh;
     }
   }
-  api.Estate={ownsMain,approach,paths,structures,footprint,blocked,yard,campus,estateColor,pathWidth,roofs};
+  api.Estate={ownsMain,approach,paths,structures,footprint,blocked,yard,campus,estateTone,pathWidth,roofs};
 })(window.CM.NativeMap);

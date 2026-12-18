@@ -38,6 +38,7 @@
     ['cam.tiltUp', '压低视角', 'camera', ['KeyF', 'PageDown']],
     ['cam.tiltDown', '抬高视角', 'camera', ['KeyR', 'PageUp']],
     ['cam.reset', '视角复位（回到全图并转回正北）', 'camera', ['Home']],
+    ['view.toggle', '切换 2D / 3D 视角', 'view', ['KeyT']],
     ['view.under', '地下视图', 'view', ['KeyU']],
     ['view.netmap', '线路示意图', 'view', ['KeyK']],
     ['view.layer', '下一个分析图层', 'view', ['KeyX']],

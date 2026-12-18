@@ -53,8 +53,8 @@ C.I18n.apply('zh-CN');
   context.document={documentElement:{},body:{classList:{contains:()=>false}}};
   const T=Object.assign(Object.create(C.Tools.prototype),{
     tool:'line',keys:new Set(),game:()=>game,
-    R:{tiltBy:x=>events.push(x),fitAllSmooth:()=>events.push('fit')},
-    ui:{blocking:()=>false,resetView:()=>events.push('reset'),cycleLayer:d=>events.push(d),openSearch:()=>events.push('search')}
+    R:{is3D:()=>true,tiltBy:x=>events.push(x),fitAllSmooth:()=>events.push('fit')},
+    ui:{blocking:()=>false,toggleView:()=>events.push('toggle'),resetView:()=>events.push('reset'),cycleLayer:d=>events.push(d),openSearch:()=>events.push('search')}
   });
   const press=(code,mods={})=>{
     events.length=0; T.keys.clear();
@@ -63,8 +63,11 @@ C.I18n.apply('zh-CN');
     if(events.length) assert.ok(e.defaultPrevented,code);
     return events.slice();
   };
-  for(const [code,value] of Object.entries({KeyZ:-1,KeyX:1,KeyF:-4,KeyR:4,PageDown:-4,PageUp:4,End:'fit',Home:'reset',Slash:'search'}))
+  for(const [code,value] of Object.entries({KeyT:'toggle',KeyZ:-1,KeyX:1,KeyF:-4,KeyR:4,PageDown:-4,PageUp:4,End:'fit',Home:'reset',Slash:'search'}))
     assert.deepEqual(press(code),[value],code);
+  T.R.is3D=()=>false;
+  assert.deepEqual(press('KeyF'),[]);
+  T.R.is3D=()=>true;
   assert.deepEqual(press('KeyX',{shiftKey:true}),[-1]);
   for(const mods of [{ctrlKey:true},{metaKey:true}]){
     assert.deepEqual(press('KeyF',mods),['search']);
@@ -96,7 +99,7 @@ for (const type of ['underground', 'surface', 'elevated']) {
   M.setPlatOffset(st,c,.7,0);
   // The two parallel platforms, displaced crossing platform and length grip must all remain editable.
   const editNet = M.clone(n), target = editNet.stations[id];
-  const R = {cv:{},cam:{},trackH:()=>0,P:(x,y)=>({x:x*50,y:y*50}),unproject:(x,y)=>({x:x/50,y:y/50})};
+  const R = {is3D:()=>true,cv:{},cam:{},trackH:()=>0,P:(x,y)=>({x:x*50,y:y*50}),unproject:(x,y)=>({x:x/50,y:y/50})};
   const ui = {selection:{kind:'station',id},blocking:()=>false,setTooltip(){}};
   const g = {net:editNet,city,clock:game.clock,beginLive(){},liveEdit(fn){fn(editNet);},endLive(){}};
   const T = Object.assign(Object.create(C.Tools.prototype),{
@@ -314,7 +317,7 @@ console.log('PASS',count,'local festival dates and two-way traffic on',data.leng
   const ui={blocking:()=>false}, g={beginLive(){},endLive(ch){assert.ok(ch)}};
   let released, merged;
   const tools=Object.assign(Object.create(C.Tools.prototype),{
-    R:{cam,cv},ui,tool:'edit',game:()=>g,capturePointer(){},pickExtend:()=>null,
+    R:{cam,cv,is3D:()=>true},ui,tool:'edit',game:()=>g,capturePointer(){},pickExtend:()=>null,
     pickHandle:()=>({kind:'station',id:'s1'}),
     dragTo(x,y){this.drag.changed=true; released=[x,y];},offerMerge(id){merged=id;}
   });

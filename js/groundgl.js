@@ -788,12 +788,12 @@
     for (let k = 0; k < D.landmarks.length; k++) {
       const lm = D.landmarks[k]; if (!city.landmarkOn[k] || plots?.byId.has(lm.id) || !['campus', 'expo', 'conference'].includes(lm.kind)) continue;
       rec0.save(); rec0.translate(lm.x, lm.y); rec0.rotate((lm.rot || 0) * Math.PI / 180);
-      rec0.fillStyle = lm.kind === 'campus' ? (TH.night ? '#293d3a' : '#d6e2cf') : (TH.night ? '#374246' : '#e2dfd6');
+      rec0.fillStyle = lm.kind === 'campus' ? TH.ground.campus : TH.ground.civic;
       rec0.fillRect(-lm.w * .47 / CMM, -lm.d * .47 / CMM, lm.w * .94 / CMM, lm.d * .94 / CMM); rec0.restore();
     }
     if (fm) for (const it of fm.list) {
       const lm = it.lm; if (plots?.byId.has(lm.id) || !['campus', 'expo'].includes(lm.kind)) continue;
-      rec0.fillStyle = lm.kind === 'campus' ? (TH.night ? '#293d3a' : '#d6e2cf') : (TH.night ? '#374246' : '#e2dfd6');
+      rec0.fillStyle = lm.kind === 'campus' ? TH.ground.campus : TH.ground.civic;
       rec0.fillRect(lm.x - lm.w * .47 / CMM, lm.y - lm.d * .47 / CMM, lm.w * .94 / CMM, lm.d * .94 / CMM);
     }
     if (under.n) { const old = this.layers.get('underlay'); this.layer('underlay', -91, under.geometry(), old ? old.mat : this.mat('poly', { vcol: true })); } else this.drop('underlay');
@@ -871,7 +871,9 @@
         if (bl) for (let k = 0; k < bl.length; k++) {
           // 顺街转动的楼（v3.2）：四个角按朝向转动，投影取楼与投影的凸包
           const b = bl[k], q = CM.Renderer.bldCorners(b, i, j);
-          const off = Math.min(0.08, 0.008 + b[4] * 0.0005); sh.quad(q.map(function (p) { return [p[0] + off, p[1] + off]; }), null);
+          const L = Math.min(0.32, 0.004 + b[4] * 0.0026);
+          const hull = CM.Renderer.convexHull(q.concat(q.map(p => [p[0] + L * 0.8, p[1] + L * 0.6])));
+          sh.ring(hull.flat(), [], null);
           const col = R.bldTopColor(c, b[8], b), rgba = [col[0] / 255, col[1] / 255, col[2] / 255, 1];
           top.quad(q, rgba);
           edge.poly([q[0][0], q[0][1], q[1][0], q[1][1], q[2][0], q[2][1], q[3][0], q[3][1]], 0, 0, true);
@@ -897,6 +899,7 @@
     const city = R.game.city, key = R.themeName + ':' + (R.styleEpoch || 0);
     if (this.fpKey !== key) { this.fpKey = key; this.fp.forEach(function (e) { e.stale = true; }); { const TH = R.surfaceTheme(); v4(this.fpMat.sh.uniforms.uColor, parseColor(TH.shadow2d)); v4(this.fpMat.edge.uniforms.uColor, parseColor(TH.bldStroke)); v4(this.fpMat.tree.uniforms.uColor, parseColor(TH.parkTree)); } }
     this.fpGroup.visible = !!on;
+    this.fpMat.sh.visible = CM.Settings.get('lighting') !== false;
     if (!on) return 0;
     const W = city.W, H = city.H, ci0 = Math.max(0, Math.floor(view.x0 / FPC)), ci1 = Math.min(Math.ceil(W / FPC) - 1, Math.floor(view.x1 / FPC)), cj0 = Math.max(0, Math.floor(view.y0 / FPC)), cj1 = Math.min(Math.ceil(H / FPC) - 1, Math.floor(view.y1 / FPC));
     const cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2, todo = [], frame = R.frame;

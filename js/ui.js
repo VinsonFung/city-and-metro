@@ -135,7 +135,7 @@
         hb('menu', 'menu', '菜单', function (e) { self.showMenu(e.currentTarget); })));
     // 窄屏（手机）顶栏只保留常用按钮：深浅模式与设置改在菜单中
     this.hbtns.theme.classList.add('wide-only'); this.hbtns.settings.classList.add('wide-only');
-    // 左下：地图控制（v2.2 界面整理）——图层（弹出带名称与说明的图层面板）、地下视图、线路示意图，其下为缩放与指北针
+    // 地图工具栏：图层、视角、地下视图、线路图、缩放与复位。
     const vb = function (id, icon, tip, act, onclick, cls) { const b = h('button', { class: 'dockbtn ' + (cls || 'view'), 'data-tip': tip, 'data-act': act || null, 'data-side': 'right', onclick: onclick }, ic(icon)); self.tbtns[id] = b; return b; };
     this.layerBtn = h('button', { class: 'dockbtn layers', 'data-tip': '图层', 'data-side': 'right', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: function () { self.toggleLayerPanel(); } }, ic('layers'), h('span', { class: 'lb' }, '图层'));
     this.dockBtns = {};
@@ -158,12 +158,12 @@
     let spin = null;
     compass.addEventListener('pointerdown', e => {
       if (e.isPrimary) spin = null;
-      if (e.button !== 0 || spin) return;
+      if (!R.is3D() || e.button !== 0 || spin) return;
       spin = { id:e.pointerId, x:e.clientX, y:e.clientY };
       compass.setPointerCapture(e.pointerId);
     });
     compass.addEventListener('pointermove', e => {
-      if (spin?.id !== e.pointerId) return;
+      if (!R.is3D() || spin?.id !== e.pointerId) return;
       const dx = e.clientX - spin.x, dy = e.clientY - spin.y;
       if (!spin.moved && Math.hypot(dx,dy) < 5) return;
       spin.moved = true;
@@ -184,6 +184,7 @@
     this.dock = h('aside', { id: 'dock', class: 'hud glass hidden' },
       this.layerBtn,
       h('div', { class: 'dock-sep' }),
+      vb('view', 'view2d', '切换至 2D 俯视', 'view.toggle', function () { self.toggleView(); }),
       vb('under', 'under', '地下视图', 'view.under', function () { self.toggleUnder(); }),
       vb('netmap', 'network', '线路示意图', 'view.netmap', function () { self.openNetMap(); }, 'plain'),
       h('div', { class: 'dock-sep' }),
@@ -297,6 +298,7 @@
       for (const el of [this.top, this.toolbar, this.brDock, this.scaleBar, this.bstack, this.right, this.legendCard]) this.layoutObserver.observe(el);
     }
     CM.Settings.on(function (k) {
+      if (k === 'mapView' && self.g()) self.applyMapView();
       if (k === 'renderStats' || k === 'scaleBar') { self.updateRenderStats(); self.updateScale(self.R); self.layoutHud(); }
       if (k === 'immersive') self.applyImmersive();
       if (k === 'detail' && self.g()) {
@@ -754,7 +756,7 @@
   };
   UI.prototype.updateCompass = function (R) {
     const el = this.compass; if (!el || !el.firstChild) return;
-    const on = R.is3D(), deg = on ? Math.round(R.cam.yaw * R.tEase * 360 / Math.PI) / 2 : 0;
+    const on = R.is3D(), deg = on ? Math.round(R.v3.yawR * 360 / Math.PI) / 2 : 0;
     if (on !== this._cmpOn) { this._cmpOn = on; el.setAttribute('data-tip', on ? '视角复位：回到全图，转回正北并恢复默认俯仰 · 右键拖动或拖动指南针调整视角' : '视角复位：回到全图'); }
     if (deg !== this._cmpDeg) { this._cmpDeg = deg; el.firstChild.style.transform = 'rotate(' + deg + 'deg)'; }
   };
@@ -1268,6 +1270,7 @@
     this.tbtns.peak.setAttribute('data-tip', '高峰慢放：' + (pk ? '已开启' : '已关闭') + ' · 开启后工作日早高峰（7–9 时）与晚高峰（17–19 时）自动按 1× 运行，高峰结束后恢复所选速度');
     fold.button.classList.toggle('peak', pk);
     if (this.layerPanelOpen()) this.renderLayerPanel();
+    this.updateViewButton();
     this.tbtns.under.classList.toggle('on', this.R.cam.tu === 1);
     if (this.tbtns.grid) this.tbtns.grid.classList.toggle('on', !!(CM.Grid && CM.Grid.on()));
     this.renderToolOpts();
@@ -1294,7 +1297,30 @@
     this.renderToolbar();
     this.toast(on ? '已开启高峰慢放：工作日 7–9 时与 17–19 时自动按 1× 运行，便于观察高峰运营；高峰结束后恢复所选速度' : '已关闭高峰慢放：全天按所选速度运行', 'info');
   };
-  UI.prototype.resetView = function () { this.R.resetView3D(); this.R.fitAllSmooth(); snd('swoosh'); };
+  UI.prototype.resetView = function () { if (this.R.is3D()) this.R.resetView3D(); this.R.fitAllSmooth(); snd('swoosh'); };
+  // 按钮写明点击后进入的视角，设置面板显示本机所选视角。
+  UI.prototype.updateViewButton = function () {
+    const btn = this.tbtns.view, flat = !this.R.cam.view;
+    const label = flat ? '3D' : '2D';
+    if (btn.dataset.target === label) return;
+    const tip = flat ? '切换至 3D 视角' : '切换至 2D 俯视';
+    btn.dataset.target = label;
+    btn.setAttribute('data-tip', tip);
+    btn.setAttribute('aria-label', tip);
+    btn.replaceChildren(ic(flat ? 'view3d' : 'view2d'), h('span', {class:'lb'}, label));
+  };
+  UI.prototype.toggleView = function () {
+    const next = this.R.cam.view ? '2d' : '3d';
+    if (CM.Settings.get('mapView') === next) this.applyMapView();
+    else CM.Settings.set('mapView', next);
+    snd('swoosh');
+  };
+  UI.prototype.applyMapView = function () {
+    const R = this.R, tools = this.tools;
+    tools.cancelGesture();
+    R.setMapView(CM.Settings.get('mapView'));
+    this.updateViewButton();
+  };
   UI.prototype.toggleUnder = function () { snd('swoosh'); this.R.setUnder(this.R.cam.tu !== 1); this.renderToolbar(); };
   // 网格（视图工具）：开关保存在本机；吸附只在网格显示时生效，默认 G 显示、Shift+G 吸附。
   UI.prototype.toggleGrid = function () { if (!CM.Grid) return; CM.Grid.toggle(); snd('toggle'); };
@@ -2938,6 +2964,7 @@
       display: function () {
         return [group('显示')].concat(extra('display'), [
           row('label', '界面语言', seg('language', [['zh-CN', '简体中文'], ['zh-TW', '繁体中文'], ['en', 'English']]), '切换后立即生效，下次启动保留此选择'),
+          row('view3d', '地图视角', seg('mapView', [['2d', '2D', 'view2d'], ['3d', '3D', 'view3d']])),
           row('sun', '主题', seg('theme', [['light', '浅色', 'sun'], ['dark', '深色', 'moon'], ['auto', '跟随系统']], function () { self.renderThemeBtns(); })),
           row('expand', '界面大小', seg('uiScale', [[0.9, '小'], [1, '标准'], [1.15, '大']])),
           row('eyeOff', '沉浸模式', toggle('immersive'), '城市中隐藏全部界面，只看画面' + (CM.Keys.hint('ui.hideUI') ? '（' + CM.Keys.hint('ui.hideUI') + ' 切换）' : '')),

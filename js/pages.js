@@ -2703,6 +2703,7 @@
       [kk('pause'), '暂停 / 继续（进入游戏时默认暂停）'], [kk('speed1', 'speed2', 'speed3', 'speed4'), '1× / 3× / 8× / 24× 速度'], [kk('time.peakSlow'), '高峰慢放'], [kk('jumpMonth', 'jumpQuarter', 'jumpYear'), '推进 1 个月 / 3 个月 / 1 年'],
       ['右键拖动 / Alt + 左键拖动', '旋转与俯仰'], [kk('cam.rotL', 'cam.rotR'), '向左 / 向右旋转'], [K.hints('cam.tiltDown'), '抬高视角'], [K.hints('cam.tiltUp'), '压低视角'],
       [kk('cam.reset'), '视角复位（回到全图并转回正北）'],
+      [kk('view.toggle'), '切换 2D / 3D 视角'],
       [kk('view.under'), '地下视图'], [kk('view.layer', 'view.layerPrev'), '下一个 / 上一个分析图层'], [kk('ui.stats'), '城市统计'], [kk('ui.tasks'), '任务'], [kk('view.netmap'), '线路示意图（可平滑缩放、导出 PNG）'],
       [kk('view.grid', 'view.gridSnap'), '经纬网格（青湾为公里网格）/ 建站、绘线与拖动时吸附到网格交叉点'], ['点击行驶中的列车', '跟随这列车；' + kk('ui.hideUI') + ' 隐藏 / 显示界面，Esc 或拖动地图退出'],
       [K.hints('ui.search'), '搜索车站、线路、道路、区域与地名'], [kk('ui.save'), '保存进度'], [kk('ui.theme'), '切换浅色 / 深色模式'], [kk('ui.sound'), '开关音效'], [kk('cam.fit'), '显示全图'], ['Esc', '游戏中暂停并展开菜单；再次按关闭菜单，保持暂停。输入框、弹窗内优先取消或返回'],

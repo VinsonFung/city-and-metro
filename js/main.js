@@ -151,9 +151,10 @@
     const briefNext = isNew && !g.tutorial && CM.DATA.briefing && ui.showBriefing;
     if (!briefNext) ui.closeScreen();
     const mp = CM.curMap(), cam = mp.cam || { cx: CFG.W / 2, cy: CFG.H / 2, zoom: 18 };
-    R.cam.cx = cam.cx; R.cam.cy = cam.cy; R.cam.zoom = R.cam.tz = cam.zoom; R.cam.view = 1; R.cam.t = 1; R.cam.under = R.cam.tu = 0; R.cam.anchor = null; R.cam.fly = null;
+    R.cam.cx = cam.cx; R.cam.cy = cam.cy; R.cam.zoom = R.cam.tz = cam.zoom; R.cam.view = R.cam.t = CM.Settings.get('mapView') === '2d' ? 0 : 1; R.cam.under = R.cam.tu = 0; R.cam.anchor = null; R.cam.fly = null;
     R.cam.yaw = R.cam.tyaw = 0;
     R.resetView3D(); R.cam.pitch = R.cam.tpitch;
+    ui.updateViewButton();
     R.computeTransform();
     g.setSpeed(0);
     if (g.tutorial && CM.Tutorial) {
@@ -203,7 +204,7 @@
   }
   function runLoad(mapId, message, makeGen, isNew, what) {
     if (loading) return;   // 包括尚未开始的延时任务，防止快速重复点击启动两次载入
-    if (!R.use3D()) { R.suspendScene(null, () => runLoad(mapId, message, makeGen, isNew, what)); return; }
+    if (!R.use3D() && CM.Settings.get('mapView') !== '2d') { R.suspendScene(null, () => runLoad(mapId, message, makeGen, isNew, what)); return; }
     mapId = CM.MAPS[mapId] ? mapId : 'gz';
     const prev = CM.game;
     const job = loading = { gen: null, timer: null, waitAt: null, reported: -1, reportedLabel: null, mapId: CM.mapId, prevRetired: prev && prev.model && prev.model.retired };
@@ -340,7 +341,9 @@
   let sampleStart = 0, previousPaint = 0;
   const intervals = [];
   function recordPaint(t) {
-    const stats = R.stats, width = R.v3.cv.width, height = R.v3.cv.height;
+    const canvas = R.v3?.shown ? R.v3.cv : R.cv;
+    const stats = R.stats, width = canvas.width, height = canvas.height;
+    stats.backend = R.p3 ? (R.v3.gpu?.ready && R.v3.gpu.frames ? 'WebGPU + WebGL 2' : 'WebGL 2') : '2D';
     if (width !== stats.width || height !== stats.height || t - previousPaint > 2000) {
       sampleStart = previousPaint = t; intervals.length = 0;
       stats.width = width; stats.height = height; stats.fps = stats.p95Ms = 0;
@@ -360,8 +363,8 @@
   let idleN = 0, uiDt = 0, inputAt = 0;
   for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, function () { inputAt = performance.now(); }, { capture: true, passive: true });
   const isStill = function (g, t) {
-    return g.speed === 0 && !g.jumping && !g.pending && !g.draft && !R.interacting && t - inputAt > 600 && !waiting && !R.warmUntil && !R.stats.pendingVisible
-      && !(R.fx && R.fx.length) && !R.hl && !R.cam.fly && !R.v3?.modelsPending && !R.overviewJob && !CM.Follow.active() && !CM.Tutorial.active();
+    return g.speed === 0 && !g.jumping && !g.pending && !g.draft && !R.interacting && t - inputAt > 600 && !waiting && !R.warmUntil && R.cam.t === R.cam.view && !R.stats.pendingVisible
+      && !(R.fx && R.fx.length) && !R.hl && !R.cam.fly && !(R.p3 && R.v3?.modelsPending) && !R.overviewJob && !CM.Follow.active() && !CM.Tutorial.active();
   };
   function frame(t) {
     requestAnimationFrame(frame);

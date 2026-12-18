@@ -150,7 +150,7 @@
       this.R.zoomAt(next.x, next.y, next.d / p.d);
       const delta = next.angle - p.angle;
       const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-      if (Math.abs(turn) < 0.5 && next.d > 24) this.R.orbitBy(-turn, 0);
+      if (this.R.is3D() && Math.abs(turn) < 0.5 && next.d > 24) this.R.orbitBy(turn, 0);
       this.pinch = next;
     }
     return this.multiTouch;
@@ -193,7 +193,7 @@
     this.capturePointer(e.pointerId);
     this.ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, moved: false, t: performance.now() };
     if (e.button === 1) { this.ptr.pan = true; e.preventDefault(); return; }
-    if (e.button === 2 || (e.button === 0 && e.altKey)) { this.ptr.orbit = true; return; }
+    if (this.R.is3D() && (e.button === 2 || (e.button === 0 && e.altKey))) { this.ptr.orbit = true; return; }
     if (e.button === 0 && e.shiftKey && this.tool === 'demolish' && !g.jumping) { this.ptr.box = true; return; }   // 拆除工具：Shift + 拖动框选
     // 延长手柄：进入绘线，拖到目标位置松开即连线（只点击则从该端点开始逐站绘制）
     const point = this.pointInput(e);
@@ -1383,6 +1383,7 @@
       case 'cam.zoomOut': R.zoomAt(R.w / 2, R.h / 2, 1 / 1.3); break;
       case 'cam.fit': R.fitAllSmooth(); break;
       case 'cam.reset': ui.resetView(); break;
+      case 'view.toggle': ui.toggleView(); break;
       case 'view.under': ui.toggleUnder(); break;
       case 'view.netmap': ui.openNetMap(); break;
       case 'view.layer': ui.cycleLayer(1); break;
@@ -1444,10 +1445,12 @@
     if (KS.held('cam.right', K, this.keyMods)) dx -= sp;
     if (KS.held('cam.up', K, this.keyMods)) dy += sp;
     if (KS.held('cam.down', K, this.keyMods)) dy -= sp;
-    if (KS.held('cam.rotL', K, this.keyMods)) this.R.rotateBy(1.4 * dt);
-    if (KS.held('cam.rotR', K, this.keyMods)) this.R.rotateBy(-1.4 * dt);
-    if (KS.held('cam.tiltUp', K, this.keyMods)) this.R.tiltBy(-40 * dt);
-    if (KS.held('cam.tiltDown', K, this.keyMods)) this.R.tiltBy(40 * dt);
+    if (this.R.is3D()) {
+      if (KS.held('cam.rotL', K, this.keyMods)) this.R.rotateBy(1.4 * dt);
+      if (KS.held('cam.rotR', K, this.keyMods)) this.R.rotateBy(-1.4 * dt);
+      if (KS.held('cam.tiltUp', K, this.keyMods)) this.R.tiltBy(-40 * dt);
+      if (KS.held('cam.tiltDown', K, this.keyMods)) this.R.tiltBy(40 * dt);
+    }
     if (dx || dy) { if (CM.Follow && CM.Follow.active()) CM.Follow.stop(); this.R.panBy(dx, dy); }
   };
 

@@ -159,12 +159,13 @@
       const f=site.feature;
       if (!f.site || (bounds && !api.Land.intersects(f.bounds,bounds))) continue;
       const {style,main,yards,wings}=f.site;
-      fill(site.poly,E.estateColor(f));
+      fill(site.poly,theme.ground[E.estateTone(f)]);
       if (lvl>=8) {
-        for (const gate of site.gates) line(E.approach(gate),3.2);
+        const pathColor=theme.road.local;
+        for (const gate of site.gates) line(E.approach(gate),3.2,pathColor);
         E.paths(f,site.gates).forEach((ps,i)=>{
           const spur=i>=f.site.trunks;
-          if (!spur || lvl>=24) line(ps,E.pathWidth(style,i,f.site.trunks),spur?0xe6ddca:0xf3ead6);
+          if (!spur || lvl>=24) line(ps,E.pathWidth(style,i,f.site.trunks),pathColor);
           if (spur && lvl>=48) fill(Mesh.ring(...ps[0],4.12,10),0xddd3bf);
         });
       }

@@ -55,6 +55,7 @@ self.matchMedia = function () { return {matches:false}; };
     if (m.tod !== undefined) R._tod = m.tod;   // 车站带动的楼宇长高与站城一体（v3.3）
     if (m.view) {
       const v = m.view;
+      R.lightOn = v.lightOn;
       if (v.theme !== R.themeName) R.applyTheme(v.theme);
       R.styleYear = v.styleYear; R.styleEpoch = v.styleEpoch;
       game.clock = v.clock; R._rk = null;

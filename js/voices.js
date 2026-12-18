@@ -782,12 +782,12 @@
     let activeMap = null;
     const closeMap = function () { if (activeMap) { activeMap.destroy(); activeMap = null; } };
     const navView = function () {
-      closeMap();
       const N = self._nav && self._nav.g === g ? self._nav : (self._nav = { g: g, a: null, b: null, per: 0, next: 'a', view: {} });
       head.replaceChildren(h('div', { class: 'vx-ht' }, h('b', null, '导航'), h('small', null, '搜索或在地图上点两个地方，看居民会怎么走')));
       const nodes = [], res = h('div', { class: 'nv-res' });
       const pins = function () { const out = []; if (N.a) out.push({ x: N.a.x, y: N.a.y, ch: pinCh('a'), color: '#2f9e44', label: N.a.name }); if (N.b) out.push({ x: N.b.x, y: N.b.y, ch: pinCh('b'), color: '#e03131', label: N.b.name }); return out; };
-      let mv = null;
+      // 选点、切换时段和月度刷新复用画布，不让底图闪回空白。
+      if (activeMap && !activeMap.el.classList.contains('nv-map')) closeMap();
       const chip = function (k) {
         const p = N[k];
         return h('button', { class: 'nv-pt' + (N.next === k ? ' on' : '') + (p ? '' : ' empty'), onclick: function () { N.next = k; navView(); } },
@@ -828,11 +828,13 @@
       sIn.addEventListener('focus', function () { if (sIn.value.trim()) showHits(); });
       const sBox = h('div', { class: 'nv-search' }, h('span', { class: 'nv-sicon' }, ic('search', 14)), sIn, sList);
       const pers = h('div', { class: 'seg-ctl sm nv-per' }, J.PER.map(function (p) { return h('button', { class: N.per === p[1] ? 'on' : '', onclick: function () { N.per = p[1]; navView(); } }, p[0]); }));
-      mv = activeMap = J.mapView(g, { cls: 'nv-map', state: N.view, hint: N.a && N.b ? null : (N.next === 'a' ? '点地图选择起点' : '点地图选择终点'), onPick: function (pt) {
+      const mv = activeMap || (activeMap = J.mapView(g, { cls: 'nv-map', state: N.view, onPick: function (pt) {
         pt.name = navName(pt.x, pt.y); const other = N.next === 'a' ? 'b' : 'a'; N[N.next] = pt;
         if (!N[other]) N.next = other; else N.fitPending = true;
         sfx('tap'); navView();
-      } });
+      } }));
+      mv.setHint(N.a && N.b ? null : (N.next === 'a' ? '点地图选择起点' : '点地图选择终点'));
+      mv.setRoute(null);
       mv.setPins(pins());
       if (N.centerPending) { const c = N.centerPending; N.centerPending = null; requestAnimationFrame(function () { mv.center(c.x, c.y, Math.max((N.view && N.view.s) || 0, 6), true); }); }
       nodes.push(h('section', { class: 'nv-panel' }, sBox, bar, mv.el, h('div', { class: 'nv-sub' }, pers, h('small', { class: 'muted' }, '工作日 · 按本月交通模型'))));
@@ -862,7 +864,7 @@
       I18(head); I18(feed);
     };
     const draw = function () {
-      closeMap();
+      if (st.view !== 'nav') closeMap();
       if (st.topic) st.q = search.value = topicText(st.topic);
       list = CM.Voices.generate(g);
       const counts = { all: list.length, bad: 0, good: 0, idea: 0 }; for (const p of list) counts[p.kind]++;

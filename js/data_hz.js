@@ -201,7 +201,7 @@
       { id: 'hz_westlake', n: '西湖风景区（湖滨）', t: 'scenic', at: ll(30.2560, 120.1600), r: 2, w: 0.08 },
       { id: 'hz_lingyin', n: '灵隐寺', t: 'scenic', lm: 'hz_lingyin', w: 0.02 },
       { id: 'hz_leifeng', n: '雷峰塔', t: 'scenic', lm: 'hz_leifeng', w: 0.015 },
-      { id: 'hz_liuhe', n: '六和塔', t: 'scenic', at: ll(30.19830, 120.12661), w: 0.006 },
+      { id: 'hz_liuhe', n: '六和塔', t: 'scenic', lm: 'hz_liuhe', w: 0.006 },
       { id: 'hz_xixi', n: '西溪国家湿地公园', t: 'park', at: ll(30.26730, 120.06326), r: 2, y0: [2005, 5], w: 0.02 },
       { id: 'hz_songcheng', n: '宋城', t: 'scenic', at: ll(30.17215, 120.09416), w: 0.012 },
       { id: 'hz_zoo', n: '杭州动物园', t: 'scenic', at: ll(30.21568, 120.13046), w: 0.01 },

@@ -28,9 +28,9 @@
       night: false, bg: [234, 241, 247], bgUnder: [214, 225, 238],
       fog: [238, 244, 250], cloud: [255, 255, 255],
       ground: {
-        land: '#edf2f6', farm: ['#e6efe5', '#e9f1e8', '#e3ece3'], hill: ['#b4ccd0', '#adc7cc', '#bcd2d5'], sand: ['#e6d9bb', '#e0d2b2', '#ebe0c6'], park: '#d2e7cc',
+        land: '#edf2f6', farm: ['#e6efe5', '#e9f1e8', '#e3ece3'], hill: ['#b4ccd0', '#adc7cc', '#bcd2d5'], sand: ['#e6d9bb', '#e0d2b2', '#ebe0c6'], park: '#c9ebe1', campus: '#d8e6fa', retail: '#f8dfce', civic: '#e6e6f6',
         urban: { 1: '#f0f4f8', 2: '#f0f4f8', 3: '#f0f3f7', 4: '#f0f4f8', 6: '#f0f4f7', 10: '#eef3f2', 0: '#f0f4f8' },
-        airport: '#e7ecf1', runway: '#c8d2dd', apron: '#dbe2ea', water: '#94c0e3', bank: '#bcd8ee', glint: 'rgba(255,255,255,0.4)', wood: 'rgba(170,205,180,0.42)', parkEdge: 'rgba(130,180,130,0.3)',
+        airport: '#e7ecf1', runway: '#c8d2dd', apron: '#dbe2ea', water: '#94c0e3', bank: '#bcd8ee', glint: 'rgba(255,255,255,0.4)', wood: 'rgba(170,205,180,0.42)', parkEdge: 'rgba(81,164,153,0.32)',
       },
       pal: {
         1: [[216, 226, 239], [208, 220, 236], [224, 231, 242], [202, 215, 233]],
@@ -40,7 +40,7 @@
         6: [[219, 228, 239], [226, 233, 242]],
         0: [[226, 231, 237], [218, 225, 233]],
       },
-      shadow2d: 'rgba(70,100,140,0.10)', bldStroke: 'rgba(100,130,170,0.16)', parkTree: 'rgba(125,180,125,0.5)',
+      shadow2d: 'rgba(70,100,140,0.10)', bldStroke: 'rgba(100,130,170,0.16)', parkTree: 'rgba(78,164,145,0.5)',
       road: { local: '#ffffff', localCase: '#dee5ee', coll: '#ffffff', collCase: '#d0dbe7', art: '#ffffff', artCase: '#bfccdc', exp: '#f8fafd', expCase: '#a9b9cd', expLine: 'rgba(170,186,208,0.55)', bridgeCase: '#93a3b9', tunnel: 'rgba(140,156,178,0.45)', rail: '#ffffff', railCase: '#a5b1c2' },
       lockFill: 'rgba(226,233,241,0.62)', lockHatch: 'rgba(150,166,188,0.2)',
       ink: '#1c2c45', halo: 'rgba(255,255,255,0.92)', district: '#58708f', landmarkInk: '#36557d', roadInk: '#7a8ca6', lockInk: '#7a889e',
@@ -56,9 +56,9 @@
       night: true, bg: [17, 25, 37], bgUnder: [9, 14, 22],
       fog: [17, 26, 39], cloud: [58, 78, 106],
       ground: {
-        land: '#192333', farm: ['#1a2633', '#192431', '#1c2836'], hill: ['#21393d', '#1f3639', '#253f42'], sand: ['#2f2c25', '#2c2a23', '#34312a'], park: '#1c3530',
+        land: '#192333', farm: ['#1a2633', '#192431', '#1c2836'], hill: ['#21393d', '#1f3639', '#253f42'], sand: ['#2f2c25', '#2c2a23', '#34312a'], park: '#1c3e41', campus: '#263c59', retail: '#493646', civic: '#30354e',
         urban: { 1: '#1f2a3a', 2: '#1f2a3a', 3: '#1f2939', 4: '#1f2a3a', 6: '#1f2a39', 10: '#202c33', 0: '#1f2a3a' },
-        airport: '#212b38', runway: '#364254', apron: '#29333f', water: '#1c3f61', bank: '#284f73', glint: 'rgba(140,190,240,0.18)', wood: 'rgba(36,72,62,0.55)', parkEdge: 'rgba(70,130,100,0.35)',
+        airport: '#212b38', runway: '#364254', apron: '#29333f', water: '#1c3f61', bank: '#284f73', glint: 'rgba(140,190,240,0.18)', wood: 'rgba(36,72,62,0.55)', parkEdge: 'rgba(71,151,154,0.36)',
       },
       pal: {
         1: [[60, 76, 100], [56, 72, 96], [66, 80, 104], [58, 74, 100]],
@@ -68,7 +68,7 @@
         6: [[66, 76, 94], [62, 72, 90]],
         0: [[62, 68, 80], [58, 64, 76]],
       },
-      shadow2d: 'rgba(0,0,0,0.32)', bldStroke: 'rgba(140,170,210,0.14)', parkTree: 'rgba(70,130,100,0.55)',
+      shadow2d: 'rgba(0,0,0,0.32)', bldStroke: 'rgba(140,170,210,0.14)', parkTree: 'rgba(68,150,142,0.55)',
       road: { local: '#2b384b', localCase: '#162030', coll: '#324157', collCase: '#131c2a', art: '#3d4f68', artCase: '#0f1723', exp: '#4b6080', expCase: '#0e1520', expLine: 'rgba(150,180,220,0.3)', bridgeCase: '#080d15', tunnel: 'rgba(110,130,160,0.4)', rail: '#5a6678', railCase: '#0c121b' },
       lockFill: 'rgba(8,12,20,0.5)', lockHatch: 'rgba(110,128,156,0.16)',
       ink: '#e6edf7', halo: 'rgba(12,18,28,0.88)', district: '#8ea2bd', landmarkInk: '#a9c4e8', roadInk: '#8d9db3', lockInk: '#95a3b7',
@@ -204,8 +204,9 @@
     }
     if (s.mt !== R._mt) { msg.mt = R._mt ? { mask: R._mt.mask } : null; s.mt = R._mt; any = true; }
     if (s.tod !== R._tod) { msg.tod = R._tod ? { k: R._tod.k, cx: R._tod.cx, ent: R._tod.ent } : null; s.tod = R._tod; any = true; }   // 车站带动的楼宇长高与站城一体（v3.3）
-    const viewKey = R.themeName + '|' + R.styleYear + '|' + R.styleEpoch + '|' + g.clock.y + '|' + (g.clock.m || 1);
-    if (s.viewKey !== viewKey) { msg.view = { theme: R.themeName, styleYear: R.styleYear, styleEpoch: R.styleEpoch, clock: { y: g.clock.y, m: g.clock.m, d: g.clock.d } }; s.viewKey = viewKey; any = true; }
+    const lightOn = CM.Settings.get('lighting') !== false;
+    const viewKey = R.themeName + '|' + lightOn + '|' + R.styleYear + '|' + R.styleEpoch + '|' + g.clock.y + '|' + (g.clock.m || 1);
+    if (s.viewKey !== viewKey) { msg.view = { theme: R.themeName, lightOn, styleYear: R.styleYear, styleEpoch: R.styleEpoch, clock: { y: g.clock.y, m: g.clock.m, d: g.clock.d } }; s.viewKey = viewKey; any = true; }
     if (any) for (const sl of this.list) sl.w.postMessage(msg);
   };
   // 申请一块：线程都忙时返回 false（下一帧再试）
@@ -619,7 +620,7 @@
   };
 
   // ---------------- 相机 ----------------
-  // 地图使用统一的 WebGL 2 透视相机。图形上下文不可用时暂停，保留当前游戏。
+  // 平面地图使用正交投影，三维地图使用 WebGL 2 透视相机。
   Renderer.prototype.use3D = function () {
     if (!this.v3 && window.THREE && CM.View3D) this.v3 = CM.View3D.create(this);
     return !!(this.v3 && this.v3.usable());
@@ -628,9 +629,17 @@
     const c = this.cam;
     // 规划视距夸大埋深，特写时渐变回实际比例，站台、屏蔽门和车体共用同一高度。
     this.underDepth = U.lerp(UNDER_DEPTH, 1, U.smooth(U.clamp((c.zoom - 160) / 280, 0, 1)));
+    if (!c.t) {
+      this.p3 = this.p3i = null; this.projKey = '';
+      this.hs = this.h3 = this.tEase = 0;
+      this.z = c.zoom;
+      this.ox = this.w / 2 - c.cx * c.zoom;
+      this.oy = this.h / 2 - c.cy * c.zoom;
+      return;
+    }
     if (!this.use3D()) throw new Error('WebGL 2 unavailable');
-    this.tEase = 1;
-    this.v3.setupCamera(this, 1);
+    this.tEase = U.easeInOut(c.t);
+    this.v3.setupCamera(this, this.tEase);
   };
   Renderer.prototype.P = function (x, y, h, out) {
     out = out || {};
@@ -695,10 +704,22 @@
     c.tyaw = Math.round(c.tyaw / full) * full;   // 转回最近的正北，不绕整圈
     c.tpitch = PITCH_DEF;
   };
+  // 切换投影，保留焦点、缩放、朝向、地下状态和绘线链。取消旧投影下的缩放锚点。
+  Renderer.prototype.setMapView = function (mode) {
+    const c = this.cam;
+    if (mode === '3d' && !this.use3D()) { this.suspendScene(); return; }
+    c.view = mode === '2d' ? 0 : 1;
+    if (CM.Settings.reducedMotion() || !this.v3?.usable()) c.t = c.view;
+    c.anchor = c.fly = null;
+    c.tz = c.zoom; c.tyaw = c.yaw; c.tpitch = c.pitch;
+    this._ssFrame = -1;
+    this.computeTransform();
+    this.warm(600);
+  };
   Renderer.prototype.is3D = function () { return !!this.p3; };
   Renderer.prototype.zoomAt = function (sx, sy, factor) {
     const c = this.cam;
-    c.tz = U.clamp(c.tz * factor, 5, this.p3 ? ZOOM_MAX : 320);
+    c.tz = U.clamp(c.tz * factor, 5, ZOOM_MAX);
     const w = this.unproject(sx, sy);
     c.anchor = { sx: sx, sy: sy, wx: w.x, wy: w.y };
     c.fly = null;
@@ -742,6 +763,11 @@
     if (Math.abs(c.tyaw - c.yaw) > 1e-4) c.yaw += (c.tyaw - c.yaw) * kr;
     else { c.yaw = c.tyaw; if (Math.abs(c.yaw) > Math.PI * 2) { const f = Math.PI * 2 * Math.trunc(c.yaw / (Math.PI * 2)); c.yaw -= f; c.tyaw -= f; } }
     if (Math.abs(c.tpitch - c.pitch) > 1e-3) c.pitch += (c.tpitch - c.pitch) * kr; else c.pitch = c.tpitch;
+    // 镜头目标与进度分开，反向操作可沿当前轨迹立即折返。
+    if (c.t !== c.view) {
+      const step = CM.Settings.reducedMotion() ? 1 : dt / 0.5;
+      c.t = c.view ? Math.min(1, c.t + step) : Math.max(0, c.t - step);
+    }
     if (c.under !== c.tu) {
       // 高速跟车时按行驶距离缩短过渡，避免列车出洞后才切完地下视图。
       const sp = dt / (this.railFocus ? U.clamp(2.5 / Math.max(1, this.railFocus.speed), 0.09, 0.35) : 0.35);
@@ -858,6 +884,15 @@
     return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(function (q) { return [X + q[0] * ca - q[1] * sa, Y + q[0] * sa + q[1] * ca]; });
   }
   Renderer.bldCorners = bldCorners;
+  // 点集的凸包（单调链）：转动过的楼与它的投影合成一块平面阴影
+  function convexHull(P) {
+    const p = P.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }), lo = [], up = [];
+    const cr = function (o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); };
+    for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    lo.pop(); up.pop(); return lo.concat(up);
+  }
+  Renderer.convexHull = convexHull;
   // ---------------- 楼宇布置（v3.3 重写，只影响画面） ----------------
   // 以前按 4×4 子地块（约 62 m）摆楼：子地块里只要有支路经过就整块不放，密集老城（东京、巴黎、广州老城）反而几乎空着；
   // 放下的楼以子地块中心为准，约一到三成压在支路上，香港等地还有楼互相重叠。现在按真实道路几何摆放：
@@ -1328,14 +1363,14 @@
       const lm=D.landmarks[k];if(!city.landmarkOn[k] || plots && plots.byId.has(lm.id) || !['campus','expo','conference'].includes(lm.kind))continue;
       const radius=Math.hypot(lm.w,lm.d)/CFG.CELL_M/2;if(!inBox([lm.x-radius,lm.y-radius,lm.x+radius,lm.y+radius],.1))continue;
       ctx.save();ctx.translate(lm.x,lm.y);ctx.rotate((lm.rot||0)*Math.PI/180);
-      ctx.fillStyle=lm.kind==='campus'?(TH.night?'#293d3a':'#d6e2cf'):(TH.night?'#374246':'#e2dfd6');
+      ctx.fillStyle=lm.kind === 'campus' ? TH.ground.campus : TH.ground.civic;
       ctx.fillRect(-lm.w*.47/CFG.CELL_M,-lm.d*.47/CFG.CELL_M,lm.w*.94/CFG.CELL_M,lm.d*.94/CFG.CELL_M);ctx.restore();
     }
     const facm = this._facm && this._facm.city === city ? this._facm.list : [];
     for (const it of facm) {
       const lm = it.lm; if (plots && plots.byId.has(lm.id) || !['campus', 'expo'].includes(lm.kind)) continue;
       const radius = Math.hypot(lm.w, lm.d) / CFG.CELL_M / 2; if (!inBox([lm.x - radius, lm.y - radius, lm.x + radius, lm.y + radius], .1)) continue;
-      ctx.fillStyle = lm.kind === 'campus' ? (TH.night ? '#293d3a' : '#d6e2cf') : (TH.night ? '#374246' : '#e2dfd6');
+      ctx.fillStyle = lm.kind === 'campus' ? TH.ground.campus : TH.ground.civic;
       ctx.fillRect(lm.x - lm.w * .47 / CFG.CELL_M, lm.y - lm.d * .47 / CFG.CELL_M, lm.w * .94 / CFG.CELL_M, lm.d * .94 / CFG.CELL_M);
     }
     // 水系（真实岸线）
@@ -1388,15 +1423,15 @@
         for (let k = 0; k < bl.length; k++) {
           const b = bl[k], q = bldCorners(b, i, j);
           // 投影：统一光照时光从西北上方来（与三维阳光同向），沿东南方向、长度随楼高；否则为略偏移的同形块。转动过的楼取楼与投影的凸包
-          const off = Math.min(0.08, 0.008 + b[4] * 0.0005);
-          const hull = q.map(function (p) { return [p[0] + off, p[1] + off]; });
+          const L = Math.min(0.32, 0.004 + b[4] * 0.0026);
+          const hull = convexHull(q.concat(q.map(p => [p[0] + L * 0.8, p[1] + L * 0.6])));
           hull.forEach(function (p, n) { if (n) shadow.lineTo(p[0], p[1]); else shadow.moveTo(p[0], p[1]); }); shadow.closePath();
           const col = U.rgb(this.bldTopColor(c, b[8], b));
           let fp = fills.get(col); if (!fp) { fp = new Path2D(); fills.set(col, fp); }
           q.forEach(function (p, n) { if (n) fp.lineTo(p[0], p[1]); else fp.moveTo(p[0], p[1]); }); fp.closePath();
         }
       }
-      ctx.fillStyle = TH.shadow2d; ctx.fill(shadow);
+      if (CM.Settings.get('lighting') !== false) { ctx.fillStyle = TH.shadow2d; ctx.fill(shadow); }
       ctx.strokeStyle = TH.bldStroke; ctx.lineWidth = px;
       fills.forEach(function (p, col) { ctx.fillStyle = col; ctx.fill(p); if (lvl >= 32) ctx.stroke(p); });
     }
@@ -1561,7 +1596,7 @@
     const poly = function (pts, fill, stroke) { ctx.beginPath(); pts.forEach(function (p, k) { if (k) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath(); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke !== false) ctx.stroke(); };
     const rect = function (u0, v0, u1, v1, fill, stroke) { poly([T(u0, v0), T(u1, v0), T(u1, v1), T(u0, v1)], fill, stroke); };
     const ngon = function (cu, cv, r, n, rot, rv) { const o = []; for (let k = 0; k < n; k++) { const t = k / n * Math.PI * 2 + (rot || 0); o.push(T(cu + Math.cos(t) * r, cv + Math.sin(t) * (rv == null ? r : rv))); } return o; };
-    const lawn = N ? '#1f3a28' : '#cfe4bf', plaza = N ? '#2c3340' : '#ece6da', bld = F.fill;
+    const lawn = TH.ground.park, plaza = lm.kind === 'mall' ? TH.ground.retail : (N ? '#2c3340' : '#ece6da'), bld = F.fill;
     switch (lm.kind) {
       case 'campus': ctx.globalAlpha = 0.35; rect(-hw, -hd, hw, hd, lawn, false); ctx.globalAlpha = 1; break; // 校园内建筑由街区生成，此处只铺草地底色
       case 'memorial': case 'hall':
@@ -3991,6 +4026,27 @@
     ctx.restore();
   };
 
+  // 无矢量地面时复用位图分块。先画概览，再按与镜头的距离补齐可见区。
+  Renderer.prototype.drawFlatTiles = function (ctx, queue, eff) {
+    if (this.overviewJob) queue.push({ kind: 'o', d: 1 });
+    if (this.overview) ctx.drawImage(this.overview, 0, 0, CFG.W, CFG.H);
+    const lvl = LEVELS.find(level => level >= eff * 0.85) || LEVELS[LEVELS.length - 1];
+    const span = CHUNK_PX / lvl, pad = 1 / lvl, v = this.view;
+    const x1 = Math.min(Math.ceil(CFG.W / span), Math.ceil(v.x1 / span));
+    const y1 = Math.min(Math.ceil(CFG.H / span), Math.ceil(v.y1 / span));
+    for (let j = Math.max(0, Math.floor(v.y0 / span)); j < y1; j++) {
+      for (let i = Math.max(0, Math.floor(v.x0 / span)); i < x1; i++) {
+        const key = lvl + ':' + i + ':' + j, tile = this.ground.get(key);
+        const x = i * span, y = j * span;
+        if (!tile || tile.stale) queue.push({kind:'g', key, lvl, ci:i, cj:j,
+          d:Math.hypot(x + span / 2 - this.cam.cx, y + span / 2 - this.cam.cy)});
+        if (!tile) continue;
+        tile.used = this.frame;
+        ctx.drawImage(tile.cv, x - pad, y - pad, span + 2 * pad, span + 2 * pad);
+      }
+    }
+  };
+
   // ---------------- 每帧绘制 ----------------
   Renderer.prototype.render = function (dt, ui) {
     if (this.contextLost || this.scenePaused) return;
@@ -4013,7 +4069,7 @@
     if (!warming) this.warmUntil = 0;
     this.core.beginFrame(this.frameWorkStart || frameStart, moving, warming);
     // 三维视图：地面、建筑与模型由 WebGL 画在下层画布，本画布透明，只画地铁、标注、工具等上层内容
-    const z = this.z;
+    const v3on = !!this.p3, z = this.z;
     // 可见范围
     const corners = [this.unproject(0, 0), this.unproject(this.w, 0), this.unproject(0, this.h + (t > 0 ? MAX_H * this.hs : 0)), this.unproject(this.w, this.h + (t > 0 ? MAX_H * this.hs : 0))];
     let wx0 = 1e9, wy0 = 1e9, wx1 = -1e9, wy1 = -1e9;
@@ -4024,11 +4080,25 @@
     this.view = { x0: wx0 - 1, y0: wy0 - 1, x1: wx1 + 1, y1: wy1 + 1 };
     const tStart = performance.now();
     // ---- 地面 ----
-    this.v3.show(true);
+    const glow = this.layer === 'none' && !(this.layerFade > 0.01) && cam.under <= 0.05;
+    if (this._glow !== glow) {
+      this._glow = glow;
+      const lamp = document.getElementById('maplight');
+      if (lamp) lamp.style.visibility = glow ? '' : 'hidden';
+    }
+    const groundAlpha = 1 - 0.68 * under, eff = z * Math.min(dpr, 1.5);
+    let gl2d = !v3on && this.v3?.usable() && this.v3.useGL !== false && !!CM.GroundGL;
+    let fpLeft = 0;
+    if (gl2d) {
+      try { fpLeft = this.v3.frameGround(this, groundAlpha, under, eff * 0.85 > 16, this.view); }
+      catch (err) { this.v3.disableGroundGL(err); gl2d = false; }
+    }
+    if (this.v3) this.v3.show(v3on || gl2d);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.cv.width, this.cv.height);
+    if (v3on || gl2d) ctx.clearRect(0, 0, this.cv.width, this.cv.height);
+    else { ctx.fillStyle = U.rgb(U.mixc(TH.fog || TH.bg, TH.bgUnder, under)); ctx.fillRect(0, 0, this.cv.width, this.cv.height); }
     // 仅在矢量地面不可用、需要位图纹理时启动分块线程，避免重复载入城市数据。
-    const glGround = this.v3.useGL !== false && !!CM.GroundGL;
+    const glGround = gl2d || (v3on && this.v3.useGL !== false && !!CM.GroundGL);
     const pool = !glGround && this.tiles && this.tiles.ready() ? this.tiles : null;
     if (!glGround) {
       if (pool && !this.overview) this.renderOverviewBase();
@@ -4038,12 +4108,20 @@
     }
     ctx.imageSmoothingEnabled = true;
     const queue = [];
+    if (!v3on) {
+      ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * this.ox, dpr * this.oy);
+      if (!gl2d) {
+        ctx.globalAlpha = groundAlpha;
+        this.drawFlatTiles(ctx, queue, eff);
+      }
+    }
     ctx.globalAlpha = 1;
     // ---- 图层（地面） ----
     const layerOn = this.layer !== 'none';
     if (layerOn && ['pop', 'jobs', 'cover', 'region', 'fac', 'gap', 'dev', 'flow', 'mshare', 'bgt'].indexOf(this.layer) >= 0) {
       this.buildHeat();
-      this.v3.overlay('heat', this.heat, 0, 0, CFG.W, CFG.H, 1, this.heatRevision+':'+this.heatKey, 0);
+      if (v3on) this.v3.overlay('heat', this.heat, 0, 0, CFG.W, CFG.H, 1, this.heatRevision+':'+this.heatKey, 0);
+      else ctx.drawImage(this.heat, 0, 0, CFG.W, CFG.H);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // 分析图层开启时：地面加一层浅色蒙版，隐藏建筑与车辆，让图层本身清楚可读（渐变过渡）
@@ -4056,6 +4134,11 @@
     if (CM.Grid) CM.Grid.draw(ctx, this);
     // 列车的载客量和标注由上层绘制，车辆与行人模型由 Actors3D 绘制。
     const agents = this.agentsOn && this.layerFade < 0.5 ? CM.agents : null;
+    if (!v3on && agents) {
+      const alpha = (1 - under) * (1 - this.layerFade);
+      if (alpha > 0) agents.drawAll(ctx, this, alpha);
+      if (z >= 16 && alpha > 0.3) this.drawCranes(ctx, alpha);
+    }
     // ---- 图层（线状） ----
     if (this.layer === 'cong') this.drawCongestion(ctx);
     if (this.layer === 'flow') this.drawDesire(ctx);
@@ -4083,13 +4166,15 @@
     if (this.hl) this.drawHighlight(ctx);
     if (ui && ui.drawOverlay) ui.drawOverlay(ctx, this);
     // ---- 三维：本帧的地面、建筑、模型与地面位图交给 WebGL 绘制（补块任务进入下面的统一队列） ----
-    try { this.v3.frame(this, queue, { under: under, bAlpha: (1 - under) * (1 - this.layerFade * (this.layer === 'cong' ? 0.7 : 1)) }); }   // 拥堵图层下楼宇保留约三成（半透明）
-    catch (err) { this.suspendScene(err); return; }
+    if (v3on) {
+      try { this.v3.frame(this, queue, { under: under, bAlpha: (1 - under) * (1 - this.layerFade * (this.layer === 'cong' ? 0.7 : 1)) }); }   // 拥堵图层下楼宇保留约三成（半透明）
+      catch (err) { this.suspendScene(err); return; }
+    }
     // ---- 缓存渲染队列 ----
     // 优先补齐可见块；时间预算同时计入本帧模拟、动画和已完成的绘制，空闲时再预绘。
     let pending = 0;
     for (const q of queue) if (q.kind !== 'o' && !q.ahead) pending++;
-    this.stats.pendingVisible = pending + (this.v3.metro && this.v3.metro.pendingTiles || 0);
+    this.stats.pendingVisible = pending + fpLeft + (v3on && this.v3.metro && this.v3.metro.pendingTiles || 0);
     let budget;
     if (warming) budget = CFG.perf.warmBudgetMs;
     else if (pending) budget = Math.max(2, Math.min(CFG.perf.sharpBudgetMs, 16 - (performance.now() - tStart)));
@@ -4174,6 +4259,23 @@
       out.push({ c: c, x: x, y: y, h: Math.max(0.14, g.city.bh[c] * EX * 1.15 + 0.05), a: vt * 0.0035 + U.hash2(c, 3, 47) * 6.28, hook: 0.45 + 0.4 * (0.5 + 0.5 * Math.sin(vt * 0.002 + c)), fade: q.fade });
     }
     return out;
+  };
+  Renderer.prototype.drawCranes = function (ctx, alpha) {
+    const a0 = {}, a1 = {}, a2 = {}, a3 = {};
+    ctx.lineCap = 'round';
+    for (const k of this.craneList(this.view)) {
+      const x = k.x, y = k.y, hTop = k.h, a = k.a, hookAt = k.hook, jl = 0.2, cl = 0.07;
+      const base = this.P(x, y, 0, a0), tp = this.P(x, y, hTop, a1);
+      const j1 = this.P(x + Math.cos(a) * jl, y + Math.sin(a) * jl, hTop, a2), j2 = this.P(x - Math.cos(a) * cl, y - Math.sin(a) * cl, hTop, a3);
+      ctx.globalAlpha = k.fade * alpha;
+      ctx.strokeStyle = TH.night ? '#a07a2a' : '#e2a72e'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(tp.x, tp.y); ctx.moveTo(j2.x, j2.y); ctx.lineTo(j1.x, j1.y); ctx.stroke();
+      const hx = tp.x + (j1.x - tp.x) * hookAt, hy = tp.y + (j1.y - tp.y) * hookAt, drop = Math.max(2, (base.y - tp.y) * 0.5);
+      ctx.strokeStyle = TH.night ? 'rgba(200,200,200,0.5)' : 'rgba(60,60,60,0.55)'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx, hy + drop); ctx.stroke();
+      if (TH.night) { ctx.fillStyle = '#ff3b30'; ctx.beginPath(); ctx.arc(tp.x, tp.y, 1.3, 0, Math.PI * 2); ctx.arc(j1.x, j1.y, 1.1, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.globalAlpha = 1;
   };
   // ---------------- 地铁绘制 ----------------
   Renderer.prototype.lineWidthPx = function () { return U.clamp(this.z * 0.1, 2.8, 9); };

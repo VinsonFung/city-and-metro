@@ -343,6 +343,92 @@
       out.push({car:car,f:DF[Math.min(DF.length-1,Math.floor(U.hash2(stop,j,6)*DF.length))],side:U.hash2(stop,j,7)<.5?-1:1,spread:U.hash2(stop,j,8)-.5,board,p,u:U.smooth(p),alpha:Math.min(1,(board?1-p:p)*4+.25)*Math.min(1,(board?p:1-p)*6),color:pal[(U.hash2(stop,j,9)*pal.length)|0]});
     }return out;
   };
+  function drawFlatTrain(ctx, R, t, z, fm, fsec, joints, nCar, look, alpha, ph, riders, batch) {
+    const head = joints[0], tail = joints[nCar], night = R.th.night;
+    const width = U.clamp(z * 0.075, 2.4, 7.5), showWin = z >= 22, showDoor = z >= 30;
+    ctx.globalAlpha = alpha;
+    if (z < 7) {
+      ctx.fillStyle = look.color; ctx.beginPath(); ctx.arc(head.x, head.y, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+      return;
+    }
+    const fwK = fm.id === 'metro' ? (look.wf || 1) : fm.w / 3.05, ends = fm.id === 'metro' || fm.id === 'deck2' ? look.ends : fm.cab === 'steam' ? 'square' : 'round';
+    if (z < 14 && nCar === 1 && R.follow !== t && !(look.glow && night)) {
+      const wb = width * fwK, ed = look.era === 'current' ? look.color : look.band, key = ed + '|' + look.body + '|' + wb + '|' + Math.round(alpha * 8);
+      let b = batch.get(key);
+      if (!b) { b = { edge: ed, body: look.body, w: wb, a: Math.round(alpha * 8) / 8, p: [] }; batch.set(key, b); }
+      b.p.push(tail.x, tail.y, head.x, head.y);
+      return;
+    }
+    // 车体：外廓 + 线路色；近景各节车厢分开画（接缝留空）
+    const gapPx = nCar > 1 ? Math.min(0.5, (fsec > 1 ? SEC_GAP_M : GAP_M) / (fm.car / fsec)) : 0;
+    const carPath = function (k) {
+      const a = joints[k], b = joints[k + 1], g0 = k > 0 ? gapPx / 2 : 0, g1 = k < nCar - 1 ? gapPx / 2 : 0;
+      ctx.moveTo(a.x + (b.x - a.x) * g0, a.y + (b.y - a.y) * g0); ctx.lineTo(b.x + (a.x - b.x) * g1, b.y + (a.y - b.y) * g1);
+    };
+    ctx.lineCap = nCar > 1 ? 'butt' : 'round';
+    // 年代外观（v2.3）：外缘为腰线 / 色带颜色，内部为车身颜色；端部按年代为方头、圆头或流线尖头；未来车夜间色带微微发光
+    const wB = width * fwK, edge = look.era === 'current' ? look.color : look.band;
+    ctx.strokeStyle = 'rgba(20,24,30,0.55)'; ctx.lineWidth = wB + 2;
+    ctx.beginPath(); for (let k = 0; k < nCar; k++) carPath(k); ctx.stroke();
+    if (look.glow && night) { ctx.shadowColor = look.color; ctx.shadowBlur = wB * 1.6; }
+    ctx.strokeStyle = edge; ctx.lineWidth = wB;
+    ctx.beginPath(); for (let k = 0; k < nCar; k++) carPath(k); ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (edge !== look.body && z >= 9) { ctx.strokeStyle = look.body; ctx.lineWidth = wB * 0.66; ctx.beginPath(); for (let k = 0; k < nCar; k++) carPath(k); ctx.stroke(); }
+    if (nCar > 1 && ends !== 'square') {
+      ctx.fillStyle = edge;
+      if (ends === 'pointed') {
+        // 流线车头：沿行进方向收成尖头；车尾仍为圆端
+        const hx0 = head.x - joints[1].x, hy0 = head.y - joints[1].y, hl0 = Math.hypot(hx0, hy0) || 1, ux0 = hx0 / hl0, uy0 = hy0 / hl0;
+        ctx.beginPath(); ctx.moveTo(head.x + uy0 * wB / 2, head.y - ux0 * wB / 2); ctx.lineTo(head.x + ux0 * wB * 1.1, head.y + uy0 * wB * 1.1); ctx.lineTo(head.x - uy0 * wB / 2, head.y + ux0 * wB / 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(tail.x, tail.y, wB / 2, 0, Math.PI * 2); ctx.fill();
+      } else { ctx.beginPath(); ctx.arc(head.x, head.y, wB / 2, 0, Math.PI * 2); ctx.arc(tail.x, tail.y, wB / 2, 0, Math.PI * 2); ctx.fill(); }
+    }
+    if (z >= 14) {
+      // 车窗：夜间亮灯；过度拥挤时偏红
+      ctx.strokeStyle = look.window;
+      ctx.lineWidth = Math.max(1, width * 0.28); ctx.lineCap = 'butt';
+      ctx.beginPath();
+      if (showWin && nCar > 1) for (let k = 0; k < nCar; k++) { const a = joints[k], b = joints[k + 1]; ctx.moveTo(a.x + (b.x - a.x) * 0.16, a.y + (b.y - a.y) * 0.16); ctx.lineTo(a.x + (b.x - a.x) * 0.84, a.y + (b.y - a.y) * 0.84); }
+      else { ctx.setLineDash([width * 0.7, width * 0.5]); ctx.moveTo(tail.x, tail.y); ctx.lineTo(head.x, head.y); }
+      ctx.stroke(); ctx.setLineDash([]);
+      // 前照灯（夜间更亮，带光晕）与尾灯
+      const hx = head.x - joints[1].x, hy = head.y - joints[1].y, hlen = Math.hypot(hx, hy) || 1, ux = hx / hlen, uy = hy / hlen;
+      ctx.fillStyle = night ? 'rgba(255,246,210,1)' : '#ffffff';
+      ctx.beginPath(); ctx.arc(head.x + ux * width * 0.25, head.y + uy * width * 0.25, Math.max(1, width * 0.22), 0, Math.PI * 2); ctx.fill();
+      if (night && z >= 18 && ph.state === 'run') {
+        ctx.globalAlpha = alpha * 0.35; ctx.beginPath(); ctx.arc(head.x + ux * width * 1.2, head.y + uy * width * 1.2, width * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = alpha;
+        ctx.fillStyle = 'rgba(255,70,60,0.9)'; ctx.beginPath(); ctx.arc(tail.x, tail.y, Math.max(0.8, width * 0.18), 0, Math.PI * 2); ctx.fill();
+      }
+      // 车门：停站开门时在车厢两侧显示门洞（行驶中 ph.door 恒为 0）
+      if (showDoor && ph.door > 0 && nCar > 1) {
+        ctx.strokeStyle = look.door; ctx.lineWidth = Math.max(1.2, width * 0.22); ctx.lineCap = 'butt';
+        ctx.beginPath();
+        for (let k = 0; k < nCar; k++) {
+          const a = joints[k], b = joints[k + 1], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+          const o0 = width / 2 - 0.5, o1 = width / 2 + 0.5 + 1.6 * ph.door;
+          for (const f of fm.doors) { const x = a.x + dx * f, y = a.y + dy * f; for (const s of [-1, 1]) { ctx.moveTo(x + nx * o0 * s, y + ny * o0 * s); ctx.lineTo(x + nx * o1 * s, y + ny * o1 * s); } }
+        }
+        ctx.stroke();
+      }
+      // 代表性乘客：下车（按到站区间的满载率）→ 上车（按发车区间的满载率），沿门口与站台之间走动
+      if (riders.length) {
+        for (const rider of riders) {
+          const a=joints[rider.car],b=joints[rider.car+1],f=rider.f,s=rider.side,board=rider.board;
+          const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l * s, ny = dx / l * s, ux2 = dx / l, uy2 = dy / l;
+          const x0 = a.x + dx * f + nx * (width / 2 + 0.8), y0 = a.y + dy * f + ny * (width / 2 + 0.8);
+          const spread = rider.spread * width * 3, far = width / 2 + 3 + width * 0.6;
+          const x1 = a.x + dx * f + nx * far + ux2 * spread, y1 = a.y + dy * f + ny * far + uy2 * spread;
+          const u = rider.u, from = board ? [x1, y1] : [x0, y0], to = board ? [x0, y0] : [x1, y1];
+          ctx.globalAlpha = alpha * rider.alpha;
+          ctx.fillStyle = rider.color;
+          ctx.beginPath(); ctx.arc(U.lerp(from[0], to[0], u), U.lerp(from[1], to[1], u), Math.max(1, width * 0.2), 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = alpha;
+      }
+    }
+  }
   Agents.prototype.drawTrains = function (ctx, R, ui) {
     const net = this.netRef; if (!net) return;
     const z = R.z, under = U.smooth(R.cam.under), game = R.game;
@@ -353,6 +439,7 @@
     let paxBudget = Math.round(CFG.perf.maxRiders * (tier === 1 ? 0.5 : 1));
     const UD = R.underDepth;
     const joints = this._joints || (this._joints = []), jp0 = this._jp0 || (this._jp0 = {});
+    const batch = !R.p3 && z < 14 ? new Map() : null;
     const trainList=R.follow?[R.follow,...this.trains.filter(t=>t!==R.follow)]:this.trains;
     for (const t of trainList) {
       if (!t.g || t.alpha <= 0.01) continue;
@@ -406,6 +493,11 @@
       const riders=t.riders||(t.riders=[]);riders.length=0;
       if(showPax&&paxBudget>0)this.trainRiders(t,ph,nCar,riders);
       if(riders.length>paxBudget)riders.length=paxBudget;paxBudget-=riders.length;t.riderFrame=R.frame;
+      if (!R.p3) {
+        const fade = head.h < -0.01 ? U.lerp(0.55, 1, under) : U.lerp(1, 0.4, under);
+        const alpha = t.alpha * fade * (hl && hl !== rt.lineId ? 0.3 : 1);
+        drawFlatTrain(ctx, R, t, z, fm, fsec, joints, nCar, this.trainLook(t, R, this.trainLoad(t)), alpha, ph, riders, batch);
+      }
       // 跟随中的列车：脉动圆环
       if (R.follow === t) {
         const look = this.trainLook(t, R, this.trainLoad(t));
@@ -414,6 +506,15 @@
         const pr = 0.5 + 0.5 * Math.sin(R.time * 5), rr = Math.max(9, Math.hypot(head.x - tail.x, head.y - tail.y) / 2 + 6);
         ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(t.sx, t.sy, rr + pr * 3, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = look.color; ctx.lineWidth = 2.2; ctx.stroke();
+      }
+    }
+    if (batch && batch.size) {
+      const seg = function (p) { ctx.beginPath(); for (let i = 0; i < p.length; i += 4) { ctx.moveTo(p[i], p[i + 1]); ctx.lineTo(p[i + 2], p[i + 3]); } ctx.stroke(); };
+      ctx.lineCap = 'round';
+      for (const b of batch.values()) { ctx.globalAlpha = b.a; ctx.strokeStyle = 'rgba(20,24,30,0.55)'; ctx.lineWidth = b.w + 2; seg(b.p); }
+      for (const b of batch.values()) {
+        ctx.globalAlpha = b.a; ctx.strokeStyle = b.edge; ctx.lineWidth = b.w; seg(b.p);
+        if (b.edge !== b.body && z >= 9) { ctx.strokeStyle = b.body; ctx.lineWidth = b.w * 0.66; seg(b.p); }
       }
     }
     ctx.globalAlpha = 1; ctx.lineCap = 'round';
@@ -1221,5 +1322,68 @@
   Agents.prototype.actorVisible=function(R,x,y,pad=12){
     const city=R.game?.city||this.tunCity;if(city&&!this.surfaceSafe(city,x,y))return false;
     const q=R.P(x,y,0,this._actorScreen||(this._actorScreen={}));return Number.isFinite(q.x+q.y)&&q.x>=-pad&&q.y>=-pad&&q.x<=R.w+pad&&q.y<=R.h+pad;
+  };
+  // ---------------- 绘制（汽车与行人） ----------------
+  Agents.prototype.drawAll = function (ctx, R, alpha) {
+    if (R.p3) return;
+    const road = this.roadRef, tmp = {};
+    const list = [];
+    if (road) for (const c of this.cars) { if (c.alpha <= 0.01) continue; this.carWorld(c, road, tmp); c.wx = tmp.x; c.wy = tmp.y; c.wa = tmp.ang; list.push(c); }
+    for (const p of this.peds) { if (p.alpha <= 0.01) continue; U.posAt(p.pts, p.cum, p.s, tmp); p.wx = tmp.x; p.wy = tmp.y; p.ped = true; list.push(p); }
+    if (road) for (const w of this.walkers) { if (w.alpha <= 0.01) continue; this.walkerWorld(w, tmp); w.wx = tmp.x; w.wy = tmp.y; w.ped = true; list.push(w); }
+    this.draw2DActors(ctx, R, list, alpha);
+    if (CM.BgTransit) CM.BgTransit.draw2D(ctx, R, alpha);
+  };
+  // 车辆按车型画出长短与宽窄：公交与货车更长，自行车与摩托车细短并带骑车人；拥堵减速时亮刹车灯
+  Agents.prototype.draw2DActors = function (ctx, R, list, alpha) {
+    if (R.p3) return;
+    const z = R.z, night = !!(R.th && R.th.night);
+    const fullDetail = z >= 28 || !R.detail || R.detail.tier === 0;
+    ctx.lineCap = 'round';
+    const pa = {}, pb = {};
+    for (const a of list) {
+      // 尚未填海成陆的海面上不画车辆与行人（道路网已不经过这里，此处防止沿真实道路线形贴合时越过岸线）
+      if (!this.actorVisible(R,a.wx,a.wy)) continue;
+      const screen = R.P(a.wx, a.wy, 0, pa);
+      if (screen.x < -12 || screen.y < -12 || screen.x > R.w + 12 || screen.y > R.h + 12) continue;
+      ctx.globalAlpha = a.alpha * alpha * (a.tunA == null ? 1 : a.tunA);
+      if (a.ped) {
+        const p = R.P(a.wx, a.wy, 0, pa);
+        ctx.fillStyle = a.color;
+        ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
+        continue;
+      }
+      const style=Agents.trafficStyle(R,a.kind),Lc=style.length,w=style.width;
+      const cx = Math.cos(a.wa) * Lc / 2, cy = Math.sin(a.wa) * Lc / 2;
+      R.P(a.wx + cx, a.wy + cy, 0, pa); R.P(a.wx - cx, a.wy - cy, 0, pb);
+      const two = a.kind === 'bike' || a.kind === 'moto';
+      ctx.strokeStyle = a.color; ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(pb.x, pb.y); ctx.lineTo(pa.x, pa.y); ctx.stroke();
+      if (a.horse) { // 车前的马
+        ctx.strokeStyle = '#7a5536'; ctx.lineWidth = Math.max(1, w * 0.5);
+        ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pa.x + (pa.x - pb.x) * 0.55, pa.y + (pa.y - pb.y) * 0.55); ctx.stroke();
+        continue;
+      }
+      if (two) {
+        // 骑车人
+        if (z > 22) { ctx.fillStyle = a.rider || '#4a5568'; ctx.beginPath(); ctx.arc((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, Math.max(0.9, w * 0.75), 0, Math.PI * 2); ctx.fill(); }
+        if (fullDetail && night && z > 18 && a.kind === 'moto') { ctx.fillStyle = 'rgba(255,244,200,0.95)'; ctx.beginPath(); ctx.arc(pa.x, pa.y, 0.9, 0, Math.PI * 2); ctx.fill(); }
+        continue;
+      }
+      if (z > 30) {
+        const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
+        if (a.kind === 'bus') { ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = w * 0.35; ctx.beginPath(); ctx.moveTo(pb.x * 0.85 + pa.x * 0.15, pb.y * 0.85 + pa.y * 0.15); ctx.lineTo(pa.x * 0.85 + pb.x * 0.15, pa.y * 0.85 + pb.y * 0.15); ctx.stroke(); }
+        else if (a.kind === 'truck') { ctx.strokeStyle = 'rgba(235,238,242,0.9)'; ctx.lineWidth = w * 0.9; ctx.beginPath(); ctx.moveTo(pb.x, pb.y); ctx.lineTo(mx * 0.3 + pb.x * 0.7 + (pa.x - pb.x) * 0.45, my * 0.3 + pb.y * 0.7 + (pa.y - pb.y) * 0.45); ctx.stroke(); }
+        else { ctx.strokeStyle = 'rgba(30,40,60,0.45)'; ctx.lineWidth = w * 0.5; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(pa.x * 0.7 + mx * 0.3, pa.y * 0.7 + my * 0.3); ctx.stroke(); }
+        if (a.kind === 'taxi') { ctx.fillStyle = '#fff6c8'; ctx.beginPath(); ctx.arc(mx, my, Math.max(0.7, w * 0.22), 0, Math.PI * 2); ctx.fill(); }
+      }
+      if (fullDetail && z > 14 && (night || (a.brake && z > 30))) {
+        // 车灯：夜间前白后红；减速排队时尾灯更亮
+        const rr = Math.max(0.9, w * 0.38);
+        if (night) { ctx.fillStyle = 'rgba(255,244,200,0.95)'; ctx.beginPath(); ctx.arc(pa.x, pa.y, rr, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = a.brake ? 'rgba(255,40,40,1)' : 'rgba(255,70,60,0.9)'; ctx.beginPath(); ctx.arc(pb.x, pb.y, rr * (a.brake ? 1 : 0.8), 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
   };
 })(window.CM);

@@ -126,4 +126,32 @@ export async function checkGestures({evaluate:E,send,until}) {
   await touch('touchEnd');
   assert.ok(await E('!CM.game.draft.liveSnap && JSON.stringify(CM.game.draft.net)===stationFixture.net && CM.game.draft.undo.length===stationFixture.undo'),'Interrupted drag changed the original draft');
   await pan('interrupted station drag preserves draft and undo history');
+  // Observe the projected eastward axis. A clockwise gesture must rotate the visible map clockwise.
+  const bearing=()=>E("(()=>{const R=CM.R,c=R.cam,a=R.P(c.cx,c.cy,0),b=R.P(c.cx+1,c.cy,0);return Math.atan2(b.y-a.y,b.x-a.x)})()");
+  const turn=async sign=>{
+    await touch('touchStart',a,b);
+    for(const d of [9,17,23])await touch('touchMove',{...a,y:a.y-d*sign},{...b,y:b.y+d*sign});
+    await touch('touchEnd');
+  };
+  const initial=await bearing();
+  await turn(1);
+  const cw=await bearing();
+  await turn(-1);
+  assert.ok(cw>initial+.08 && await bearing()<cw-.08,'Two-finger rotation went against the gesture');
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+  const toggle='#dock [data-act="view.toggle"]';
+  await E("window.midView=false;const watch=()=>{if(CM.R.cam.t>0&&CM.R.cam.t<1)window.midView=true;else if(CM.R.cam.view)requestAnimationFrame(watch)};requestAnimationFrame(watch);true");
+  await tapElement(toggle);
+  await until("!CM.R.cam.view && !CM.R.cam.t && !CM.R.is3D()");
+  assert.ok(await E("midView && CM.R.v3.cam2.isOrthographicCamera && CM.R.v3.ggl.group.parent===CM.R.v3.scene2"));
+  await turn(1);
+  assert.ok(Math.abs(await bearing())<1e-5,'2D must remain north up');
+  await pan('flat map panning after a two-finger gesture');
+  await E("CM.Settings.set('mapView','3d');CM.R.updateCamera(.1);const p0=CM.R.cam.t;CM.Settings.set('mapView','2d');if(!(p0>0&&p0<1&&CM.R.cam.t===p0))throw Error('Jump on reversal');true");
+  await until("!CM.R.cam.t");
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:'t',code:'KeyT',windowsVirtualKeyCode:84});
+  await until("CM.R.cam.t===1 && CM.R.is3D()");
+  assert.ok(await E("JSON.stringify(CM.game.draft.net)===stationFixture.net && CM.Settings.get('mapView')==='3d'"));
+  console.log('PASS rotation direction, 2D, animated reversal, keyboard and draft');
 }

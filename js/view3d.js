@@ -10,7 +10,8 @@
   const MAX_TILES = 110, MAX_CHUNKS = 220, MAX_MODELS = 160, MAX_UPLOADS = 4;
   const HEIGHT_SCALE = 0.5;   // 抵消几何生成器的两倍高度单位，使模型、线路与交通投影一致。
   function reducedMotion() { return !!(CM.Settings && CM.Settings.reducedMotion()); }
-  const SUN = (function () { const x = 0.62, y = 1, z = 0.36, l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; })();   // 阳光来向（东偏南、高约 54°）
+  // 经典地图沿用主菜单广州背景的西北光向与日夜色温。
+  const SUN = [-0.53, 1, -0.4].map(v => v / Math.hypot(0.53, 1, 0.4));
   // 立面着色器片段（注入 Lambert 材质）：fac = (沿墙米数, 离地米数, 风格 + 种子)，窗格尺寸与 render.js 的 FAC_CELL 一致。
   // 风格：1 砖石 / 传统低层（方窗）、2 板楼（每层通长窗带）、3 面砖塔楼（竖向玻璃条）、4 玻璃幕墙（细竖梃与横档）、5 奥斯曼式（高窗）；
   // 风格 +8 为商业楼（底层为通透的店面）。窗格边缘按像素抗锯齿，小于约 2–4 像素时平滑淡成均匀色调（不闪烁、不出摩尔纹）。
@@ -184,7 +185,7 @@
   // 相机距离由缩放（目标点处每格像素）换算，保持与 2D 地图同一比例
   View3D.prototype.setupCamera = function (R, t) {
     const c = R.cam, W = R.w, H = R.h, cam = this.camera;
-    const pitch = (90 - (90 - c.pitch) * t) * Math.PI / 180, yaw = c.yaw * t;
+    const pitch = (90 - (90 - c.pitch) * t) * Math.PI / 180, yaw = (c.yaw - Math.round(c.yaw / (2 * Math.PI)) * 2 * Math.PI) * t;
     const fr = FOV * Math.PI / 180, d = H / (2 * c.zoom * Math.tan(fr / 2));
     this.dist = d; this.pitchR = pitch; this.yawR = yaw;
     const asp = W / Math.max(1, H), near = Math.max(0.02, d * 0.04), far = d * 7 + 260;
@@ -425,6 +426,29 @@
       this.trackPiers = new T.Mesh(g,this.matBld); this.gTracks.add(this.trackPiers);
     }
   };
+  // 2D 地图的地面（v3.1）：只画显卡矢量地面（含 2D 近景的建筑轮廓与公园树），正交相机正俯视，与平面图的变换完全一致；
+  // 地铁、标注、车辆等仍由上层的 2D 画布绘制。返回尚未生成的建筑分块数
+  View3D.prototype.frameGround = function (R, alpha, under, fp, view) {
+    if (this.gpu) { this.gpu.dispose(); this.gpu = null; }
+    const THREE = this.T, g = R.game, city = g.city, TH = R.th;
+    this.frameNo++;
+    if (this.city !== city) { this.resetAll(); this.city = city; }
+    if (this.theme !== R.themeName) { this.theme = R.themeName; this.applyTheme(TH); this.markAllStale(); }
+    this.r.info.reset();
+    R.core.resize(this, R, R.detail.tier, true);
+    if (!this.scene2) { this.scene2 = new THREE.Scene(); this.cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 400); this.cam2.rotation.set(-Math.PI / 2, 0, 0); this.bg2 = new THREE.Color(); this.scene2.background = this.bg2; }
+    if (!this.ggl) this.ggl = new CM.GroundGL(this);
+    if (this.ggl.group.parent !== this.scene2) this.scene2.add(this.ggl.group);
+    const bg = U.mixc(TH.fog || TH.bg, TH.bgUnder, under); this.bg2.setRGB(bg[0] / 255, bg[1] / 255, bg[2] / 255);
+    // 2D 变换：屏幕 = 世界 × z + (ox, oy)；正交相机覆盖同一范围
+    const z = R.z, cx = (R.w / 2 - R.ox) / z, cy = (R.h / 2 - R.oy) / z, hw = R.w / 2 / z, hh = R.h / 2 / z, c2 = this.cam2;
+    c2.left = -hw; c2.right = hw; c2.top = hh; c2.bottom = -hh; c2.updateProjectionMatrix();
+    c2.position.set(cx, 200, cy); c2.updateMatrixWorld(true);
+    this.ggl.sync(R, alpha);
+    const left = this.ggl.syncFootprints(R, fp, view);
+    this.r.render(this.scene2, c2);
+    return left;
+  };
   View3D.prototype.show = function (on) {
     if (this.shown === on) return;
     this.shown = on;
@@ -439,18 +463,15 @@
   View3D.prototype.applyTheme = function (TH) {
     const night = !!TH.night, PI = Math.PI;
     this.sunDir = SUN;
-    this.hemi.color.set(night ? 0xb8c9e5 : 0xf4f8ff);
-    this.hemi.groundColor.set(night ? 0x69758a : 0xeef0f2);
-    this.hemi.intensity = (night ? 1.02 : 0.82) * PI;
-    this.sun.color.set(night ? 0xb4c6e6 : 0xfff0dc);
-    this.sun.intensity = (night ? 0.22 : 0.3) * PI;
+    this.hemi.color.set(night ? 0xaabfe2 : 0xf2f6ff); this.hemi.groundColor.set(night ? 0x5c6880 : 0xe4e8ee); this.hemi.intensity = (night ? 0.94 : 0.74) * PI;
+    this.sun.color.set(night ? 0xc4d4f4 : 0xfff0d8); this.sun.intensity = (night ? 0.3 : 0.42) * PI;
     this.uNight.value = night ? 1 : 0;
-    this.shadowOn = !night;
-    this.shadowAlpha = 0.2;
+    this.shadowOn = true;
+    this.shadowAlpha = night ? 0.14 : 0.24;
     this.shKey = '';
   };
   // 阳光与阴影：阴影范围（正交投影）随镜头中心与距离移动，大小按 √2 档变化，中心按阴影贴图的纹素对齐（平移时阴影边缘不闪动）；
-  // 缩得很远、夜间、地下视图、性能降档时不画阴影
+  // 缩得很远、地下视图、性能降档时不画阴影
   View3D.prototype.updateSun = function (R, under, tier, t) {
     const c = R.cam, fade = CM.Settings.get('lighting') !== false && this.shadowOn && tier < 2 ? U.clamp((c.zoom - 9) / 9, 0, 1) * U.clamp(1 - under * 2, 0, 1) * U.clamp(t * 2 - 1, 0, 1) * this.uTerr.value : 0;
     const on = fade > 0.01 && this.gBld.visible;

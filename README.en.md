@@ -10,7 +10,7 @@ City & Metro is a single-player metro planning and city management game for your
 
 The current web edition is **v3.4**.
 
-In v3.4, all playable maps use 3D with the original day and night colors. Drag with the right mouse button or drag the compass on a phone to rotate and tilt the camera. The game requires WebGL 2. A train shows startup progress while the core files load. Detailed maps for additional cities load on demand.
+Use the 2D / 3D button on the left or press T to switch smoothly between views. The game remembers your choice on this device. The standard map uses the menu’s day and night palette with mint parks, pale blue campuses and peach shopping streets. 3D requires WebGL 2. Right-drag or drag the compass on mobile to rotate and tilt. You can also rotate with two fingers. A train shows startup progress while the core files load. Detailed maps for additional cities load on demand.
 
 Under Construction at an interchange, you can pair two nearby parallel lines of the same rail system on the same level. Two island platforms halve the transfer time between those lines and raise station transfer capacity by 20%. Existing saves keep their platform layouts. Look for local festivals on 18 more maps, new ferry models, and new sounds for trains and track construction. Compatible devices can use WebGPU for moving traffic and compositing.
 

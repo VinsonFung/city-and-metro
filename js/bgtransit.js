@@ -241,6 +241,61 @@
   const cableSag = function (c) { return c.total * CM.CFG.CELL_M * 0.03; };
   const cableTop = function (c) { return Math.max(18, cableSag(c) + 25); };
   const cableH = function (c, ha, hb, u) { return ha + (hb - ha) * u + cableTop(c) - cableSag(c) * 4 * u * (1 - u); };
+  // 2D：车厢为圆头粗线，渡轮为白色船身与淡淡的尾迹
+  BG.draw2D = function (ctx, R, alpha) {
+    if (R.p3) return;
+    if (!BG.trains.length && !BG.boats.length && !BG.cables.length) return;
+    const q = {}, a = {}, b = {}, pa = {}, pb = {}, w = U.clamp(R.z * 0.05, 2, 6.5);
+    ctx.save(); ctx.lineCap = 'butt';   // 车厢方头，渡轮圆头
+    // 索道（v3.8）：细的钢索与两个红色轿厢
+    for (const c of BG.cables) {
+      R.P(c.a[0], c.a[1], 0, pa); R.P(c.b[0], c.b[1], 0, pb);
+      if (Math.max(pa.x, pb.x) < -20 || Math.min(pa.x, pb.x) > R.w + 20 || Math.max(pa.y, pb.y) < -20 || Math.min(pa.y, pb.y) > R.h + 20) continue;
+      ctx.globalAlpha = alpha; ctx.strokeStyle = 'rgba(128,136,146,0.65)'; ctx.lineWidth = Math.max(1.2, w * 0.3); ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+      ctx.fillStyle = c.color;
+      for (const u of [c.u, 1 - c.u]) { const x = pa.x + (pb.x - pa.x) * u, y = pa.y + (pb.y - pa.y) * u, r = Math.max(2, w * 0.7); ctx.fillRect(x - r, y - r, r * 2, r * 2); }
+    }
+    for (const t of BG.trains) {
+      const r = BG.routes[t.r]; if (!r || t.alpha <= 0.01) continue;
+      ctx.globalAlpha = t.alpha * alpha;
+      for (let k = 0; k < t.cars; k++) {
+        if (!carAt(r, t, k, q, a, b)) continue;
+        R.P(a.x, a.y, 0, pa); R.P(b.x, b.y, 0, pb);
+        if (Math.max(pa.x, pb.x) < -10 || Math.min(pa.x, pb.x) > R.w + 10 || Math.max(pa.y, pb.y) < -10 || Math.min(pa.y, pb.y) > R.h + 10) continue;
+        ctx.strokeStyle = 'rgba(30,36,44,0.55)'; ctx.lineWidth = w + 1.6; ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+        ctx.strokeStyle = t.color; ctx.lineWidth = w; ctx.stroke();
+      }
+    }
+    ctx.lineCap = 'round';
+    for (const bt of BG.boats) {
+      const fr = BG.ferries[bt.ri]; if (!fr || bt.alpha <= 0.01) continue;
+      boatAt(fr, bt, boatScale(R.z), q); const hx = q.dx, hy = q.dy;   // 靠右行驶（v3.2）
+      a.x = q.x - hx * 0.06; a.y = q.y - hy * 0.06; b.x = q.x + hx * 0.06; b.y = q.y + hy * 0.06;
+      R.P(a.x, a.y, 0, pa); R.P(b.x, b.y, 0, pb);
+      if (Math.max(pa.x, pb.x) < -20 || Math.min(pa.x, pb.x) > R.w + 20 || Math.max(pa.y, pb.y) < -20 || Math.min(pa.y, pb.y) > R.h + 20) continue;
+      ctx.globalAlpha = bt.alpha * alpha;
+      const scale = Math.max(.4, Math.hypot(pb.x - pa.x, pb.y - pa.y) / 30);
+      const fast = fr.f.speed >= 20 && R.game.year() >= 1980;
+      const tint = bt.color === '#f4f1e8' ? (fast ? '#1475ae' : '#16735c') : bt.color;
+      ctx.save(); ctx.translate((pa.x + pb.x) / 2, (pa.y + pb.y) / 2);
+      ctx.rotate(Math.atan2(pb.y - pa.y, pb.x - pa.x)); ctx.scale(scale, scale);
+      if (bt.moving && bt.wait <= 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,.68)'; ctx.lineWidth = 1;
+        for (const s of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(-7, s * 4); ctx.quadraticCurveTo(-24, s * 5, -40, s * 12); ctx.stroke();
+        }
+      }
+      ctx.fillStyle = tint; ctx.lineWidth = 1; ctx.strokeStyle = '#1e3443';
+      ctx.beginPath(); ctx.moveTo(15, 0); ctx.quadraticCurveTo(13, 5, 6, 5); ctx.lineTo(-10, 5);
+      ctx.quadraticCurveTo(fast ? -14 : -19, 0, -10, -5); ctx.lineTo(6, -5); ctx.quadraticCurveTo(13, -5, 15, 0);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff8df'; ctx.beginPath(); ctx.roundRect(-10, -3.55, 20, 7.1, 2); ctx.fill();
+      ctx.fillStyle = tint; ctx.fillRect(-3, -1.7, 3.2, 3.4);
+      ctx.fillStyle = '#25475b'; ctx.fillRect(5, -2.5, 2.5, 5);
+      ctx.restore();
+    }
+    ctx.restore();
+  };
   // 3D：用 Actors3D 的实例化部件画车厢（车身、车顶、车窗）与渡轮（船身、上层客舱、烟囱）
   BG.draw3D = function (A, R, N) {
     if (!BG.trains.length && !BG.boats.length && !BG.cables.length) return;

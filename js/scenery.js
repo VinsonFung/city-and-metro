@@ -18,9 +18,15 @@
     const other = this.game
       ? h('button', { class:'btn', onclick:() => { back(); ui.showSaveManager(true,null,()=>{ ui.closeScreen(); if (this.scenePaused) this.suspendScene(); }); } }, '存档管理')
       : h('button', { class:'btn', onclick:back }, '返回');
+    const flat = () => {
+      dismiss(this);
+      this.scenePaused = false;
+      CM.Settings.set('mapView', '2d');
+      if (retry) retry();
+    };
     dlg.append(h('h2', {id:'scene-title'}, '三维地图暂时不可用'),
-      h('p', null, this.game ? '游戏已暂停。可以重试或先备份存档。' : '游戏需要 WebGL 2。请启用浏览器硬件加速，或换用支持的浏览器。'),
-      h('div', {class:'modal-actions'}, other, h('button', {class:'btn primary',onclick:again},'重试')));
+      h('p', null, this.game ? '游戏已暂停。可以重试或先备份存档。' : '3D 视角需要 WebGL 2。可以使用 2D 地图，或启用硬件加速后重试。'),
+      h('div', {class:'modal-actions'}, other, h('button', {class:'btn',onclick:flat},'切换至 2D 俯视'), h('button', {class:'btn primary',onclick:again},'重试')));
     document.getElementById('app').appendChild(dlg);
     dlg.oncancel = e => { e.preventDefault(); if (!this.game) back(); };
     if (CM.I18n) CM.I18n.localize(dlg);
@@ -33,7 +39,8 @@
     if (!this.use3D()) { this.suspendScene(); return false; }
     this.scenePaused = false;
     dismiss(this);
-    this.cam.view = this.cam.t = 1;
+    this.cam.view = this.cam.t = CM.Settings.get('mapView') === '2d' ? 0 : 1;
+    CM.ui.updateViewButton();
     this.computeTransform();
     this.warm(1000);
     return true;
