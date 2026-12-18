@@ -153,7 +153,7 @@
       social('xiaohongshu', '游戏官方小红书', 'https://xhslink.cn/o/5eRdolGBwyK'),
       this.startTheme);
     const toy = h('a', { class: 'corner-btn start-toy', href: 'https://www.bilibili.com/toy/city-and-metro/', target: '_blank', rel: 'noopener noreferrer' },
-      ic('bilibili'), h('span', null, 'B站 Toy 版'), ic('external', 14, 'toy-external'));
+      ic('bilibili'), h('span', null, '打开B站toy版'), ic('external', 14, 'toy-external'));
     this.openScreen(h('div', { class: 'start-root' }, wrap, corner, toy), null, 'start' + (calm ? ' calm' : ''), tr || null);
     this.renderThemeBtns();
   };

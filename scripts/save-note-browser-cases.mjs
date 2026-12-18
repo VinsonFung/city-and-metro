@@ -22,6 +22,8 @@ export async function checkSaveNote({evaluate, send, until, delay, screenshot}) 
   ]) {
     await send('Emulation.setDeviceMetricsOverride', {width,height,deviceScaleFactor:1,mobile:width<900});
     await evaluate(`CM.Settings.set('language','${lang}'); CM.ui.showStart(null,true); true`);
+    // Wait for the menu to use the new viewport after a simulated rotation.
+    await until(`document.getElementById("screen").clientWidth === ${width} && document.getElementById("screen").clientHeight === ${height}`, 8000);
     await delay(300);
     const result = await evaluate(`(() => {
       const note=document.querySelector('.start-save-note'), start=document.querySelector('.start-btn.primary');
@@ -50,7 +52,7 @@ export async function checkSaveNote({evaluate, send, until, delay, screenshot}) 
       };
     })()`);
     assert.equal(entry.href, 'https://www.bilibili.com/toy/city-and-metro/');
-    assert.equal(entry.text, lang === 'en' ? 'Bilibili Toy' : 'B站 Toy 版');
+    assert.equal(entry.text, lang === 'en' ? 'Open Bilibili Toy' : lang === 'zh-TW' ? '打開B站toy版' : '打开B站toy版');
     assert.deepEqual(entry.socials, ['b23.tv','xhslink.cn']);
     assert.ok(entry.target === '_blank' && entry.safe && entry.clear && entry.bottomRight && entry.tappable, JSON.stringify({width,height,entry}));
     await screenshot('menu-' + width);

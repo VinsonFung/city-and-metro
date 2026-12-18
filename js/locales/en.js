@@ -4536,7 +4536,7 @@
   "邮箱": "Email",
   "游戏官方 B站": "Official Game Bilibili",
   "游戏官方小红书": "Official Game Xiaohongshu",
-  "B站 Toy 版": "Bilibili Toy",
+  "打开B站toy版": "Open Bilibili Toy",
   "新的线路网络已投入运营，居民出行选择正在重新计算…": "The new network is open. Recalculating residents' journeys…",
   "基础额度按城市与年代设定；财力系数来自城市经济（上一年地方财政收入）；满意度系数 ×0.6–1.4；任务未完成时在": "Base allowance depends on city and era. Fiscal capacity uses last year's local revenue; satisfaction contributes ×0.6–1.4. Missed tasks apply a modifier for",
   "青湾是一座约 42 万人的小城，青江从城中穿过，城市还没有地铁。接下来用 12 个小任务带你学会规划地铁：每完成一步会自动进入下一步，也可以随时跳过。": "Qingwan is a fictional city of about 420,000 people, divided by the Qingjiang River and without a metro. These 12 short tasks teach you how to plan one. Progress advances automatically, and you can skip any step.",
