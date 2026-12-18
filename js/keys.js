@@ -32,18 +32,19 @@
     ['cam.right', '向右平移', 'camera', ['KeyD', 'ArrowRight']],
     ['cam.zoomIn', '放大', 'camera', ['Equal', 'NumpadAdd']],
     ['cam.zoomOut', '缩小', 'camera', ['Minus', 'NumpadSubtract']],
-    ['cam.fit', '显示全图', 'camera', ['KeyF']],
+    ['cam.fit', '显示全图', 'camera', ['End']],
     ['cam.rotL', '向左旋转', 'camera', ['KeyQ', 'BracketLeft']],
     ['cam.rotR', '向右旋转', 'camera', ['KeyE', 'BracketRight']],
-    ['cam.tiltUp', '压低视角', 'camera', ['PageDown']],
-    ['cam.tiltDown', '抬高视角', 'camera', ['PageUp']],
+    ['cam.tiltUp', '压低视角', 'camera', ['KeyF', 'PageDown']],
+    ['cam.tiltDown', '抬高视角', 'camera', ['KeyR', 'PageUp']],
+    ['cam.reset', '视角复位（回到全图并转回正北）', 'camera', ['Home']],
     ['view.under', '地下视图', 'view', ['KeyU']],
     ['view.netmap', '线路示意图', 'view', ['KeyK']],
     ['view.layer', '下一个分析图层', 'view', ['KeyX']],
     ['view.layerPrev', '上一个分析图层', 'view', ['KeyZ']],
     ['view.grid', '网格', 'view', ['KeyG']],
     ['view.gridSnap', '网格吸附', 'view', ['Shift+KeyG']],
-    ['ui.search', '搜索', 'ui', ['Slash']],
+    ['ui.search', '搜索', 'ui', ['Ctrl+KeyF', 'Slash']],
     ['ui.tasks', '任务', 'ui', ['KeyJ']],
     ['ui.stats', '城市统计', 'ui', ['KeyI']],
     ['ui.save', '保存进度', 'ui', ['Ctrl+KeyS']],
@@ -115,7 +116,7 @@
     resolve();
     const c = Keys.comboOf(e);
     if (!c) return null;
-    return lookup.get(c) || (e.shiftKey && lookup.get(c.replace('Shift+', '')) === 'view.layer' ? 'view.layer' : null);
+    return lookup.get(c) || (e.shiftKey && lookup.get(c.replace('Shift+', '')) === 'view.layer' ? 'view.layerPrev' : null);
   };
   // 持续平移匹配物理键及组合键；没有专用 Shift 绑定时保留原有 Shift+平移操作。
   Keys.held = function (id, codes, mods) {

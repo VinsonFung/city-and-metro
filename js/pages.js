@@ -2651,8 +2651,8 @@
       'Y 字支线：在同一处可设「主线」方向和「起点端」（主干从哪头发车）。',
       '共线：连接已有轨道的两站、不加转弯点，就免费沿用；端点站在另一条线上时，可一键「并线」沿它的轨道继续开。',
       '平滑曲线：工具条「线形」选「平滑」，画好后用「修改」工具拖动区段中点的菱形加控制柄。',
-      '转弯点：选好起点后，按住 Ctrl 点击或启用「转弯点」按钮在地图上放置。转弯点会随下一次连线写入区段线形。',
-      '虚拟节点：绘线时按住 Shift 点击或启用「虚拟节点」按钮放置不停车的节点，可分段改变建设方式。从未完工的虚拟端点可以继续原线路。',
+      '转弯点：选好起点后，按住 Shift 点击或启用「转弯点」按钮在地图上放置。转弯点会随下一次连线写入区段线形。',
+      '虚拟节点：绘线时按住 Ctrl 点击或启用「虚拟节点」按钮放置不停车的节点，可分段改变建设方式。从未完工的虚拟端点可以继续原线路。',
       '改名、改色：右键车站或线路，或点详情标题。'],
       actions: [] },
     { id: 'time', icon: 'clock', title: '时间太慢，或想看高峰', steps: [
@@ -2696,20 +2696,22 @@
     // 键位取自「设置 → 键位」（可自定义）
     const K = CM.Keys, kk = function () { return Array.prototype.map.call(arguments, function (id) { return K.hint(id) || '—'; }).join(' / '); };
     const rows = [['鼠标左键拖动 / ' + kk('cam.up', 'cam.left', 'cam.down', 'cam.right'), '平移地图'], ['滚轮 / ' + kk('cam.zoomIn', 'cam.zoomOut'), '缩放'],
-      [kk('tool.select', 'tool.station', 'tool.line', 'tool.edit', 'tool.demolish'), '选择 / 建站 / 绘线 / 修改 / 拆除'], ['Ctrl + 点击（绘线）', '添加转弯点'], ['Shift + 点击（绘线）', '放置虚拟节点（不停车）'],
+      [kk('tool.select', 'tool.station', 'tool.line', 'tool.edit', 'tool.demolish'), '选择 / 建站 / 绘线 / 修改 / 拆除'], ['Shift + 点击（绘线）', '添加转弯点'], ['Ctrl + 点击（绘线）', '放置虚拟节点（不停车）'],
       ['右键 / ' + kk('build.finish') + '（绘线）', '结束本次绘线（下次从线路端点开始会自动延长该线路）'], ['1–9（线路选择框）', '起点同时是多条线路的端点时，选择要延长的线路'],
       [kk('build.back'), '撤销转弯点或草案上一步'], [kk('build.undo', 'build.redo'), '撤销 / 重做草案'], [kk('build.confirm'), '确认建设草案'],
       ['Ctrl / Shift + 点击（选择、修改）', '多选车站或轨道，批量修改'], ['拖动线路端点的「+」', '直接延长所选线路'],
-      [kk('pause'), '暂停 / 继续（进入游戏时默认暂停）'], [kk('speed1', 'speed2', 'speed3', 'speed4'), '1× / 3× / 8× / 24× 速度'], [kk('jumpMonth', 'jumpQuarter', 'jumpYear'), '推进 1 个月 / 3 个月 / 1 年'],
-      [kk('view.under'), '地下视图'], [kk('view.layer'), '依次切换分析图层（加 Shift 反向）'], [kk('ui.stats'), '城市统计'], [kk('ui.tasks'), '任务'], [kk('view.netmap'), '线路示意图（可平滑缩放、导出 PNG）'],
+      [kk('pause'), '暂停 / 继续（进入游戏时默认暂停）'], [kk('speed1', 'speed2', 'speed3', 'speed4'), '1× / 3× / 8× / 24× 速度'], [kk('time.peakSlow'), '高峰慢放'], [kk('jumpMonth', 'jumpQuarter', 'jumpYear'), '推进 1 个月 / 3 个月 / 1 年'],
+      ['右键拖动 / Alt + 左键拖动', '旋转与俯仰'], [kk('cam.rotL', 'cam.rotR'), '向左 / 向右旋转'], [K.hints('cam.tiltDown'), '抬高视角'], [K.hints('cam.tiltUp'), '压低视角'],
+      [kk('cam.reset'), '视角复位（回到全图并转回正北）'],
+      [kk('view.under'), '地下视图'], [kk('view.layer', 'view.layerPrev'), '下一个 / 上一个分析图层'], [kk('ui.stats'), '城市统计'], [kk('ui.tasks'), '任务'], [kk('view.netmap'), '线路示意图（可平滑缩放、导出 PNG）'],
       [kk('view.grid', 'view.gridSnap'), '经纬网格（青湾为公里网格）/ 建站、绘线与拖动时吸附到网格交叉点'], ['点击行驶中的列车', '跟随这列车；' + kk('ui.hideUI') + ' 隐藏 / 显示界面，Esc 或拖动地图退出'],
-      [kk('ui.search'), '搜索车站、线路、道路、区域与地名'], [kk('ui.save'), '保存进度'], [kk('ui.theme'), '切换浅色 / 深色模式'], [kk('ui.sound'), '开关音效'], [kk('cam.fit'), '显示全图'], ['Esc', '游戏中暂停并展开菜单；再次按关闭菜单，保持暂停。输入框、弹窗内优先取消或返回'],
+      [K.hints('ui.search'), '搜索车站、线路、道路、区域与地名'], [kk('ui.save'), '保存进度'], [kk('ui.theme'), '切换浅色 / 深色模式'], [kk('ui.sound'), '开关音效'], [kk('cam.fit'), '显示全图'], ['Esc', '游戏中暂停并展开菜单；再次按关闭菜单，保持暂停。输入框、弹窗内优先取消或返回'],
       ['设置 → 键位', '自定义以上全部键位']];
     const t = h('table', { class: 'tbl' });
     for (const r of rows) t.appendChild(h('tr', null, h('td', null, h('kbd', null, r[0])), h('td', { style: { textAlign: 'left' } }, r[1])));
     el.appendChild(t);
     el.appendChild(h('h3', null, '玩法提示'));
-    el.appendChild(h('div', { class: 'note' }, '电脑上右键拖动可旋转和俯仰，手机上双指捏合缩放、转动调整方向。拖动指南针也能调整视角，点一下回到全图。底部是建设工具，左下可以打开图层、地下视图和线网图。'));
+    el.appendChild(h('div', { class: 'note' }, '电脑上右键拖动或按住 Alt 用左键拖动可旋转和俯仰，手机上双指捏合缩放、转动调整方向。拖动指南针也能调整视角，点一下回到全图。底部是建设工具，左下可以打开图层、地下视图和线网图。'));
     el.appendChild(h('div', { class: 'note', style: { marginTop: '6px' } }, '1. 打开「人口密度」「道路拥堵」「出行方向」图层，找到出行集中的走廊。2. 用「绘线」连接主要起终点，车站间距 0.8–1.5 km 较常见。3. 查看右侧费用与效果预测，无冲突后确认建设，线路立即投入运营。4. 观察车站客流与道路变化，再升级车站、延长线路或建设换乘。绕行严重、换乘不便、过度拥挤或票价过高的线路吸引力有限。'));
     el.appendChild(h('h3', null, '设施、出行目的与工作日 / 周末'));
     el.appendChild(h('div', { class: 'note' }, '车站最小间距 ' + CFG.metro.minSpacingM + ' m。相邻车站可通过自建换乘通道连通，从车站快捷操作或底部建站工具开始。景点附近可建地下景区站，最终以建设检查为准。'));

@@ -4393,35 +4393,6 @@
       ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.globalAlpha = 1;
     }
     const stH = (s) => { let hh = CFG.metro.height[s.type]; if (hh < 0) hh = hh * under * this.underDepth; return hh; };
-    // 换乘通道（v3.7）：像线路图上的换乘连接一样画成白芯深边的通道，加宽的更粗；有一端还没通车时画成虚线
-    if (rs.xLinks.length) {
-      ctx.lineCap = 'round';
-      for (const pass of [0, 1]) for (const l of rs.xLinks) {
-        const A = C.stations[l[0]], B = C.stations[l[1]]; if (!A || !B) continue;
-        const pa = this.P(A.x, A.y, stH(A)), pb = this.P(B.x, B.y, stH(B)), wk = l[2] ? 1.35 : 1;
-        if (!l[3]) { if (pass) continue; ctx.strokeStyle = TH.stInter; ctx.globalAlpha = 0.6; ctx.lineWidth = Math.max(2, lw * 0.4 * wk); ctx.setLineDash([3, 4]); }
-        else if (!pass) { ctx.strokeStyle = TH.stInter; ctx.globalAlpha = 0.9; ctx.lineWidth = Math.max(4, lw * 1.05 * wk); ctx.setLineDash([]); }
-        else { ctx.strokeStyle = TH.stFill; ctx.globalAlpha = 1; ctx.lineWidth = Math.max(2, lw * 0.6 * wk); ctx.setLineDash([]); }
-        ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
-      }
-      ctx.setLineDash([]); ctx.globalAlpha = 1;
-    }
-    // 站内通道（v4.1，st.po）：线路的站台离开车站点时，从车站（站厅）连一条细的白芯通道到该线站台，看得出是同一座换乘站
-    if (C.anyPo === undefined) C.anyPo = C.stations.some(function (s) { return !!s.po; });
-    if (C.anyPo) {
-      ctx.lineCap = 'round'; ctx.setLineDash([]);
-      for (const pass of [0, 1]) for (const s of C.stations) {
-        if (!s.po || s.x < v.x0 - 2 || s.x > v.x1 + 2 || s.y < v.y0 - 2 || s.y > v.y1 + 2) continue;
-        const pa = this.P(s.x, s.y, stH(s));
-        for (const lid in s.po) {
-          const o = s.po[lid], L = C.net.lines[lid]; if (!o || !L) continue;
-          const pb = this.P(s.x + o[0], s.y + o[1], stH(s));
-          ctx.strokeStyle = pass ? TH.stFill : TH.stInter; ctx.globalAlpha = pass ? 0.95 : 0.8; ctx.lineWidth = pass ? Math.max(1.4, lw * 0.38) : Math.max(3, lw * 0.75);
-          ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
     // 车站
     const R0 = U.clamp(z * 0.11, 3.2, 9), portalA = (1 - under) * (1 - (this.layerFade || 0)), tmp = this._stTmp || (this._stTmp = { x: 0, y: 0 });
     // 站台平面（v3.9 玩家建议）：放大到能看清时画出各站台的走向与长度，建站后就看得到建设成果；接线前为灰色，接线后为线路颜色。
@@ -4493,6 +4464,7 @@
     const MT = CM.Metro, ix = this.metroOrder, sel = ui && ui.selection, tools = ui && ui.tools;
     const chosen = sel && sel.kind === 'station' ? sel.id : null;
     const hover = tools && tools.hover && tools.hover.kind === 'station' ? tools.hover.id : null;
+    const editLinks = tools && (tools.tool === 'edit' || tools.tool === 'demolish' || (tools.tool === 'station' && tools.stationMode === 'link'));
     const z = this.z, v = this.view, mc = 1 / CFG.CELL_M;
     const models = !!this.p3 && CM.Settings.get('stationModels') !== false;
     const volumes = this._hub3D || (this._hub3D = []);
@@ -4500,7 +4472,16 @@
     const hits = this._platHits || (this._platHits = []);
     hits.length = 0;
     ctx.save(); ctx.lineCap = 'round';
-
+    // 异站步行通道仍是可修建、加宽和拆除的设施。仅在查看端站或编辑时揭示。
+    for (const [a, b, wide, active] of rs.xLinks) {
+      const A = C.stations[a], B = C.stations[b];
+      if (!A || !B || (!editLinks && chosen !== A.id && chosen !== B.id)) continue;
+      const p = this.P(A.x, A.y, this.trackH(A.type)), q = this.P(B.x, B.y, this.trackH(B.type));
+      ctx.setLineDash(active ? [] : [4, 4]);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y);
+      ctx.strokeStyle = TH.stInter; ctx.globalAlpha = .85; ctx.lineWidth = wide ? 7 : 5; ctx.stroke();
+      ctx.strokeStyle = TH.stFill; ctx.lineWidth -= 3; ctx.stroke();
+    }
     ctx.setLineDash([]);
     if (!ix.hubs) {
       ix.hubs = [];

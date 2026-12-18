@@ -772,18 +772,13 @@
       }
     };
     for (const track of tracks) occupy(track.screen);
-    for (const e of lay.xEdges) occupy([[px(e.a), py(e.a)], [px(e.b), py(e.b)]]);
+    if (!geographic) for (const e of lay.xEdges) occupy([[px(e.a), py(e.a)], [px(e.b), py(e.b)]]);
     const origin = base(0, 0);
     const axes = ' data-projection="' + (geographic ? 'geographic' : 'octilinear') + '" data-axis-x="' + JSON.stringify(base.ax.knots.map(function (k) { return [k[0], base(k[0], 0)[0]]; })) + '" data-axis-y="' + JSON.stringify(base.ay.knots.map(function (k) { return [k[0], base(0, k[0])[1]]; })) + '"';
     let svg = '<svg class="nm-svg" data-mode="' + (geographic ? 'geographic' : 'schematic') + '" data-spacing="' + spacing + '"' + axes + ' data-scale="' + base.scale + '" data-origin-x="' + origin[0] + '" data-origin-y="' + origin[1] + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W.toFixed(0) + ' ' + H.toFixed(0) + '">';
     // 换乘通道（v3.7）：深边白芯的换乘连接，像常见地铁图上两座换乘站之间的连线
     svg += '<g class="nm-walk">';
-    for (const e of lay.xEdges) { const dl = Array.from(new Set(linesOf[e.a].concat(linesOf[e.b]))).join(' '), d = 'M' + px(e.a).toFixed(1) + ' ' + py(e.a).toFixed(1) + 'L' + px(e.b).toFixed(1) + ' ' + py(e.b).toFixed(1); svg += '<path class="o" data-lines="' + dl + '" d="' + d + '"/><path class="i" data-lines="' + dl + '" d="' + d + '"/>'; }
-    // 站内通道（v4.1，地理线网）：线路的站台离开车站点时（st.po），从车站连到该线站台，和游戏地图上一样看得出是同一座换乘站
-    if (geographic) for (let i = 0; i < lay.st.length; i++) {
-      const s = net.stations[lay.st[i]]; if (!s || !s.po) continue;
-      for (const lid in s.po) { const o = s.po[lid]; if (!o || !net.lines[lid]) continue; const q = base(s.x + o[0], s.y + o[1]), d = 'M' + px(i).toFixed(1) + ' ' + py(i).toFixed(1) + 'L' + q[0].toFixed(1) + ' ' + q[1].toFixed(1); svg += '<path class="o" data-lines="' + lid + '" d="' + d + '"/><path class="i" data-lines="' + lid + '" d="' + d + '"/>'; }
-    }
+    if (!geographic) for (const e of lay.xEdges) { const dl = Array.from(new Set(linesOf[e.a].concat(linesOf[e.b]))).join(' '), d = 'M' + px(e.a).toFixed(1) + ' ' + py(e.a).toFixed(1) + 'L' + px(e.b).toFixed(1) + ' ' + py(e.b).toFixed(1); svg += '<path class="o" data-lines="' + dl + '" d="' + d + '"/><path class="i" data-lines="' + dl + '" d="' + d + '"/>'; }
     svg += '</g>';
     // 简洁图共用走廊并排，地理图沿用真实中心线及同心色带，不平移实际位置。
     let casing = '', routes = '';
@@ -1085,7 +1080,8 @@
       items,
       h('span', { class: 'nm-lg-gap' }),
       h('span', { html: mini(24, 24, '-17 -17 34 34', geographic ? geoPlatform(0, 0, 10, 0, '#2387c0', '#de6456') : lgMark('换乘站')) }), '换乘站',
-      h('span', { html: mini(50, 24, '-17 -17 70 34', '<path d="M0 0H36" class="nm-walk-p"/><path d="M0 0H36" class="nm-walk-pi"/>' + lgMark('换乘站') + '<g transform="translate(36 0)">' + lgMark('换乘站') + '</g>') }), '换乘通道');
+      geographic ? null : [
+      h('span', { html: mini(50, 24, '-17 -17 70 34', '<path d="M0 0H36" class="nm-walk-p"/><path d="M0 0H36" class="nm-walk-pi"/>' + lgMark('换乘站') + '<g transform="translate(36 0)">' + lgMark('换乘站') + '</g>') }), '换乘通道']);
   }
   // 图例里的换乘站标志（两条线路）与天地换乘站（地下 + 高架）
   const LG_NET = { lines: { a: { color: '#f3d03e' }, b: { color: '#00629b' } } };
@@ -1172,13 +1168,14 @@
     const c0 = lines.length ? col(lines[0].L) : '#2f6fd6', c1 = lines.length > 1 ? col(lines[1].L) : '#e0582c';
     const LAB = en ? ['Underground', 'Elevated', 'At grade', 'Station', 'Interchange', 'Split-level interchange', 'Walking transfer passage'] : ['地下', '高架', '地面', '车站', '换乘站', '天地换乘（站台分层）', '站外换乘通道'].map(T);
     const samples = [['line', 'underground', LAB[0]], ['line', 'elevated', LAB[1]], ['line', 'surface', LAB[2]], ['station', null, LAB[3]], ['hub', null, LAB[4]], ['level', null, LAB[5]], ['walk', null, LAB[6]]];
+    if (isGeo) samples.splice(5, 2);
     for (const id of sysIds) { const SL = M.sysLookOf(id); samples.push(['sys', id, T(SL.name)]); }
     const sampW = 96 * ub * sc, sampGap = 14 * b, sampItemW = samples.map(function (s) { return sampW + sampGap + tw(s[2], MS, 400) + 44 * b; });
     const sampRows = []; let rowW = 0, row = [];
     samples.forEach(function (s, k) { if (row.length && rowW + sampItemW[k] > cw - 2 * pad) { sampRows.push(row); row = []; rowW = 0; } row.push(k); rowW += sampItemW[k]; });
     if (row.length) sampRows.push(row);
     const sampY = legY + legH + 34 * b, sampRowH = 52 * b, sampH = HS + 26 * b + sampRows.length * sampRowH;
-    const note = T(isGeo ? '按游戏地图中的实际站点、轨道与地形等比例绘制；共线区间以同心色带区分，站外虚线只表示换乘联系。' : '线路只走水平、竖直和 45° 方向，站距统一，不代表实际距离；同向线路并排绘制，江河湖海只示意大致位置。');
+    const note = T(isGeo ? '按实际位置绘制线路和站台，换乘站共用一个站名。' : '线路只走水平、竖直和 45° 方向，站距统一，不代表实际距离；同向线路并排绘制，江河湖海只示意大致位置。');
     const footY = sampY + sampH + 24 * b, ch = Math.round(footY + FS + 40 * b);
     // ---- 画 ----
     let s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + cw + '" height="' + ch + '" viewBox="0 0 ' + cw + ' ' + ch + '">';

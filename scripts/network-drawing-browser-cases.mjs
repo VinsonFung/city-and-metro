@@ -32,6 +32,36 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
     await send('Emulation.setTouchEmulationEnabled',{enabled:touch});
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:touch});
     await E('CM.Settings.set("language",'+JSON.stringify(language)+');true');
+    if(!touch){
+      const key=async (code,modifiers=0)=>{
+        for(const type of ['keyDown','keyUp']) await send('Input.dispatchKeyEvent',{type,code,modifiers,key:code.replace(/^Key/,'')});
+      };
+      const layer=await E('CM.ui.layer');
+      await key('KeyZ');
+      if(await E('CM.ui.layer')===layer) throw Error('Previous layer key ignored');
+      await key('KeyX');
+      if(await E('CM.ui.layer')!==layer) throw Error('Next layer did not restore the initial view');
+      await key('KeyF',2);
+      await until('CM.ui.searchEl?.contains(document.activeElement)',5000);
+      await key('KeyZ');
+      if(await E('CM.ui.layer')!==layer) throw Error('Search input leaked to layer shortcuts');
+      await E('CM.ui.closeSearch();CM.tools.setTool("line");true');
+      await settle();
+      await until('document.elementFromPoint(550,400)===CM.R.cv',10000);
+      const orbit=await E('CM.R.cam.yaw');
+      const drag=(type,x,y)=>send('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mouseReleased'?0:1,modifiers:1,clickCount:1});
+      await drag('mousePressed',550,400);
+      await drag('mouseMoved',625,430);
+      await drag('mouseReleased',625,430);
+      const yaw=await E('CM.R.cam.tyaw');
+      if(Math.abs(yaw-orbit)<.1 || await E('!!CM.tools.chain||!!CM.game.draft')) throw Error('Alt-drag while drawing should only orbit');
+      await key('End');
+      await until('!CM.R.cam.fly',5000);
+      if(Math.abs(await E('CM.R.cam.tyaw')-yaw)>.001) throw Error('End changed the heading');
+      await key('Home');
+      await until('!CM.R.cam.fly && Math.abs(Math.sin(CM.R.cam.yaw))<.01',8000);
+      console.log('PASS layer keys, search focus, Alt-drag, End and Home');
+    }
     const loc=await E('(()=>{const g=CM.game,c=g.city,M=CM.Metro;g.cancelDraft();CM.ui.closePanel(true);'
       +'for(let y=8.5;y<c.H-6;y++)for(let x=8.5;x<c.W-10;x++){'
       +'if(![x-3,x,x+3].every(u=>M.checkSite(c,u,y,"underground").ok))continue;'
@@ -50,7 +80,7 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
         throw Error('Tapping the active tool did not restore settings and preserve the line');
       await tap('[data-point=bend]');
     }
-    await clickWorld(loc.x-1.5,loc.y,touch?{touch}:{modifiers:2});
+    await clickWorld(loc.x-1.5,loc.y,touch?{touch}:{modifiers:8});
     if(!await E('CM.tools.bends.length===1&&Object.values(CM.game.draft.net.stations).every(s=>!s.v)')) throw Error('Could not add a bend');
     if(touch){
       await tap('[data-bend-undo]');
@@ -58,7 +88,7 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       await clickWorld(loc.x-1.5,loc.y,{touch});
       await tap('[data-point=virtual]');
     }
-    await clickWorld(loc.x,loc.y,touch?{touch}:{modifiers:8});
+    await clickWorld(loc.x,loc.y,touch?{touch}:{modifiers:2});
     const before=await E('(()=>{const g=CM.game,T=CM.tools,net=g.draft.net,seg=Object.values(net.segments)[0];return{line:seg?.line,id:T.chain,virtual:net.stations[T.chain]?.v,points:seg?.pts.length,can:g.canConfirm().ok,unfinished:seg&&CM.Metro.lineTopo(net,seg.line).virtualEnd}})()');
     if(!before.virtual||before.can||!before.unfinished||before.points!==1) throw Error('Unfinished line has unexpected geometry '+JSON.stringify({before,viewport:[width,height,language]}));
     if(touch){

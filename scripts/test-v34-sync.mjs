@@ -18,8 +18,25 @@ for (const [, file, attrs] of index.matchAll(/<script src="([^"]+)"([^>]*)>/g)) 
 }
 const C = context.CM, M = C.Metro, U = C.U;
 C.UI = function () {};
-for (const name of ['settings','corp','fleet','road-plan','agents','bgtransit','rail-view','render','tools']) await include('js/' + name + '.js');
+for (const name of ['settings','keys','corp','fleet','road-plan','agents','bgtransit','rail-view','render','tools']) await include('js/' + name + '.js');
 C.useMap('tutorial');
+{
+  const r={metroOrder:{hubs:[]},trackH:()=>0,P:(x,y)=>({x,y})};
+  const compiled={stations:[{id:'a',x:1,y:1},{id:'b',x:2,y:2}]};
+  const rs={xLinks:[[0,1,false,true]]};
+  function visible(tool,id,stationMode){
+    let strokes=0;
+    const ctx={save(){},restore(){},setLineDash(){},beginPath(){},moveTo(){},lineTo(){},stroke(){strokes++;}};
+    const ui={tools:{tool,stationMode},selection:id&&{kind:'station',id}};
+    C.Renderer.prototype.drawInterchanges.call(r,ctx,compiled,ui,rs,0,1);
+    return strokes>0;
+  }
+  assert.ok(!visible('select')&&!visible('select','other')&&!visible('line')&&!visible('station',null,'station'));
+  assert.ok(visible('select','a')&&visible('select','b'));
+  assert.ok(visible('edit')&&visible('demolish')&&visible('station',null,'link'));
+}
+console.log('PASS walking passage visibility on selection and editing');
+
 const game = C.Game.create({mode:'free',tutorial:true,unlockAll:true,seed:20000101});
 const {city} = game;
 const data = Object.values(C.MAPS).filter(m=>m.id !== 'tutorial');
@@ -31,6 +48,40 @@ for (const m of C.Fleet.MODELS) {
   for (const text of [m.name,m.short,m.desc]) if(text) assert.doesNotMatch(C.I18n.text(text), /\p{Script=Han}/u, m.id+' '+text);
 }
 C.I18n.apply('zh-CN');
+{
+  const events=[];
+  context.document={documentElement:{},body:{classList:{contains:()=>false}}};
+  const T=Object.assign(Object.create(C.Tools.prototype),{
+    tool:'line',keys:new Set(),game:()=>game,
+    R:{tiltBy:x=>events.push(x),fitAllSmooth:()=>events.push('fit')},
+    ui:{blocking:()=>false,resetView:()=>events.push('reset'),cycleLayer:d=>events.push(d),openSearch:()=>events.push('search')}
+  });
+  const press=(code,mods={})=>{
+    events.length=0; T.keys.clear();
+    const e={code,target:{tagName:'BODY'},preventDefault(){this.defaultPrevented=true},...mods};
+    T.onKey(e); T.tick(.1);
+    if(events.length) assert.ok(e.defaultPrevented,code);
+    return events.slice();
+  };
+  for(const [code,value] of Object.entries({KeyZ:-1,KeyX:1,KeyF:-4,KeyR:4,PageDown:-4,PageUp:4,End:'fit',Home:'reset',Slash:'search'}))
+    assert.deepEqual(press(code),[value],code);
+  assert.deepEqual(press('KeyX',{shiftKey:true}),[-1]);
+  for(const mods of [{ctrlKey:true},{metaKey:true}]){
+    assert.deepEqual(press('KeyF',mods),['search']);
+    assert.deepEqual(press('KeyR',mods),[]);
+    assert.equal(T.pointInput(mods),'virtual');
+  }
+  assert.deepEqual(press('KeyF',{target:{tagName:'INPUT'}}),[]);
+  assert.equal(T.pointInput({shiftKey:true}),'bend');
+  assert.equal(T.pointInput({altKey:true}),'virtual');
+  assert.equal(T.linePreviewTip({},null,'seg',true,false).title,'在轨道上插入虚拟节点');
+  C.Keys.set('cam.fit',['KeyF']);
+  assert.deepEqual(press('KeyF'),['fit']);
+  assert.deepEqual(press('PageDown'),[-4]);
+  C.Keys.resetAll();
+  delete context.document;
+}
+console.log('PASS camera, layer, search and drawing shortcuts');
 for (const type of ['underground', 'surface', 'elevated']) {
   const n = M.empty(), add = (dx,dy)=>M.addStation(n, 22+dx, 20+dy, {type,size:'M'}, city);
   const id = add(0,0), st = n.stations[id];
@@ -43,6 +94,70 @@ for (const type of ['underground', 'surface', 'elevated']) {
   };
   const a = line(7,1,0), b = line(-7,1,0), c = line(0,7,Math.PI/2);
   M.setPlatOffset(st,c,.7,0);
+  // The two parallel platforms, displaced crossing platform and length grip must all remain editable.
+  const editNet = M.clone(n), target = editNet.stations[id];
+  const R = {cv:{},cam:{},trackH:()=>0,P:(x,y)=>({x:x*50,y:y*50}),unproject:(x,y)=>({x:x/50,y:y/50})};
+  const ui = {selection:{kind:'station',id},blocking:()=>false,setTooltip(){}};
+  const g = {net:editNet,city,clock:game.clock,beginLive(){},liveEdit(fn){fn(editNet);},endLive(){}};
+  const T = Object.assign(Object.create(C.Tools.prototype),{
+    R,ui,game:()=>g,capturePointer(){},pickExtend:()=>null,tool:'edit',buildType:type,bends:[],lineChoice:'new'
+  });
+  const grips = T.handles().filter(h=>['ppos','plat','plen'].includes(h.kind));
+  assert.equal(grips.length,7);
+  for(const h of grips) for(const touch of [true,false]){
+    const hit = T.pickHandle(h.sx,h.sy,touch);
+    assert.equal(hit.kind,h.kind);
+    assert.equal(hit.line,h.line);
+  }
+  const drag = (h,dx,dy)=>{
+    const e={button:0,pointerType:'mouse',pointerId:2,clientX:h.sx+3,clientY:h.sy-2};
+    T.onDown(e);
+    T.onUp({...e,clientX:e.clientX+dx,clientY:e.clientY+dy});
+  };
+  const length = grips.find(h=>h.kind==='plen');
+  drag(length,-16,0);
+  assert.equal(M.platLen(target),'L');
+  drag(T.handles().find(h=>h.kind==='plen'),40,0);
+  assert.equal(M.platLen(target),'S');
+  drag(T.handles().find(h=>h.kind==='ppos'&&h.line===b),0,10);
+  assert.deepEqual([...target.po[b]],[0,.2]);
+  assert.ok(!target.po[a]);
+  T.tool='line';
+  T.chain=M.addStation(editNet,16,20,{type,size:'M'},city);
+  const tip=T.linePreviewTip(target,id,null,false,false);
+  assert.ok(tip.lines.some(s=>s.includes('平行换乘')));
+  assert.ok(tip.lines.some(s=>s.includes('通道换乘')));
+  assert.ok(tip.lines.some(s=>s.includes('双岛同台')));
+  const x0=target.x-60/C.CFG.CELL_M;
+  T.platDrag={x0,y0:target.y};
+  T.platDragTo((x0+120/C.CFG.CELL_M)*50,target.y*50,false);
+  assert.equal(T.platDrag.snapSt,id);
+  const transfers=lines=>Array.from(lines).filter(s=>s.startsWith('与 '));
+  assert.deepEqual(transfers(T.hint.lines),transfers(tip.lines));
+  if(type==='underground'){
+    C.I18n.apply('en');
+    for(const text of [...transfers(tip.lines),'沿站台方向拖动改长度（1 / 2 节）','站台长度：6 节','视角复位（回到全图并转回正北）','接线后可在车站「建设」中查看双岛同台换乘条件。'])
+      assert.doesNotMatch(C.I18n.text(text),/\p{Script=Han}/u,text);
+    C.I18n.apply('zh-CN');
+    // A Light Rail platform cannot share an island with metro trains, even on the same axis.
+    const systems=C.CFG.systems;
+    C.CFG.systems=C.MAPS.hk.cfg.systems;
+    try {
+      T.newLineSys='lrt'; g.clock={y:2000};
+      T.platDrag={x0:target.x-20/C.CFG.CELL_M,y0:target.y};
+      T.platDragTo((target.x+20/C.CFG.CELL_M)*50,target.y*50,false);
+      assert.ok(T.hint.lines.some(s=>s.includes('同层换乘')));
+      assert.ok(!T.hint.lines.some(s=>s.includes('双岛同台')));
+      T.platDrag=null; T.tool='edit'; T.portalPick=()=>null; R.pickStation=()=>null; R.cv.style={};
+      editNet.lines[a].sys='lrt';
+      const grip=T.handles().find(h=>h.kind==='plen');
+      T.updateHover(grip.sx,grip.sy,false,false);
+      assert.equal(T.hint.title,'站台长度：1 节');
+      assert.ok(T.hint.lines[0].includes('1 / 2 节'));
+    } finally {
+      C.CFG.systems=systems;
+    }
+  }
   const initial = M.clone(n), before = M.compile(initial,city), i = before.sIndex.get(id);
   assert.ok(!M.pairAllowed(n,st,a,c,before.tiers));
   assert.ok(!M.setShared(n,id,[a,b])?.error);

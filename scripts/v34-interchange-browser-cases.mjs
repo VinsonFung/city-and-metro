@@ -128,6 +128,7 @@ export async function checkInterchange({evaluate:E, send, until, screenshot, err
     b.click();
     const hub=document.querySelector('#netmap .nm-platforms[data-st="'+testHub+'"]');
     if(!hub||hub.querySelectorAll('path').length!==4)throw Error('Missing paired colour bands');
+    if(document.querySelector('#netmap .nm-walk path, #netmap .nm-walk-p'))throw Error('Unexpected passage or legend on geographic map');
   });
   await screenshot('network-paired');
   console.log('PASS responsive controls, dropdown, manual pairing, picking, geographic map',result);

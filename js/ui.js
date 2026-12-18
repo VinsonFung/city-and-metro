@@ -151,7 +151,7 @@
       h('button', { 'data-tip': '放大', 'data-act': 'cam.zoomIn', 'data-side': 'right', onclick: function () { R.zoomAt(R.w / 2, R.h / 2, 1.5); } }, ic('plus')),
       h('button', { 'data-tip': '缩小', 'data-act': 'cam.zoomOut', 'data-side': 'right', onclick: function () { R.zoomAt(R.w / 2, R.h / 2, 1 / 1.5); } }, ic('minus')),
       // 三维视角复位并平滑回到全图。
-      this.compass = h('button', { class: 'compass', 'data-tip': '视角复位：回到全图', 'data-act': 'cam.fit', 'data-side': 'right', 'aria-label': '视角复位', onclick: function () { self.resetView(); },
+      this.compass = h('button', { class: 'compass', 'data-tip': '视角复位：回到全图', 'data-act': 'cam.reset', 'data-side': 'right', 'aria-label': '视角复位', onclick: function () { self.resetView(); },
         html: '<svg class="needle" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.2" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.4"/><path d="M12 3.6 15.1 12H8.9Z" fill="#e0483e"/><path d="M12 20.4 8.9 12h6.2Z" fill="currentColor" fill-opacity=".55"/></svg>' }));
     // 指南针可拖动，单指也可以调俯仰。轻点才复位。
     const compass = this.compass;
@@ -1435,7 +1435,7 @@
       const colorGroup = grp(colorLine ? '线路颜色' : '新线颜色', colors);
       colorGroup.classList.add('to-color');
       colorGroup.setAttribute('data-tip', (colorLine ? '修改当前线路整条线的颜色，立即生效且不产生费用' : '为即将新建的线路选色，预览与建成后的线路使用同一颜色') + (AX.enabled() ? '；色盲辅助已开启，地图使用辅助配色，所选原色会保留' : ''));
-      const curveCtl = grp('线形', segc(T.curveMode, [['smooth', '平滑', '平滑曲线：直线加圆弧，半径自动取最大；Ctrl+点击添加转弯点，Shift+点击放置虚拟节点'], ['pass', '穿点', '穿过转弯点：线路逐点经过，适合贴着道路走线']], function (v) { T.curveMode = v; CM.Settings.set('curveMode', v); }));
+      const curveCtl = grp('线形', segc(T.curveMode, [['smooth', '平滑', '平滑曲线：直线加圆弧，半径自动取最大；Shift+点击添加转弯点，Ctrl+点击放置虚拟节点'], ['pass', '穿点', '穿过转弯点：线路逐点经过，适合贴着道路走线']], function (v) { T.curveMode = v; CM.Settings.set('curveMode', v); }));
       const pointButton = function (id, label, tip) {
         const active = T.pointMode === id;
         return h('button', { class: 'btn sm vnode-toggle' + (active ? ' primary' : ''), type: 'button', 'data-point': id,
@@ -1483,7 +1483,7 @@
         el.append.apply(el, snapCtl());
       }
     } else if (T.tool === 'edit') {
-      el.appendChild(hint('pencil', '拖动车站或圆点调整线形 · 拖动菱形增加转弯点 · 双击删除转弯点 · 选中车站后拖动旋转手柄调整站台方向 · Ctrl+点击多选', '拖动车站或控制点，双击删除转弯点。选中换乘站后拖动彩色菱形移动站台。'));
+      el.appendChild(hint('pencil', '拖动菱形加转弯点 · 双击删除 · Ctrl+点击多选 · 选中车站后拖动圆形手柄旋转站台、方块调长度、彩色菱形移动站台', '双击删除转弯点。选中车站后拖圆形手柄旋转，拖方块调长度，拖彩色菱形移动站台。'));
       el.append.apply(el, snapCtl());
     } else if (T.tool === 'measure') {
       el.append(hint('ruler', '依次点击量距离 · 靠近车站时吸附 · 右键结束', '依次点选测距，靠近车站时自动吸附'), typeCtl);
@@ -1873,7 +1873,7 @@
       if (this.layer !== want) this.setLayer(want);
     }
   };
-  // 依次切换分析图层（键位「依次切换分析图层」，Shift 反向）：关闭 → 第一个图层 → … → 最后一个 → 关闭
+  // Z 向前、X 向后循环切换分析图层，包含关闭图层。
   UI.prototype.cycleLayer = function (dir) {
     const ids = ['none'].concat(LAYERS.map(function (L) { return L.id; }));
     const k = Math.max(0, ids.indexOf(this.layer));
@@ -2969,7 +2969,7 @@
       },
       // 键位（v2.1）：点击按键框后按下新按键或组合键；右键清除；冲突时从原操作上移除并提示
       keys: function () {
-        const K = CM.Keys, out = [h('div', { class: 'set-note' }, '点击按键框，再按下新的按键或组合键（可带 Ctrl / Alt / Shift）；右键按键框可清除。Esc（游戏中暂停并打开菜单，弹窗内返回）与 F11（全屏）固定不变。')];
+        const K = CM.Keys, out = [h('div', { class: 'set-note' }, '默认用 WASD 或方向键平移，Q / E 旋转，R / F 抬高或压低视角。Home 复位，End 显示全图。点击按键框可改键，右键可清除。自定义按键优先，Esc 和 F11 固定不变。')];
         const rerender = function () { const top = body.scrollTop; body.replaceChildren.apply(body, pages.keys()); body.scrollTop = top; };
         const capture = function (a, i, btn) {
           if (self._keyCap) self._keyCap();
