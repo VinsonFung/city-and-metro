@@ -142,7 +142,7 @@
       CM.Geo.rail.forEach(function (r, k) {
         if (r.dated || r.close || r.year !== (CM.GEO.rail[k][3] || 0)) railDates.push([k, r.year, r.close, r.dated]);
       });
-      const geoFile = id === 'gz' ? 'geo_gz.js' : mp && mp.geo.file ? CM.geoAssetPath(mp.geo).split('/').pop() : null;
+      const geoFile = mp?.geo.file ? CM.geoWorkerPath(mp.geo) : null;
       const msg = { type: 'map', data: data, mapTiles: CM.Geo.index, railDates: railDates, cfg: { W: CFG.W, H: CFG.H, START: CFG.START }, region: mp ? mp.region : null, geoId: id, geoFile: geoFile, geo: geoFile ? null : CM.GEO };
       this.list = [];
       for (let i = 0; i < n; i++) {
@@ -4597,13 +4597,17 @@
       const { i, s } = hub;
       if (s.x < v.x0 - 2 || s.x > v.x1 + 2 || s.y < v.y0 - 2 || s.y > v.y1 + 2) continue;
       const hot = s.id === chosen || s.id === hover, center = this.stPx[i];
-      const bars = hub.bars || (hub.bars = Renderer.platformsOf(C.net, s, Array.from(C.stationLines[i])));
+      if (!hub.bars) {
+        hub.bars = Renderer.platformsOf(C.net, s, Array.from(C.stationLines[i]));
+        if (s.xp) hub.bars.sort((a, b) => Number(!!a.mate) - Number(!!b.mate));
+      }
+      const bars = hub.bars;
       let cx = 0, cy = 0, count = 0;
       for (const bar of bars) {
         const line = C.net.lines[bar.lid]; if (!line) continue;
         const ca = Math.cos(bar.a), sa = Math.sin(bar.a);
         const x = s.x + ca * bar.al - sa * bar.off, y = s.y + sa * bar.al + ca * bar.off;
-        const tier = C.tiers[bar.t]?.get(bar.lid) || 0;
+        const tier = MT.platformTier(C.tiers, s, bar.lid);
         let h = CFG.metro.height[bar.t] + MT.tierOffset(bar.t, tier);
         if (h < 0) h *= under * this.underDepth;
         const fm = this.lineFormOf(bar.lid, C.net), half = MT.platHalfOf(s, fm);
@@ -4629,15 +4633,15 @@
         const detailed = models && C.serviced[i] && (bar.t === 'underground' ? under > .5 : under < .5 && this.tEase > .5 && !this.layerFade) && z > 80;
         const edge = this.P(x - sa * (shift + ly.out * mc), y + ca * (shift + ly.out * mc), h);
         const radius = Math.abs((edge.y - p.y) * ux - (edge.x - p.x) * uy);
-        hits.push({ id: s.id, x: p.x, y: p.y, ux, uy, half: halfPx, r: Math.max(6, width * (bar.mate ? .725 : .5), detailed ? radius : 0) });
+        const w = bar.mate ? Math.max(width * 1.6, 2 * radius) : width;
+        hits.push({ id: s.id, x: p.x, y: p.y, ux, uy, half: halfPx, r: Math.max(6, w / 2, detailed ? radius : 0) });
         const fade = (ui?.highlightLine && ui.highlightLine !== bar.lid && ui.highlightLine !== bar.mate ? .35 : 1) * dim;
         if (detailed && !hot) continue;
         const colors = bar.mate ? [AX.line(line), AX.line(C.net.lines[bar.mate])] : [AX.line(line)];
-        const w = width * (bar.mate ? 1.45 : 1);
         if (this.p3) {
           const scale = Math.max(z * .5, Math.min(z * 2, len / (2 * half)));
           const outline = bar.t === 'underground' && under < .5 && z > 85;
-          volumes.push({ x: x - sa * shift, y: y + ca * shift, h, a: bar.a, ca, sa, scale, fade, hot, detailed,
+          volumes.push({ x: x - sa * shift, y: y + ca * shift, h, a: bar.a, ca, sa, scale, fade, hot, detailed, pairLayout: bar.mate ? ly : null,
             len: Math.max(half * 2, 16 / scale), outline, width: detailed ? 2 * ly.out * mc : Math.max(2 * ly.out * mc, w / scale), colors: colors.map(hexRgb) });
           continue;
         }
@@ -4646,7 +4650,22 @@
           ctx.globalAlpha = .94; ctx.strokeStyle = TH.night ? '#dcefff' : '#ffffff'; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.roundRect(-halfPx - 2, -w / 2 - 2, halfPx * 2 + 4, w + 4, 4); ctx.stroke();
         }
-        colors.forEach(function (col, j) {
+        if (bar.mate) {
+          // 按实际横断面绘制外、内、内、外四股轨道。远景等比放大，近景对准列车。
+          const k = w / (2 * ly.out);
+          const stripe = (y, size, fill, radius) => {
+            ctx.fillStyle = fill;
+            ctx.beginPath(); ctx.roundRect(-halfPx, y - size / 2, halfPx * 2, size, radius); ctx.fill();
+          };
+          ctx.globalAlpha = fade * .93;
+          stripe(0, w, TH.night ? '#202b3c' : '#35455a', 3);
+          for (const side of [-1, 1]) {
+            const [at, hw] = ly.plats[side < 0 ? 0 : 1];
+            stripe(at * k, 2 * hw * k, TH.night ? '#cad4df' : '#f1f4fa', 1.5);
+            stripe(side * ly.tk * k, ly.E * k * 1.55, colors[0], 1);
+            stripe(side * ly.inner * k, ly.E * k * 1.55, colors[1], 1);
+          }
+        } else colors.forEach(function (col, j) {
           const band = w / colors.length, yy = -w / 2 + j * band;
           ctx.fillStyle = col; ctx.globalAlpha = hot ? .58 : fade * .31;
           ctx.beginPath(); ctx.roundRect(-halfPx, yy, halfPx * 2, band, Math.min(2.5, band / 2)); ctx.fill();
@@ -5428,7 +5447,7 @@
         for (const x of dts) for (let p = 0; p < 4; p++) {
           const P = model.ctxs[x[0]].per[p];
           if (!P.load || P.load.length !== net.nE) continue;
-          d += ((P.load[re[2 * k]] || 0) + (P.load[re[2 * k + 1]] || 0)) * model.pHours[p] * (p === 3 ? 0.9 : 1) * x[1];
+          d += ((P.load[re[2 * k]] || 0) + (P.load[re[2 * k + 1]] || 0)) * model.pHours[p] * x[1];
           lf = Math.max(lf, CM.Model.sectionLF(P.load[re[2 * k]], CM.Model.dirFreq(P, net, r, 2 * k), capT), CM.Model.sectionLF(P.load[re[2 * k + 1]], CM.Model.dirFreq(P, net, r, 2 * k + 1), capT));
         }
         // 快车的一个区间跨过多段轨道（v2.5）：每段都计；同一轨道上本线各路线（全程车、加开交路、支线在主干上的两个方向）的客流相加。
@@ -5553,7 +5572,7 @@
     for (const t of T.active) {
       const add = function (x, y, name, r) { if (isFinite(x) && isFinite(y)) out.push({ x: x, y: y, title: t.title, name: name || '', r: r || 0 }); };
       // 连接类任务的站点区域（v4.1）：标出判定半径，车站要建在圈内才算（玩家反馈：站修在旁边、任务却不算完成）
-      if (t.anchors) for (const a of t.anchors) add(a.x, a.y, a.name, /connect|combo/i.test(t.type) && a.r > 0 ? a.r : 0);
+      if (t.anchors) for (const a of t.anchors) add(a.x, a.y, a.name, /connect|combo|^hub$/i.test(t.type) && a.r > 0 ? a.r : 0);
       else if (t.station && net.stations[t.station]) add(net.stations[t.station].x, net.stations[t.station].y, net.stations[t.station].name);
       else if (t.fac) { const f=CM.Fac.byId(t.fac); if(f)for(const m of f.members||[f])add(m.x,m.y,m.name); }
       else if (t.zone !== undefined) add(g.model.zCx[t.zone], g.model.zCy[t.zone]);
@@ -6207,7 +6226,7 @@
     const deco = { pal: look ? look.pal : era, tc: dc && dc.color ? hexRgb(dc.color) : null, art: dc && dc.art !== 'none' ? dc.art : null, sign: (dc && dc.sign) || 'std', tod: src.tod || 0 };
     for (const p of Renderer.platformsOf(net, s, Array.from(C.stationLines[i] || []))) {
       const L = p.lid && net.lines[p.lid];
-      const tiers = C.tiers, tier = p.lid && tiers ? ((p.t === 'underground' ? tiers.underground : p.t === 'elevated' ? tiers.elevated : null) || new Map()).get(p.lid) || 0 : 0;   // 换乘站分层（v3.4）
+      const tier = CM.Metro.platformTier(C.tiers, s, p.lid);
       const fmP = this.lineFormOf(p.lid, net);   // 各层站台与本线车辆、轨道使用同一制式
       // pf 站台形式（v3.9：岛式、侧式、一岛两侧按 Metro.platLayout 摆站台）；tcM 为轨道中心距（米。以前与装修主题色 tc 同名被覆盖，轻轨类站台按 2.4 m 摆）
       list.push(Object.assign({ i: i, s: s, t: p.t, a: p.a, off: p.off, al: p.al || 0, lead: p.lead, first: p.first, era: era, col: L ? hexRgb(AX.line(L)) : [120, 132, 150], lid: p.lid, tier: tier, tf: fmP ? fmP.id : null, tcM: fmP ? fmP.tc : 2.4, pf: p.mate ? 'shared' : CM.Metro.platForm(s), innerCol: p.mate ? hexRgb(AX.line(net.lines[p.mate])) : null }, deco));
@@ -7159,6 +7178,35 @@
       }
     }
     this.linkGrid = G; this.linkGridVer = city.roadVersion;
+  };
+  // 3D 按屏幕距离选择道路。只检查落点附近一格内的线段，避免远景误选和跨网格漏选。
+  Renderer.prototype.pickRoad = function (sx, sy, w, touch) {
+    if (!this.p3) return this.pickLink(w.x, w.y, 0.22);
+    const a = this.P(w.x, w.y, 0), b = {};
+    if (Math.hypot(a.x - sx, a.y - sy) > 1) return null;   // 天空或超出反投影范围
+    this.buildLinkGrid();
+    const tol = touch ? 10 : 6;
+    let best = null, bd = Infinity;
+    for (let j = Math.floor((w.y - 1) / 4); j <= Math.floor((w.y + 1) / 4); j++) {
+      for (let i = Math.floor((w.x - 1) / 4); i <= Math.floor((w.x + 1) / 4); i++) {
+        const links = this.linkGrid.get(i + ':' + j);
+        if (!links) continue;
+        for (const L of links) {
+          if (L.cls < 2 || L === best) continue;
+          for (let k = 1; k < L.pts.length; k++) {
+            const p = L.pts[k - 1], q = L.pts[k];
+            const gap = U.distToSeg(w.x, w.y, p[0], p[1], q[0], q[1]);
+            if (gap > 1) continue;
+            this.P(p[0], p[1], 0, a);
+            this.P(q[0], q[1], 0, b);
+            const d = U.distToSeg(sx, sy, a.x, a.y, b.x, b.y);
+            if (d > tol && gap > SEG_HW[L.cls]) continue;   // 近景下点到路面边缘也有效
+            if (d < bd || (d === bd && L.cls > best.cls)) { bd = d; best = L; }
+          }
+        }
+      }
+    }
+    return best;
   };
   Renderer.prototype.pickLink = function (wx, wy, tol) {
     this.buildLinkGrid();

@@ -93,7 +93,7 @@
     st.po = Object.assign({}, st.po || {}); st.po[lid] = [Math.round(dx * 1e3) / 1e3, Math.round(dy * 1e3) / 1e3];
   };
   // 两条线在本站的站台相距多少米
-  M.platSepM = function (st, la, lb) { const a = M.platPt(st, la), b = M.platPt(st, lb); return Math.hypot(a[0] - b[0], a[1] - b[1]) * CFG.CELL_M; };
+  M.platSepM = function (st, la, lb) { const a = st.po?.[la], b = st.po?.[lb]; return Math.hypot((a?.[0] || 0) - (b?.[0] || 0), (a?.[1] || 0) - (b?.[1] || 0)) * CFG.CELL_M; };
   // 玩家可编辑的控制点：起点站、转弯点、终点站（各取本线的站台点）
   M.userControl = function (net, seg) {
     const A = net.stations[seg.a], B = net.stations[seg.b];
@@ -476,13 +476,37 @@
     }
     return out;
   };
-  // 区段的高度剖面（按两端的端点建设方式；编译、绘制与检查共用）；tiers 为换乘站分层（M.depthTiers），整条线路在自己的那一层
+  // 配对只在本站共用第一线的高度，另一站仍可分层交叉。
+  M.platformTier = function (tiers, st, lid) {
+    const type = M.platType(st, lid);
+    return tiers?.[type]?.get(st.xp && st.xp[1] === lid ? st.xp[0] : lid) || 0;
+  };
   M.segHeight = function (net, s, g, tiers) {
     const A = net.stations[s.a], B = net.stations[s.b];
     const h = M.heightProfile(g, M.endType(net, s, s.a), s.type, M.endType(net, s, s.b), M.isVirt(A), M.isVirt(B), M.sysGrade(net.lines[s.line]));
     if (!tiers) return h;
     const ou = M.tierOffset('underground', tiers.underground.get(s.line) || 0), oe = M.tierOffset('elevated', tiers.elevated.get(s.line) || 0);
-    if (ou || oe) for (let i = 0; i < h.length; i++) { if (h[i] < -1e-6) h[i] += ou * h[i] / CFG.metro.height.underground; else if (h[i] > 1e-6) h[i] += oe * Math.min(1, h[i] / CFG.metro.height.elevated); }
+    // 在站台内保持水平，出站后平滑回到线路原层。虚拟节点和区间另一端不被抬升。
+    const delta = st => {
+      if (st.xp?.[1] !== s.line) return null;
+      const type = M.platType(st, s.line);
+      const dy = M.tierOffset(type, M.platformTier(tiers, st, s.line)) - M.tierOffset(type, tiers[type]?.get(s.line));
+      return dy ? { type, dy } : null;
+    };
+    const da = delta(A), db = delta(B);
+    if (!ou && !oe && !da && !db) return h;
+    const L = g.lenC;
+    const approach = (st, d) => {
+      const half = Math.min(M.platHalfOf(st), L * 0.4);
+      return U.smooth(U.clamp(1 - (d - half) / Math.max(1e-6, Math.min(2.4, L / 2 - half)), 0, 1));
+    };
+    for (let i = 0; i < h.length; i++) {
+      const atA = g.cum[i] < L / 2, end = atA ? da : db;
+      const shift = end && end.type === (h[i] < 0 ? 'underground' : 'elevated')
+        ? end.dy * (atA ? approach(A, g.cum[i]) : approach(B, L - g.cum[i])) : 0;
+      if (h[i] < -1e-6) h[i] += (ou + shift) * h[i] / CFG.metro.height.underground;
+      else if (h[i] > 1e-6) h[i] += (oe + shift) * Math.min(1, h[i] / CFG.metro.height.elevated);
+    }
     return h;
   };
 
@@ -504,52 +528,59 @@
   M.platKey = function (st) { const pl = M.platLen(st); return st && st.size === 'XL' && pl === 'L' ? 'XL' : pl; };
   // 双岛四线。xp[0] 走两侧外轨，xp[1] 走中间内轨。旧车站不带 xp，不推断、不挪动。
   M.sharedRatio = 0.5;
-  M.pairAllowed = function (net, st, a, b, tiers, aligned) {
-    if (!st || st.v || st.portal || !a || !b || a === b || !net.lines[a] || !net.lines[b]) return false;
+  // 建设只看本站的实际站台。线路在别处交叉时的显示深度不限制本站配对。
+  const pairAngle = Math.PI / 12 + 0.0001, pairDistance = 30 + 1e-6;
+  const parallel = (radians, limit) => Math.abs(Math.cos(radians)) >= Math.cos(limit);
+  M.canAlignPlatforms = function (radians, distance) {
+    return parallel(radians, pairAngle) && distance <= pairDistance;
+  };
+  M.sharedIssue = function (net, st, a, b, aligned = false) {
+    if (!st || st.v || st.portal || !a || !b || a === b || !net.lines[a] || !net.lines[b]) return '两条线路都需要接入本站。';
     const type = M.platType(st, a);
-    if (aligned && (!st.pd || !Number.isFinite(st.pd[a]) || !Number.isFinite(st.pd[b]))) return false;
-    if (type !== M.platType(st, b) || M.sysId(net.lines[a]) !== M.sysId(net.lines[b])) return false;
-    const level = tiers && tiers[type];
-    if (level && (level.get(a) || 0) !== (level.get(b) || 0)) return false;
+    if (type !== M.platType(st, b)) return '站台层不同，请先调整各线路站台层。';
+    if (M.sysId(net.lines[a]) !== M.sysId(net.lines[b])) return '线路制式不同，无法共用站台。';
+    if (aligned && (!Number.isFinite(st.pd?.[a]) || !Number.isFinite(st.pd?.[b]))) return '站台方向已改变。';
     const x = M.platformDir(net, st.id, a), y = M.platformDir(net, st.id, b);
-    if (x == null || y == null || M.platSepM(st, a, b) > (aligned ? 0.01 : 30)) return false;
-    const angle = Math.acos(Math.min(1, Math.abs(Math.cos(x - y))));
-    if (angle > (aligned ? 0.0002 : Math.PI / 12 + 0.0001)) return false;
-    // 共享区间只有一对轨道，不能在站内当成四线。第三条贴在同一轴线的线路也不能穿过共享岛。
-    const tracks = new Set();
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return '两条线路都需要接入本站。';
+    if (!parallel(x - y, aligned ? 0.0002 : pairAngle)) return '夹角超过 15°，请调整站台方向。';
+    const tracks = new Map();
     for (const seg of M.segsAt(net, st.id) || Object.values(net.segments)) {
       if (seg.a !== st.id && seg.b !== st.id) continue;
       if (seg.line === a || seg.line === b) {
         const key = M.trackKey(seg);
-        if (tracks.has(key)) return false;
-        tracks.add(key);
-      } else if (M.platType(st, seg.line) === type && M.platSepM(st, a, seg.line) < 30) {
+        if (tracks.has(key) && tracks.get(key) !== seg.line) return '两线在本站共用区间，需要各自独立的轨道。';
+        tracks.set(key, seg.line);
+      } else if (M.platType(st, seg.line) === type && M.platSepM(st, a, seg.line) < 30 - 1e-6) {
         const dir = M.platformDir(net, st.id, seg.line);
-        if (dir != null && Math.abs(Math.cos(x - dir)) > Math.cos(0.21)) return false;
+        if (dir != null && Math.abs(Math.cos(x - dir)) > Math.cos(0.21)) return '另一条平行线占用站位，请先移开它的站台。';
       }
     }
-    return true;
+    if (M.platSepM(st, a, b) > (aligned ? 0.01 : pairDistance)) return '间距超过 30 m，请用「修改」移近站台。';
+    return null;
+  };
+  M.pairAllowed = function (net, st, a, b, tiers, aligned) {
+    return !M.sharedIssue(net, st, a, b, aligned);
   };
   M.setShared = function (net, sid, pair) {
     const st = net.stations[sid];
+    if (!st) return { error: '两条线路都需要接入本站。' };
     if (!pair) { delete st.xp; return; }
-    const [a, b] = pair;
-    if (!M.pairAllowed(net, st, a, b, M.depthTiers(net))) return { error: '两线需同层、同制式、近似平行且站台相距不超过 30 m。' };
-    const dir = M.platformDir(net, sid, a), pt = M.platPt(st, a);
+    const [a, b] = pair, error = M.sharedIssue(net, st, a, b);
+    if (error) return { error };
+    const dir = M.platformDir(net, sid, a);
     M.setPlatformDir(net, sid, a, dir);
     M.setPlatformDir(net, sid, b, dir);
-    M.setPlatOffset(st, b, pt[0] - st.x, pt[1] - st.y);
+    // 沿用第一线的精确位置，避免浮点误差把刚好偏移 10 m 的站台吸回原点。
+    if (st.po?.[a]) st.po[b] = st.po[a].slice();
+    else if (st.po) { delete st.po[b]; if (!Object.keys(st.po).length) delete st.po; }
     st.xp = [a, b];
-    if (!M.pairAllowed(net, st, a, b, M.depthTiers(net), true)) return { error: '无法在当前层位对齐这两条线路。' };
   };
-  // 改线、拆线或分层后只解除失效的配对，原先的普通站台配置仍保存在车站上。
   M.pruneShared = function (net) {
     const paired = Object.values(net.stations).filter(st => st.xp != null);
     if (!paired.length) return;
     M.withSegIndex([net], function () {
-      const tiers = M.depthTiers(net);
       for (const s of paired) {
-        if (!Array.isArray(s.xp) || s.xp.length !== 2 || !M.pairAllowed(net, s, s.xp[0], s.xp[1], tiers, true)) delete s.xp;
+        if (!Array.isArray(s.xp) || s.xp.length !== 2 || M.sharedIssue(net, s, s.xp[0], s.xp[1], true)) delete s.xp;
       }
     });
   };
@@ -1780,6 +1811,9 @@
   };
   // 两条线在同一车站的线位关系：kind same 同台（走向夹角 < 25° 且站台同层）/ cross 节点（交叉）/ level 天地（站台不同层）；
   // off 为各自站台多走的换乘通道（分钟），min 为估计的换乘步行时间（不含候车，界面显示用）
+  M.xferWalk = function (kind) {
+    return kind ? (kind.kind === 'level' ? 2 * CFG.metro.levelXferMin : 2 * kind.off) + (kind.sep || 0) : 0;
+  };
   M.xferKind = function (C, si, la, lb) {
     const st = C.stations[si], m = C.lineDir && C.lineDir[si];
     const k = M.xferKindOf(M.platType(st, la), m && m.get(la), M.platType(st, lb), m && m.get(lb), M.sysId(C.net.lines[la]) === M.sysId(C.net.lines[lb]));
@@ -1789,7 +1823,7 @@
     return st.po ? M.xferSep(k, M.platSepM(st, la, lb)) : k;
   };
   M.xferSep = function (k, sepM) {
-    if (!(sepM > 30)) return k;
+    if (!(sepM > pairDistance)) return k;
     const ch = CFG.choice, sep = sepM / 85, o = Object.assign({}, k, { sep: sep, sepM: sepM });
     if (o.kind === 'same') { o.kind = 'cross'; o.off = XFER_OFF; o.min = (ch.xferBase != null ? ch.xferBase : ch.transferPen) + ch.walkW * 2 * XFER_OFF; }
     o.label = '通道换乘（站台相距约 ' + Math.round(sepM / 10) * 10 + ' m）';

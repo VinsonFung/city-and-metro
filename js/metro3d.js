@@ -182,7 +182,7 @@
         mesh.frustumCulled = false; mesh.renderOrder = order; group.add(mesh);
         return mesh;
       };
-      this.strips = pool(this.strips, () => new T.BoxGeometry(), cap * 4, .78, 5);
+      this.strips = pool(this.strips, () => new T.BoxGeometry(), cap * 8, .78, 5);
       this.dots = pool(this.dots, () => new T.SphereGeometry(.5, 10, 7), cap, .97, 6);
     }
     const obj = this.markerObj, color = this.markerColor, strips = this.strips, dots = this.dots;
@@ -201,7 +201,19 @@
       if (!p.detailed) {
         const w = p.width / p.colors.length;
         // 地面视角下的地下站只保留两条窄边梁，中央留空，避免压住街道和出入口。
-        if (p.outline) {
+        if (p.pairLayout) {
+          // 双岛的线路色条按轨位排列。地面看地下站时仅描四条轨迹。
+          const ly = p.pairLayout, k = p.width / (2 * ly.out);
+          for (const sign of [-1, 1]) {
+            if (!p.outline) {
+              const [x, hw] = ly.plats[sign < 0 ? 0 : 1];
+              put(strips, x * k, top - thick / 2, p.len, thick, 2 * hw * k, white);
+            }
+            const band = p.outline ? Math.min(ly.E * k, 1.6 / p.scale) : 1.65 * ly.E * k;
+            put(strips, sign * ly.tk * k, top - thick / 2, p.len, thick, band, p.colors[0]);
+            put(strips, sign * ly.inner * k, top - thick / 2, p.len, thick, band, p.colors[1]);
+          }
+        } else if (p.outline) {
           const beam = Math.max(.7 * MW, 1.6 / p.scale);
           for (const sign of [-1, 1]) {
             put(strips, sign * (p.width - beam) * .5, top - thick / 2, p.len, thick, beam, p.colors[sign < 0 ? 0 : p.colors.length - 1]);
@@ -321,9 +333,9 @@
       const s = C.stations[i]; if (s.v) continue;
       const src = (g.draft && g.draft.net.stations[s.id]) || g.net.stations[s.id] || s;
       const era = CM.Agents.eraOf(Math.max((s.built && s.built[0]) || y, y - 40, src.renov || 0));
-      let lk = ''; C.stationLines[i].forEach(function (id) { const L = C.net.lines[id], fmL = CM.Fleet && CM.Fleet.formForLine ? CM.Fleet.formForLine(g, id, L, LF) : null; lk += id + (L ? AXL.line(L) : '') + (C.tiers ? ':' + (C.tiers.underground.get(id) || 0) + (C.tiers.elevated.get(id) || 0) : '') + (fmL ? fmL.id : ''); });   // 换乘分层（v3.4）、线路车辆的型式（v3.6 站台样式）变了也重建
+      let lk = ''; C.stationLines[i].forEach(function (id) { const L = C.net.lines[id], fmL = CM.Fleet && CM.Fleet.formForLine ? CM.Fleet.formForLine(g, id, L, LF) : null; lk += id + (L ? AXL.line(L) : '') + (C.tiers ? ':' + CM.Metro.platformTier(C.tiers, s, id) : '') + (fmL ? fmL.id : ''); });   // 换乘分层（v3.4）、线路车辆的型式（v3.6 站台样式）变了也重建
       const MT = CM.Metro, pk = MT.platKey(s) + MT.platForm(s) + (s.xp || '');   // 站台长度与形式、站台方向（v3.9）变了也重建
-      const sig = hash('st|' + s.id + '|' + s.x.toFixed(4) + ',' + s.y.toFixed(4) + '|' + s.type + '|' + s.size + '|' + pk + '|' + JSON.stringify(s.pd || 0) + (s.ax != null ? s.ax : '') + '|' + (C.serviced[i] ? 1 : 0) + '|' + lk + '|' + JSON.stringify(src.decor || 0) + '|' + (src.tod || 0) + '|' + JSON.stringify(src.lv || 0) + '|' + era + '|' + hash(adj.get(s.id) || ''));
+      const sig = hash('st|' + s.id + '|' + s.x.toFixed(4) + ',' + s.y.toFixed(4) + '|' + s.type + '|' + s.size + '|' + pk + '|' + JSON.stringify(s.pd || 0) + '|' + JSON.stringify(s.po || 0) + (s.ax != null ? s.ax : '') + '|' + (C.serviced[i] ? 1 : 0) + '|' + lk + '|' + JSON.stringify(src.decor || 0) + '|' + (src.tod || 0) + '|' + JSON.stringify(src.lv || 0) + '|' + era + '|' + hash(adj.get(s.id) || ''));
       const it = { kind: 'st', sig: sig, i: i, id: s.id };
       all.add(sig);
       const o = draft ? g.net.stations[s.id] : null;

@@ -50,12 +50,12 @@ const game = {
 assert.equal(tasks.monthly(game).length, 0);
 game.clock.y = 2002;
 assert.equal(tasks.monthly(game).length, 0);
-assert.equal(tasks.issued['hw:historic-a'], game.ym());
+assert.equal(tasks.issued['hw:historic-a'], C.U.ymIndex(2001, 1));
 game.clock.y = 2003;
 mask[0] = 0;
 assert.equal(tasks.monthly(game).filter(o => o.type === 'issued').length, 3);
 assert.equal(tasks.active.length, 3);
-assert.equal(tasks.issued['hw:historic-d'], C.U.ymIndex(2002, 1));
+assert.equal(tasks.issued['hw:historic-d'], C.U.ymIndex(2001, 1));
 assert.equal(C.Tasks.restore(JSON.parse(JSON.stringify(tasks.serialize()))).startYM, tasks.startYM);
 game.compiled = { stations: [point], routes: [{ stIdx: [0] }], serviced: [1] };
 const initialRewards = game.econ.cur.reward;
@@ -69,7 +69,7 @@ game.clock.y = 2005;
 game.compiled = { stations: [], routes: [], serviced: [] };
 const delayed = tasks.monthly(game).find(o => o.type === 'issued').task;
 assert.equal(delayed.id, 'historic-d');
-assert.deepEqual(Array.from(delayed.deadline), [2006, 1]);
+assert.deepEqual(Array.from(delayed.deadline), [2008, 1]);
 assert.ok(delayed.delayNote);
 console.log('PASS task queue, historical window, cap, delayed deadline and one-time immediate rewards');
 

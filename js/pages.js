@@ -546,11 +546,10 @@
       for (const f of M.PF_LIST) fc.appendChild(h('button', { class: pf === f ? 'on' : '', 'data-tip': tipOf[f], onclick: function () { const c = latest(); if (c && M.platForm(c) !== f) g.edit(function (n) { const t = n.stations[id]; if (f !== M.defPf(t.type)) t.pf = f; else delete t.pf; }); } }, M.pfName[f], opf === f && pf !== f ? h('small', null, '（已建）') : null));
       b.appendChild(h('div', { class: 'field' }, h('label', null, s.xp ? '其余线路站台形式' : '站台形式'), fc, h('div', { class: 'tiny muted' }, tipOf[pf] + (official && opf !== pf ? '。改造已建站台另付费用。' : '')))); }
     if (lines.length > 1 && !s.portal) {
-      const tiers = (g.draft ? g.draftCompiled() : g.compiled).tiers;
-      const choices = h('div', { class: 'plat-levels' });
+      const choices = h('div', { class: 'plat-levels pair-options' });
       const pick = function (pair) {
-        const r = g.edit(n => M.setShared(n, id, pair));
-        if (r && r.error) self.toast(r.error, 'bad');
+        const result = g.edit(n => M.setShared(n, id, pair));
+        if (result?.error) self.toast(result.error, 'bad');
       };
       const option = function (pair, active, label) {
         choices.appendChild(h('button', {
@@ -559,21 +558,35 @@
         }, label));
       };
       option(null, !s.xp, '独立站台');
-      let n = 0;
-      for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
-        const a = lines[i], b = lines[j];
-        if (!M.pairAllowed(net, s, a.id, b.id, tiers)) continue;
-        n++;
-        option([a.id, b.id], !!s.xp && s.xp.includes(a.id) && s.xp.includes(b.id),
-          h('span', { class: 'row' }, h('span', { class: 'dot', style: { background: AX.line(a) } }), a.name, ' ⇄ ',
-            h('span', { class: 'dot', style: { background: AX.line(b) } }), b.name));
-      }
-      const help = n ? '选择两条线，共用两座岛台。第二条线对齐第一条线，同向列车在同一座岛台两侧停靠。'
-        : '两线需同层、同制式、近似平行且站台相距不超过 30 m。';
+      const blocked = [];
+      M.withSegIndex([net], function () {
+        for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+          let a = lines[i], b = lines[j];
+          const active = s.xp?.includes(a.id) && s.xp.includes(b.id);
+          if (active && s.xp[0] === b.id) [a, b] = [b, a];
+          const reason = M.sharedIssue(net, s, a.id, b.id);
+          const label = h('span', { class: 'row' },
+            h('span', { class: 'dot', style: { background: AX.line(a) } }), h('span', null, a.name), ' ⇄ ',
+            h('span', { class: 'dot', style: { background: AX.line(b) } }), h('span', null, b.name));
+          if (!reason) option([a.id, b.id], !!active, label);
+          else {
+            const x = M.platformDir(net, id, a.id), y = M.platformDir(net, id, b.id);
+            const angle = Math.acos(Math.min(1, Math.abs(Math.cos(x - y)))) * 180 / Math.PI;
+            const gap = M.platSepM(s, a.id, b.id);
+            blocked.push(h('div', { class: 'pair-issue tiny muted' }, label,
+              h('div', null, U.fmtNum(angle, 1) + '° · ' + U.fmtNum(gap, 1) + ' m · ', reason)));
+          }
+        }
+      });
+      const hasPair = choices.childElementCount > 1;
+      const issues = blocked.length ? h('details', { class: 'pair-details', open: !hasPair },
+        h('summary', { class: 'small' }, '暂不可配对的线路', ' (' + blocked.length + ')'), blocked) : null;
       b.appendChild(h('div', { class: 'field' }, h('label', null, '双岛同台换乘'), choices,
-        h('div', { class: 'tiny muted' }, help),
-        n ? h('div', { class: 'tiny muted' }, '配对线路换乘时间减半，站内换乘能力提高 20%。移动或旋转其中一座站台可解除配对。') : null,
-        n && official ? h('div', { class: 'tiny muted' }, '改建费用见草案明细。') : null));
+        h('div', { class: 'tiny muted' }, hasPair
+          ? '第一条线走外轨，第二条线对齐后走内轨。同向列车停在同一座岛台两侧。'
+          : '同层、同制式的两条线路，站台夹角不超过 15°，间距不超过 30 m。'),
+        hasPair ? h('div', { class: 'tiny muted' }, '配对线路换乘时间减半，站内换乘能力提高 20%。移动或旋转其中一座站台可解除配对。') : null,
+        hasPair && official ? h('div', { class: 'tiny muted' }, '改建费用见草案明细。') : null, issues));
     }
     const tc = h('div', { class: 'seg-ctl' });
     for (const t of ['underground', 'surface', 'elevated']) tc.appendChild(h('button', { class: s.type === t ? 'on' : '', onclick: function () { const c = latest(); if (c && c.type !== t) g.edit(function (n) { n.stations[id].type = t; M.normalizeLevels(n); }); } }, CFG.metro.typeName[t], official && official.type === t && s.type !== t ? h('small', null, '（已建）') : null));
@@ -1163,6 +1176,160 @@
   };
 
   // ======================== 页面：道路 / 片区 ========================
+  // 流向是片区到片区的示意，经过选中的真实路段。投影和游戏地图共用，暂停时仍能看到行车方向。
+  const roadColors = ['#087fc4', '#e3671b'];
+  function drawRoadFlow(ctx, R, flow) {
+    const { link, pairs, animate } = flow;
+    const pts = link.pts.map(p => R.P(p[0], p[1], 0));
+    const clock = animate ? performance.now() / 1000 : 0;
+    ctx.save();
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.setLineDash([]);
+    const stroke = (color, width) => {
+      ctx.lineWidth = width + 2.6; ctx.strokeStyle = 'rgba(255,255,255,.88)'; ctx.stroke();
+      ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke();
+    };
+    const circle = (p, r) => { ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); };
+    const end = pts.length - 1;
+    const axis = Math.atan2(pts[end].y - pts[0].y, pts[end].x - pts[0].x);
+    const arrow = (p, color) => {
+      const c = Math.cos(p.a), s = Math.sin(p.a);
+      ctx.beginPath();
+      ctx.moveTo(p.x - 4 * c + 3.5 * s, p.y - 4 * s - 3.5 * c);
+      ctx.lineTo(p.x + 1.5 * c, p.y + 1.5 * s);
+      ctx.lineTo(p.x - 4 * c - 3.5 * s, p.y - 4 * s + 3.5 * c);
+      stroke(color, 2.6);
+    };
+    for (const pair of pairs) {
+      const color = roadColors[pair.dir], sign = pair.dir ? -1 : 1;
+      const start = R.P(pair.from.x, pair.from.y, 0), dest = R.P(pair.to.x, pair.to.y, 0);
+      const track = pts.map(p => [p.x - sign * Math.sin(axis) * 3, p.y + sign * Math.cos(axis) * 3]);
+      if (pair.dir) track.reverse();
+      // 两条流向在路段两侧错开，反向的起终点落在同一片区时仍能辨认。
+      const path = [[start.x, start.y]];
+      const curve = (x, y) => {
+        const [x0, y0] = path[path.length - 1], dx = x - x0, dy = y - y0;
+        const k = Math.min(.55, 108 / (Math.hypot(dx, dy) || 1));
+        for (let i = 1; i <= 16; i++) {
+          const t = i / 16, bend = k * t * (1 - t);
+          path.push([x0 + dx * t - dy * bend, y0 + dy * t + dx * bend]);
+        }
+      };
+      curve(track[0][0], track[0][1]);
+      for (let j = 1; j < track.length; j++) path.push(track[j]);
+      curve(dest.x, dest.y);
+      const cum = U.cumLen(path), length = cum[cum.length - 1];
+      if (!Number.isFinite(length) || length < 1) continue;
+      ctx.globalAlpha = pair.rank ? .60 : .96;
+      ctx.beginPath();
+      for (const [x, y] of path) ctx.lineTo(x, y);
+      stroke(color, pair.rank ? 2.2 : 3.6);
+      const n = U.clamp(Math.round(length / 68), 1, 18);
+      const phase = animate ? (clock * .83) % 1 : .5;
+      for (let j = 0; j < n; j++) {
+        const dist = 9 + Math.max(0, length - 18) * ((j + phase) / n);
+        if (length > 22) arrow(U.posAt(path, cum, dist), color);
+      }
+      // 空心圆从出发地扩散，箭头始终指向终点。
+      if (animate) {
+        ctx.globalAlpha *= 1 - phase;
+        circle(start, 6 + phase * 9); ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      circle(start, 5); ctx.fillStyle = '#fff'; ctx.fill(); stroke(color, 2.8);
+      const tail = U.posAt(path, cum, Math.max(0, length - 10)), a = Math.atan2(dest.y - tail.y, dest.x - tail.x);
+      ctx.save(); ctx.translate(dest.x, dest.y); ctx.rotate(a);
+      ctx.beginPath(); ctx.moveTo(1, 0); ctx.lineTo(-12, -6.5); ctx.lineTo(-9, 0); ctx.lineTo(-12, 6.5); ctx.closePath();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); ctx.fillStyle = color; ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); for (const p of pts) ctx.lineTo(p.x, p.y);
+    stroke('#203247', 2.1);
+    ctx.restore();
+  }
+  // 按需查询，不逐帧搜索道路。切换页面、交通重算及读档均会撤掉旧流向。
+  function roadDirections(ui, g, link) {
+    const model = g.model, road = model.road, page = ui.stack[ui.stack.length - 1];
+    const box = h('div', { class: 'road-flows' }), status = h('span', { class: 'tiny muted' });
+    const switches = h('div', { class: 'seg-ctl sm' });
+    const locate = h('button', { class: 'btn sm ghost', 'aria-label': '查看完整流向', 'data-tip': '查看完整流向', onclick: focus }, ic('locate', 16));
+    let last, iteration, task = 0, rows = null;
+    const active = () => ui.stack[ui.stack.length - 1] === page && box.isConnected && g.model === model && model.road === road;
+    function focus() {
+      if (!active() || !ui.roadFlow?.pairs.length) return;
+      // 以未被面板遮挡的区域为准，镜头只在玩家点击定位时移动。
+      const R = ui.R, vp = ui.mapViewport(), panel = ui.right.getBoundingClientRect();
+      if (panel.width > R.w * .7) vp.y1 = Math.min(vp.y1, panel.top - 6);
+      const [x0, y0, x1, y1] = link.bbox, xs = [x0, x1], ys = [y0, y1];
+      for (const p of ui.roadFlow.pairs) { xs.push(p.from.x, p.to.x); ys.push(p.from.y, p.to.y); }
+      const w = Math.max(80, vp.x1 - vp.x0), ht = Math.max(80, vp.y1 - vp.y0);
+      const x = Math.min(...xs), y = Math.min(...ys), dx = Math.max(...xs) - x, dy = Math.max(...ys) - y;
+      const zoom = U.clamp(R.p3 ? .65 * Math.min(w, ht) / (Math.hypot(dx, dy) + 1)
+        : .76 * Math.min(w / (dx + 1), ht / (dy + 1)), 5, 46);
+      const at = R.unproject(vp.x0 + w / 2, vp.y0 + ht / 2);
+      R.flyTo(x + dx / 2 + (R.cam.cx - at.x) * R.cam.zoom / zoom,
+        y + dy / 2 + (R.cam.cy - at.y) * R.cam.zoom / zoom, zoom, CM.Settings.reducedMotion() ? .001 : .48);
+    }
+    function refresh() {
+      const choice = page.roadDirection ?? -1;
+      const project = z => ({ x: model.zCx[z], y: model.zCy[z] });
+      const pairs = [];
+      for (let dir = 0; dir < 2; dir++) {
+        if (rows && (choice === -1 || choice === dir)) {
+          const list = rows[dir];
+          for (let rank = 0; rank < Math.min(list.length, choice === -1 ? 1 : 3); rank++) {
+            const pair = list[rank];
+            pairs.push({ from: project(pair.o), to: project(pair.d), dir, rank });
+          }
+        }
+      }
+      const show = pairs.length > 0;
+      ui.roadFlow = show ? { link, pairs: pairs.reverse(), animate: !CM.Settings.reducedMotion(), draw: drawRoadFlow } : null;
+      for (const button of switches.children) {
+        const on = Number(button.dataset.dir) === choice;
+        button.classList.toggle('on', on); button.setAttribute('aria-pressed', String(on));
+      }
+      locate.disabled = !show;
+      status.textContent = choice === 2 ? '' : show ? '工作日早高峰估算' : !last ? '交通数据正在更新' :
+        !rows ? '正在分析车流' : '暂无明显车流';
+      if (CM.I18n) CM.I18n.localize(status);
+    }
+    for (const [value, text] of [[-1, '双向'], [0, 'A'], [1, 'B'], [2, '隐藏']]) {
+      const color = roadColors[value];
+      switches.appendChild(h('button', { 'data-dir': String(value), onclick: () => {
+        page.roadDirection = value; update(); refresh();
+      } }, color ? h('i', { style: { background: color } }) : null, text));
+    }
+    box.append(h('div', { class: 'row' }, h('b', { class: 'small grow' }, '地图车流'), status),
+      h('div', { class: 'row' }, switches, locate));
+    function update() {
+      const key = page.roadDirection !== 2 && model.road === road && model.roadFlowKey(), step = model.ctxs.wd.per[0].iters;
+      if (key === last && iteration === step) return;
+      last = key; iteration = step;
+      const token = ++task;
+      rows = null;
+      refresh();
+      if (!key) return;
+      const gen = model.roadFlows(link);
+      const advance = function () {
+        if (task !== token || !active()) return;
+        if (model.roadFlowKey() !== key || model.ctxs.wd.per[0].iters !== step) {
+          last = undefined; return;
+        }
+        const until = performance.now() + 2;
+        do {
+          const result = gen.next();
+          if (result.done) { rows = result.value; refresh(); return; }
+        } while (performance.now() < until);
+        setTimeout(advance, 0);
+      };
+      setTimeout(advance, 0);
+    }
+    update(); ui.live.push(update);
+    return box;
+  }
+
   UI.prototype.page_road = function (id) {
     const g = this.g(), model = g.model, road = model.road, L = road.links[id];
     if (!L) return null;
@@ -1171,6 +1338,7 @@
     const name = g.city.roadNames[L.name] || (L.cls === 2 ? '次干道' : '道路');
     const clsName = ['', '支路', '次干道', '主干道', '快速路'][L.cls];
     el.appendChild(h('div', { class: 'row', style: { marginBottom: '8px' } }, h('span', { class: 'tag' }, clsName), L.bridge ? h('span', { class: 'tag info' }, '桥梁/隧道') : null, h('span', { class: 'tag' }, U.fmtKm(L.lenM))));
+    if (L.cls >= 3) el.appendChild(roadDirections(self, g, L));
     const grid = h('div', { class: 'stat-grid' });
     const s0 = this.stat('方向 A 流量', '—'), s1 = this.stat('方向 B 流量', '—');
     grid.append(s0, s1);
@@ -2295,7 +2463,7 @@
     combo: ['layers', '综合目标'],
     connect: ['route', '连通线路'], coverage: ['target', '地铁覆盖'], zoneCong: ['car', '缓解拥堵'], zoneCov: ['map', '片区覆盖'],
     stationCrowd: ['people', '车站拥挤'], ridership: ['train', '客流增长'], recovery: ['coin', '运营收支'], facShare: ['pin', '设施接驳'],
-    budgetConnect: ['wallet', '预算内连通'], lineCrowd: ['people', '拥挤区段'], lineCars: ['train', '线路扩容'], fiscal: ['bank', '财政调整'], lineEff: ['trend', '老线路效率'], regionCov: ['map', '片区覆盖'], xferHub: ['network', '换乘网络'],
+    budgetConnect: ['wallet', '预算内连通'], lineCrowd: ['people', '拥挤区段'], lineCars: ['train', '线路扩容'], fiscal: ['bank', '财政调整'], lineEff: ['trend', '老线路效率'], regionCov: ['map', '片区覆盖'], xferHub: ['network', '换乘网络'], hub: ['network', '换乘枢纽'], eventShare: ['stadium', '大型活动'],
   };
   // 复合任务的分项目标：每项一行，写明属于哪方面、是否达成与当前进度
   UI.prototype.taskParts = function (t, ev) {
@@ -2364,7 +2532,9 @@
         left != null ? h('span', { class: 'tk-due' }, CM.icon('hourglass', 12), left > 0 ? '剩 ' + left + ' 个月' : '本月到期') : null);
     };
     const card = function (t) {
-      const ev = t.progress || T.evaluate(t, g);
+      const quick = !t.sustain && ['connect', 'budgetConnect', 'hub'].includes(t.type);
+      const live = quick || ['coverage', 'zoneCov', 'regionCov', 'xferHub'].includes(t.type) || (t.type === 'combo' && !CM.Tasks.trafficCombo(t));
+      const ev = live ? T.evaluate(t, g) : (t.progress || T.evaluate(t, g));
       const dl = U.ymIndex(t.deadline[0], t.deadline[1]), st0 = t.issuedAt ? U.ymIndex(t.issuedAt[0], t.issuedAt[1]) : dl - 24;
       const left = dl - ym, span = Math.max(1, dl - st0), used = U.clamp((ym - st0) / span, 0, 1);
       const urg = left <= 3 ? 'hot' : (left <= 12 ? 'warm' : '');
@@ -2379,7 +2549,7 @@
       if (t.optional) c.appendChild(h('div', { class: 'tk-basis tiny' }, CM.icon('tree', 12), '这项任务要把地铁修进「' + (t.scenicName || '风景区') + '」，可做可不做：完成照常有奖励，未完成不扣拨款和满意度。'));
       c.appendChild(h('div', { class: 'tk-desc' }, metricText(t, t.desc)));
       if (t.delayNote) c.appendChild(h('div', { class: 'tk-basis tiny muted' }, CM.icon('hourglass', 12), t.delayNote));
-      if (ev.ok && !t.graced) {
+      if (ev.ok && !t.graced && t.type !== 'eventShare') {
         const months = (t.sustain || 1) - (t.streak || 0);
         c.appendChild(h('div', { class: 'tk-met' }, CM.icon('check', 14), h('b', null, '已达标'),
           h('span', null, months > 1 ? '还要再保持 ' + months + ' 个月，下月初起计' : '下月初结算即完成')));
@@ -2387,12 +2557,18 @@
       const tb = tipsBox(t); if (tb) c.appendChild(tb);
       // 目标与当前值；连接任务列出每个站点区域是否已有车站
       const combo = t.type === 'combo';
-      if ((t.type === 'connect' || t.type === 'budgetConnect' || combo) && t.anchors) {
-        const C0 = g.compiled, hit = t.anchors.map(function (a) { return C0.stations.some(function (s, i) { return C0.serviced[i] && U.dist(s.x, s.y, a.x, a.y) <= a.r; }); });
+      if ((t.type === 'connect' || t.type === 'budgetConnect' || t.type === 'hub' || combo) && t.anchors) {
+        const C0 = g.compiled, hit = ev.hits || t.anchors.map(function (a) { return C0.stations.some(function (s, i) { return C0.serviced[i] && U.dist(s.x, s.y, a.x, a.y) <= a.r; }); });
         c.appendChild(h('div', { class: 'tk-anchors' }, t.anchors.map(function (a, i) {
           return h('button', { class: 'tk-anchor' + (hit[i] ? ' on' : ''), 'data-tip': '在地图上定位「' + a.name + '」（半径约 ' + Math.round(a.r * CFG.CELL_M) + ' m）', onclick: function () { self.locatePoint(a.x, a.y, a.name, a.r || 2); } }, CM.icon(hit[i] ? 'check' : 'locate', 13), a.name);
         })));
-        if (!combo) c.appendChild(h('div', { class: 'tk-goal' }, CM.icon('target', 14), h('span', null, ev.ok ? '已全部连通' : (hit.every(Boolean) ? '各处都有车站，但还没有连成同一网络' : '还差 ' + hit.filter(function (x) { return !x; }).length + ' 处没有运营车站'))));
+        if (!combo) {
+          const missing = hit.filter(x => !x).length;
+          const goal = t.type === 'hub' ? ev.text : (ev.ok || ev.linked) ? '已全部连通' : missing ?
+            '还差 ' + missing + ' 处没有运营车站' : t.avoid ? '请连接一条绕开' + t.avoid.name + '的路径' : '各处都有运营站，请用线路或换乘将它们连通';
+          c.appendChild(h('div', { class: 'tk-goal' }, CM.icon('target', 14), h('span', null, goal)));
+          if (t.anchors.length > 1 && !t.avoid) c.appendChild(h('div', { class: 'tk-basis tiny muted' }, '每个目标圈内都要有运营站，接入同一线网即可，允许换乘。'));
+        }
         if (t.type === 'budgetConnect') c.appendChild(h('div', { class: 'tk-goal' }, CM.icon('wallet', 14), h('span', null, ev.text.replace(/^.*· /, ''))));
       } else if (!combo) c.appendChild(h('div', { class: 'tk-goal' }, CM.icon('target', 14), h('span', null, metricText(t, ev.text))));
       if (combo) {
@@ -2415,7 +2591,7 @@
       // 期限条
       c.appendChild(h('div', { class: 'tk-time' },
         h('div', { class: 'tk-tbar' }, h('i', { style: { width: (used * 100).toFixed(1) + '%' } })),
-        h('div', { class: 'tk-tl' }, CM.icon('hourglass', 13), h('b', null, left > 0 ? '剩 ' + left + ' 个月' : '本月到期'), h('span', { class: 'muted' }, '截止 ' + t.deadline[0] + '年' + t.deadline[1] + '月 · 每月初评估'))));
+        h('div', { class: 'tk-tl' }, CM.icon('hourglass', 13), h('b', null, left > 0 ? '剩 ' + left + ' 个月' : '本月到期'), h('span', { class: 'muted' }, '截止 ' + t.deadline[0] + '年' + t.deadline[1] + '月 · ' + (quick ? '确认建设后检查' : t.type === 'eventShare' ? '活动结束时结算' : '每月初评估')))));
       // 奖励与后果（可选挑战未完成只扣满意度）
       if (ch && t.kind === 'opt') c.appendChild(h('div', { class: 'tk-stakes' },
         h('span', { class: 'tk-chip good' }, CM.icon('gift', 13), '奖励 ' + U.fmtMoney(t.reward)), h('span', { class: 'tk-chip good' }, CM.icon('smile', 13), '满意度 +4（6 个月）'),
@@ -2448,7 +2624,7 @@
       if (t.type === 'lineEff') locs.push(h('button', { class: 'btn sm ghost', onclick: function () { self.setLayer('dev'); } }, CM.icon('trend', 14), '城市发展图层'));
       if (t.type === 'regionCov') locs.push(h('button', { class: 'btn sm ghost', onclick: function () { self.setLayer('cover'); } }, CM.icon('lyCover', 14), '查看覆盖图层'));
       // 怎么做（v2.1 玩家反馈）：按任务类型打开新手指南的对应做法
-      const how = { combo: 'build', zoneCong: 'cong', facShare: 'fac', coverage: 'zone', zoneCov: 'zone', ridership: 'zone', stationCrowd: 'crowd', recovery: 'money', connect: 'start', budgetConnect: 'start', lineCrowd: 'crowd', lineCars: 'crowd', fiscal: 'money', lineEff: 'zone', regionCov: 'zone', xferHub: 'build' }[t.type];
+      const how = { combo: 'build', zoneCong: 'cong', facShare: 'fac', coverage: 'zone', zoneCov: 'zone', ridership: 'zone', stationCrowd: 'crowd', recovery: 'money', connect: 'start', budgetConnect: 'start', lineCrowd: 'crowd', lineCars: 'crowd', fiscal: 'money', lineEff: 'zone', regionCov: 'zone', xferHub: 'build', hub: 'build' }[t.type];
       if (how) locs.push(self.guideBtn(how));
       if (cheapNow) locs.push(h('button', { class: 'btn sm ghost', onclick: function () { self.openOpsApp('fare'); } }, CM.icon('ticket', 14), '票价管理'));
       // 拥挤类任务的数字从哪来（v2.8 玩家反馈：查不到来源）：就地展开这条线早高峰各区段的客流、运力和满载率
@@ -2538,7 +2714,7 @@
       const offers = (T.offers || []).filter(function (o) { return ym <= o.expiresYM; });
       if (offers.length) { body.appendChild(h('div', { class: 'fl-h tk-sech' }, CM.icon('sparkle', 14), '可选挑战 · ' + offers.length)); for (const o of offers) body.appendChild(offerCard(o)); if (T.active.length) body.appendChild(h('div', { class: 'fl-h tk-sech' }, CM.icon('flag', 14), '进行中')); }
       const list = T.active.slice().sort(function (a, b) { return U.ymIndex(a.deadline[0], a.deadline[1]) - U.ymIndex(b.deadline[0], b.deadline[1]); });
-      if (!list.length) body.appendChild(h('div', { class: 'tk-empty' }, CM.icon('flag', 26), h('b', null, '暂无进行中的任务'), h('span', null, g.noTasks ? '本局自由建造已关闭任务。' : (D.histTasks && D.histTasks.length ? '历史参考任务按年份发布；' : '') + (D.noDynTasks ? '本地图不生成动态任务。' : '动态任务根据拥堵、覆盖、车站拥挤与客流情况，开局一年后约每 6 个月生成。'))));
+      if (!list.length) body.appendChild(h('div', { class: 'tk-empty' }, CM.icon('flag', 26), h('b', null, '暂无进行中的任务'), h('span', null, g.noTasks ? '本局自由建造已关闭任务。' : (D.histTasks && D.histTasks.length ? '历史参考任务按年份发布；' : '') + (D.noDynTasks ? '本地图不生成动态任务。' : '开局优先发布本城任务，之后约每 6 个月按线网情况补充。'))));
       for (const t of list) body.appendChild(card(t));
       // 即将发布的历史任务（只显示年份与标题，不提前给出目标）
       const next = (D.histTasks || []).filter(function (x) { return !T.issued[x.id] && U.ymIndex(x.appear[0], x.appear[1]) > ym; }).slice(0, 3);
@@ -2558,7 +2734,7 @@
         return h('div', { class: 'tk-list' }, lapsed.slice().reverse().map(closedRow));
       }, false));
     }
-    body.appendChild(this.sec('tk-rule', '任务说明', '', function () { return h('div', { class: 'note' }, (D.taskNote || '历史任务不要求按真实线路走向建设。') + '可选挑战接受后才计时，未完成只小幅降低满意度。进度每月初评估。'); }, false, 'info'));
+    body.appendChild(this.sec('tk-rule', '任务说明', '', function () { return h('div', { class: 'note' }, (D.taskNote || '历史任务不要求按真实线路走向建设。') + '可选挑战接受后才计时，未完成只小幅降低满意度。连通与指定换乘站任务在确认建设后检查，运营任务每月初评估。'); }, false, 'info'));
     return { title: '任务', el: el };
   };
 

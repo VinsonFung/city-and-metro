@@ -168,12 +168,12 @@
     const byRoute = C.routes.map(r => r.legLenM.map((_, k) => share(weightsAt(g.city, r.pts.slice(r.stopPt[k], r.stopPt[k + 1] + 1)), 'fs')));
     const fleet = model.fleetOf(net);
     for (let p = 0; p < per.length; p++) {
-      const P = per[p], h = model.pHours[p], passengerHours = h * (p === 3 ? 0.9 : 1), serviceHours = p === 3 ? 5 : h;
+      const P = per[p], h = model.pHours[p], serviceHours = p === 3 ? 5 : h;
       for (let e = 0; e < net.nE; e++) {
         if (net.eType[e] !== 2) continue;
         const r = net.eRoute[e], f = byRoute[r]?.[net.eLeg[e]] ?? 0.5;
         const km = net.eKm[e], riders = n(P.load?.[e]), rate = CM.Model.dirFreq(P, net, r, net.eDir[e]);
-        const pkm = km * passengerHours * riders;
+        const pkm = km * h * riders;
         fare.gz += pkm * (1 - f); fare.fs += pkm * f;
         const train = fleet?.[r], stock = train?.cars || C.routes[r].cars;
         const cost = km * serviceHours * rate * stock * (train?.opsF ?? 1) * CFG.ops.carKmCost;

@@ -70,12 +70,12 @@
   <script src="js/accessibility.js"></script>
   <script src="js/news.js"></script>
   <script src="js/legal.js"></script>
-  <script src="js/geo_gz.js"></script>
+  <script src="js/geo_gz.js" type="application/city-metro-geo"></script>
+  <script src="js/geo-index.js"></script>
   <script src="js/geo.js"></script>
   <script src="js/data_gz.js"></script>
   <script src="js/data_tutorial.js"></script>
   <script src="js/geo_hz.js" type="application/city-metro-geo"></script>
-  <script src="js/geo-index.js"></script>
   <script src="js/map-tiles.js"></script>
   <script src="js/data_hz.js"></script>
   <script src="js/geo_hk.js" type="application/city-metro-geo"></script>
@@ -200,7 +200,7 @@
   <script src="js/main.js"></script>
   </template>
   <script>
-  // 保留脚本依赖顺序，浏览器并行下载。城市地理大文件由选城和读档流程按需加载。
+  // 启动期间加载通用资源与当前主题的预览。完整地图由开局和读档按需加载。
   (() => {
     const boot = document.getElementById('boot'), track = boot.querySelector('.boot-line');
     const label = boot.querySelector('[role=status]'), percent = boot.querySelector('output'), retry = boot.querySelector('button');
@@ -216,57 +216,126 @@
     label.textContent = msg('正在加载游戏资源…','正在載入遊戲資源…','Loading game resources…');
     retry.textContent = msg('重新加载','重新載入','Reload');
     retry.onclick = () => location.reload();
-    let count = 0, stopped = false, timer;
-    const total = files.length + 2; // 脚本、样式表、菜单就绪
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    const images = ['img/logo-white.png', 'img/logo-navy.png', 'img/menu-bg-light.webp?v=d02e80db4e24f49d', 'img/menu-bg-dark.webp?v=fc4fcf2fa22dd1c2'];
+    const previews = source.querySelectorAll('script[type="application/city-metro-geo"]').length + 1;
+    let total = files.length + images.length + previews + 2; // 样式表与菜单就绪各占一项
+    let count = 0, stopped = false, timer, imageTimer;
+    let remaining = images.length + previews, ready = false;
+    const phase = (cn, trad, english) => { if (!stopped) label.textContent = msg(cn, trad, english); };
     function fail(name) {
       if (stopped) return;
-      stopped = true; clearTimeout(timer);
+      stopped = true; clearTimeout(timer); clearTimeout(imageTimer);
       label.textContent = msg('加载失败，请检查网络后重试。','載入失敗，請檢查網路後重試。','Loading failed. Check your connection and try again.') + (name ? ' ' + name.split('/').pop().split('?')[0] : '');
       retry.hidden = false;
     }
     function guard() { clearTimeout(timer); timer = setTimeout(() => fail(''),60000); }
-    function loaded() {
+    function loaded(increment = 1) {
       if (stopped) return;
       guard();
-      const n = Math.floor(++count * 100 / total);
+      count += increment;
+      const n = Math.floor(count * 100 / total);
       percent.textContent = n + '%';
       track.setAttribute('aria-valuenow', n);
       boot.style.setProperty('--loaded', n + '%');
-      if (count === total - 1) label.textContent = msg('正在准备主菜单…','正在準備主選單…','Preparing the main menu…');
       if (count === total) {
-        stopped = true; clearTimeout(timer);
+        stopped = true; clearTimeout(timer); clearTimeout(imageTimer);
         window.removeEventListener('error', onError);
         label.textContent = msg('加载完成','載入完成','Ready');
         document.getElementById('app').inert = false;
-        requestAnimationFrame(() => { boot.classList.add('ready'); setTimeout(() => boot.remove(),300); });
+        requestAnimationFrame(() => {
+          boot.classList.add('ready');
+          setTimeout(() => boot.remove(), 300);
+          setTimeout(() => {
+            if (window.requestIdleCallback) window.requestIdleCallback(CM.prewarmLastMap, {timeout: 2500});
+            else CM.prewarmLastMap();
+          }, 1500);
+        });
       }
     }
     function onError(e) { if (e.filename && e.filename.includes('/js/')) fail(e.filename); }
     window.addEventListener('error', onError);
-    window.addEventListener('metro-ready',loaded,{once:true});
-    window.addEventListener('metro-failed',() => fail(''),{once:true});
+    window.addEventListener('metro-ready', () => {
+      ready = true;
+      loaded();
+      if (!remaining) return;
+      phase('正在准备地图预览…','正在準備地圖預覽…','Preparing map previews…');
+      // 可选图片在弱网下继续后台下载，不能让一张慢图阻止开局。
+      imageTimer = setTimeout(() => {
+        total -= remaining;
+        remaining = 0;
+        loaded(0);
+      }, 1600);
+    }, {once:true});
+    window.addEventListener('metro-failed', () => fail(''), {once:true});
     guard();
-    const style = source.querySelector('link');
-    const sheet = document.createElement('link');
-    sheet.rel = 'stylesheet'; sheet.href = style.getAttribute('href');
-    sheet.onerror = () => fail(sheet.href);
-    const main = files.pop();
-    let styled = false, scriptsReady = false;
-    const start = () => { if (!stopped && styled && scriptsReady) load(main); };
-    sheet.onload = () => { styled = true; loaded(); start(); };
-    document.head.appendChild(sheet);
-    function load(node) {
+    function imageDone() {
+      if (remaining && !stopped) { remaining--; loaded(); }
+    }
+    function warmImage(url, low) {
+      const image = new Image();
+      if (low) image.fetchPriority = 'low';
+      image.onload = image.onerror = imageDone;
+      image.src = url;
+    }
+    function fresh(url) { return url + (url.includes('?') ? '&' : '?') + 'retry=' + Date.now().toString(36); }
+    function style(url, second) {
+      const sheet = document.createElement('link');
+      sheet.rel = 'stylesheet'; sheet.href = url;
+      sheet.onerror = () => {
+        sheet.remove();
+        if (second) fail(url); else style(fresh(url), true);
+      };
+      sheet.onload = () => { loaded(); styled = true; start(); };
+      document.head.appendChild(sheet);
+    }
+    // 先并发下载，再按依赖顺序执行。网络错误只重试缺失的文件，避免后续模块在依赖缺失时运行。
+    const urls = files.map(node => node.getAttribute('src'));
+    const main = urls.pop();
+    let styled = false, next = 0;
+    function start() {
+      if (!stopped && styled && next === urls.length) {
+        phase('正在读取本机存档…','正在讀取本機存檔…','Reading local saves…');
+        load(main, true);
+      }
+    }
+    function load(url, last, second) {
+      if (stopped) return;
       const script = document.createElement('script');
       script.async = false;
-      script.src = node.getAttribute('src');
-      script.onerror = () => fail(script.src);
+      script.src = url;
+      script.onerror = () => {
+        script.remove();
+        if (second) fail(url); else load(fresh(url), last, true);
+      };
       script.onload = () => {
+        if (stopped) return;
         loaded();
-        if (node === files[files.length - 1]) { scriptsReady = true; start(); }
+        if (last) {
+          if (!ready) phase('正在准备主菜单…','正在準備主選單…','Preparing the main menu…');
+          return;
+        }
+        const name = url.split('?')[0];
+        if (name === 'js/geo-index.js') {
+          phase('正在加载城市资料和预览…','正在載入城市資料和預覽…','Loading cities and previews…');
+          for (const pair of Object.values(CM.MAP_PREVIEWS)) warmImage(pair[theme], true);
+        } else if (name === 'js/maps.js') {
+          phase('正在加载模拟和渲染引擎…','正在載入模擬和繪圖引擎…','Loading simulation and graphics…');
+        } else if (name === 'js/ui.js') {
+          phase('正在加载游戏界面…','正在載入遊戲介面…','Loading interface…');
+        }
+        if (++next === urls.length) start(); else load(urls[next], false);
       };
       document.head.appendChild(script);
     }
-    files.forEach(load);
+    style(source.querySelector('link').getAttribute('href'), false);
+    for (const url of [...urls, main]) {
+      const link = document.createElement('link');
+      link.rel = 'preload'; link.as = 'script'; link.href = url;
+      document.head.appendChild(link);
+    }
+    for (const url of images) warmImage(url, false);
+    load(urls[0], false);
   })();
   </script>
 </body>

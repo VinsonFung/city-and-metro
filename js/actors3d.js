@@ -290,7 +290,7 @@
   // 地下车站里的人（v3.4，地下视图）：站台上候车的人按这一小时的进站与换乘客流，进出站的人沿「地面出入口 → 通道 → 站厅 → 扶梯 → 站台」走，
   // 换乘站另有在两条线的站台之间经站厅换乘的人。只是代表性的人数（不逐人模拟），位置与 metro3d.js 的地下车站模型一致；暂停时静止
   underStations(C,R){let m=this._ust;if(m&&m.C===C&&m.ver===R.game.fleet?.ver)return m.list;const list=[],Rn=CM.Renderer;
-    if(Rn&&Rn.platformsOf&&C&&C.net)C.stations.forEach((s,k)=>{if(s.v)return;const plats=[];for(const p of Rn.platformsOf(C.net,s,Array.from(C.stationLines[k]||[]))){if(p.t!=='underground')continue;const ca=Math.cos(p.a),sa=Math.sin(p.a),off=p.off||0,al=p.al||0,tier=p.lid&&C.tiers?C.tiers.underground.get(p.lid)||0:0;const fm=R.lineFormOf(p.lid,C.net),ly=CM.Metro.platLayout(p.mate?'shared':CM.Metro.platForm(s),fm?.id,fm?.tc,true);
+    if(Rn&&Rn.platformsOf&&C&&C.net)C.stations.forEach((s,k)=>{if(s.v)return;const plats=[];for(const p of Rn.platformsOf(C.net,s,Array.from(C.stationLines[k]||[]))){if(p.t!=='underground')continue;const ca=Math.cos(p.a),sa=Math.sin(p.a),off=p.off||0,al=p.al||0,tier=CM.Metro.platformTier(C.tiers,s,p.lid);const fm=R.lineFormOf(p.lid,C.net),ly=CM.Metro.platLayout(p.mate?'shared':CM.Metro.platForm(s),fm?.id,fm?.tc,true);
       plats.push({ly,ca,sa,cx:s.x+ca*al-sa*off,cz:s.y+sa*al+ca*off,lead:p.lead,len:CM.Metro.platHalfOf(s,fm),tier});}if(plats.length){plats.sort((a,b)=>a.tier-b.tier);list.push({k,s,plats});}});
     this._ust={C,list,ver:R.game.fleet?.ver};return list;}
   underPeople(R,A,info){

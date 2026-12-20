@@ -40,6 +40,9 @@ export async function runGeoLoadChecks({ E, send, until, fs, path, task, geoFixt
   await E('CM.newGame({map:"tutorial",mode:"free",tutorial:true,seed:20000101});true');
   await until(started('tutorial'), 180000);
   await E('CM.game.setSpeed(0);true');
+  // Force a cold read so this still tests recovery after a successful previous visit.
+  await E("(async()=>{const c=await caches.open('city-metro-geo-v1-'+CM.CFG.saves.prefix);await c.delete(CM.geoAssetPath(CM.MAPS.tk.geo));return true})()");
+  await send('Network.clearBrowserCache');
   failures('tk');
   await E('CM.ui.loadSlot(' + JSON.stringify(save.slotId) + ');true');
   await until(dialog);

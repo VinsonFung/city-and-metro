@@ -289,7 +289,7 @@
     if (p.button === 0 && !p.moved && this.tool === 'select' && CM.Follow && !this.R.pickStation(e.clientX, e.clientY)) { const tr = CM.Follow.pick(e.clientX, e.clientY); if (tr) { CM.Follow.start(tr); return; } }
     if (p.button === 0 && !p.moved) {
       const point = this.pointInput(e);
-      this.onClick(e.clientX, e.clientY, this.tool === 'line' ? point === 'virtual' : e.shiftKey || e.altKey, e.ctrlKey || e.metaKey || e.shiftKey, point === 'bend');
+      this.onClick(e.clientX, e.clientY, this.tool === 'line' ? point === 'virtual' : e.shiftKey || e.altKey, e.ctrlKey || e.metaKey || e.shiftKey, point === 'bend', e.pointerType === 'touch');
     }
   };
 
@@ -346,7 +346,7 @@
       const k = M.xferKindOf(type, v, M.platType(station, other), [Math.cos(a), Math.sin(a)], M.sysId(line) === M.sysId(L));
       const transfer = M.xferSep(k, M.platSepM(station, lid, other));
       lines.push('与 ' + L.name + '：' + transfer.label + '，约 ' + U.fmtNum(transfer.min, 1) + ' 分钟');
-      if (transfer.kind === 'same' && transfer.angle <= 15.0001) parallel = true;
+      if (transfer.kind === 'same' && M.canAlignPlatforms(angle - a, M.platSepM(station, lid, other))) parallel = true;
     }
     if (parallel && !station.xp && !station.portal) lines.push('接线后可在车站「建设」中查看双岛同台换乘条件。');
   }
@@ -578,9 +578,9 @@
         tip = { title: (ln && ln.name ? ln.name + ' · ' : '') + net.stations[sg.a].name + '—' + net.stations[sg.b].name, lines: [CFG.metro.typeName[sg.type] + '轨道'] };
         if (this.tool === 'demolish') this.demolishTip(tip, { kind: 'seg', id: seg });
         if (this.tool === 'edit') tip.lines.push('点击选中后可拖动控制点调整线形');
-      } else if (this.tool === 'select' && R.tEase < 0.5) {
-        const L = R.pickLink(w.x, w.y, 0.22);
-        if (L && L.name) {
+      } else if (this.tool === 'select') {
+        const L = R.pickRoad(sx, sy, w);
+        if (L && L.cls >= 2 && (L.name || L.cls >= 3)) {
           const W = g.model.weights(g.clock.minute);
           const r0 = g.model.arcVolAt(2 * L.id, W) / g.model.cap(2 * L.id), r1 = g.model.arcVolAt(2 * L.id + 1, W) / g.model.cap(2 * L.id);
           tip = { title: g.city.roadNames[L.name] || ['', '支路', '次干道', '主干道', '快速路'][L.cls] || '道路', lines: ['当前饱和度（流量/通行能力）：' + U.fmtPct(Math.max(r0, r1), 0), '点击查看道路详情'] };
@@ -912,7 +912,7 @@
   };
 
   // ---------------- 点击 ----------------
-  Tools.prototype.onClick = function (sx, sy, mod, multiKey, bend) {
+  Tools.prototype.onClick = function (sx, sy, mod, multiKey, bend, touch = false) {
     const g = this.game(), R = this.R;
     if (g.jumping) return;
     let w = this.world(sx, sy, this.buildH());
@@ -951,10 +951,15 @@
         else if (seg) ui.select({ kind: 'seg', id: seg });
         else if (fid0) ui.select({ kind: 'facility', id: fid0 });
         else {
-          const L = R.tEase < 0.5 ? R.pickLink(w.x, w.y, 0.22) : null;
+          const L = R.pickRoad(sx, sy, w, touch);
           const fid = L && L.cls >= 2 ? null : R.pickFacility(sx, sy, w.x, w.y);
-          if (L && L.cls >= 2) ui.select({ kind: 'road', id: L.id });
-          else if (fid) ui.select({ kind: 'facility', id: fid });
+          if (L && L.cls >= 2) {
+            ui.select({ kind: 'road', id: L.id });
+            this.hover = this.hint = null;
+            ui.setTooltip(null);
+            return;   // 已打开详情，避免重绘悬停提示遮住面板
+          }
+          if (fid) ui.select({ kind: 'facility', id: fid });
           else {
             const c = g.city.cellAt(w.x, w.y);
             if (CM.CityLink.at(g, w.x, w.y)) CM.CityLink.offer(ui);   // 已接通时点对岸城市的范围进入对岸

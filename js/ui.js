@@ -760,7 +760,10 @@
     if (on !== this._cmpOn) { this._cmpOn = on; el.setAttribute('data-tip', on ? '视角复位：回到全图，转回正北并恢复默认俯仰 · 右键拖动或拖动指南针调整视角' : '视角复位：回到全图'); }
     if (deg !== this._cmpDeg) { this._cmpDeg = deg; el.firstChild.style.transform = 'rotate(' + deg + 'deg)'; }
   };
-  UI.prototype.drawOverlay = function (ctx, R) { this.tools.drawOverlay(ctx, R); if (this.tools.tagRect || this.tools.tagPrev) this.placeTip(this.tools.tagRect); if (CM.Corp) CM.Corp.drawOverlay(ctx, R, this); this.updateScale(R); this.updateCompass(R); };
+  UI.prototype.drawOverlay = function (ctx, R) {
+    const flow = this.roadFlow;
+    if (flow && this.g()?.model.road.links[flow.link.id] === flow.link && this.g().model.settled) flow.draw(ctx, R, flow);
+    this.tools.drawOverlay(ctx, R); if (this.tools.tagRect || this.tools.tagPrev) this.placeTip(this.tools.tagRect); if (CM.Corp) CM.Corp.drawOverlay(ctx, R, this); this.updateScale(R); this.updateCompass(R); };
   // 比例尺：画面中心横向 100 px 对应的地面距离，长度取 1-2-5 序列里不超过约 120 px 的最大值；只在内容变化时写入
   const SCALE_M = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
   UI.prototype.updateRenderStats = function () {
@@ -2161,7 +2164,7 @@
   };
   UI.prototype.closePanel = function (silent) {
     if (!silent && this.stack.length) snd('close');
-    this.stack = []; this.live = []; this.multi = null;
+    this.stack = []; this.live = []; this.multi = null; this.roadFlow = null;
     if (this.right.contains(document.activeElement)) document.activeElement.blur();
     this.right.inert = true;
     this.right.setAttribute('aria-hidden', 'true');
@@ -2181,7 +2184,7 @@
   UI.prototype.renderPage = function (anim) {
     const top = this.stack[this.stack.length - 1];
     if (!top || !this.g()) { this.closePanel(true); return; }
-    this.live = [];
+    this.live = []; this.roadFlow = null;
     // 网络刚变化、车站客流尚未按新网络统计时渲染的页面：统计完成后自动重绘一次（见 tick）
     this.pageDailyStale = !!this.g().model.dailyStale;
     const scroll = anim ? 0 : this.rBody.scrollTop;

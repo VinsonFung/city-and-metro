@@ -234,6 +234,36 @@
     if (need > 80) { const fast = a.find(m => m.kmh >= need && !m.id.startsWith('gen-rapid')) || a.find(m => m.kmh >= need); if (fast) return fast; }
     return a.find(m => !m.fastStock) || F.eraModel(mapId, y, sys);
   };
+  // 购车排序保存在车队内。同一存档的不同制式各有自己的顺序。
+  function orderKey(sys) {
+    return sys || CFG.systems?.def || 'metro';
+  }
+  F.buyList = function (g, need, sys) {
+    const y = g.clock.y;
+    sys ??= CFG.systems?.def;
+    if (sys && !CM.Metro.sysOpen(sys, y)) return [];
+    const list = F.available(g.mapId, y, sys).filter(m => !(need > 80) || m.kmh >= need);
+    const order = g.fleet?.buyOrder?.[orderKey(sys)];
+    if (!Array.isArray(order) || !order.length) return list;
+    const ranks = new Map(order.map((id, i) => [id, i]));
+    return list.sort((a, b) => (ranks.get(a.id) ?? order.length) - (ranks.get(b.id) ?? order.length));
+  };
+  F.purchaseFor = function (g, rt) {
+    const sys = rt.sys ?? CM.Metro.sysId(g.net.lines[rt.lineId]);
+    return F.buyList(g, rt.kmh, sys)[0];
+  };
+  F.setBuyOrder = function (g, sys, jx, ids) {
+    const fl = g.fleet, key = orderKey(sys);
+    const choices = new Set(F.buyList(g, 0, sys).map(m => m.id));
+    const sorted = [...new Set(ids)].filter(id => choices.has(id));
+    if (!fl.buyOrder || typeof fl.buyOrder !== 'object' || Array.isArray(fl.buyOrder)) fl.buyOrder = {};
+    if (sorted.length) fl.buyOrder[key] = sorted;
+    else delete fl.buyOrder[key];
+    // 使尚未确认的报价失效，已在运营的配车不受影响。
+    fl.ver++;
+    if (g.draft) g.invalidatePrediction();
+    g.touch();
+  };
   F.speedOpen = function (mapId, y, kmh, sys) {
     const S = systemConfig(mapId);
     sys ??= S?.def;
@@ -453,7 +483,7 @@
   };
 
   // ---------------- 随线配车（草案） ----------------
-  // 新线与延长后，各交路的列车补到早高峰最低服务水平所需：先用车辆段闲置（及因拆除、贯通而空出）的列车，不够再按推荐车型购买，费用计入建设
+  // 新线与延长后，各交路的列车补到早高峰最低服务水平所需：先用车辆段闲置（及因拆除、贯通而空出）的列车，不够再按购车优先级购买，费用计入建设
   F.draftExtra = function (g, ev) {
     const fl = g.fleet; if (!fl || !g.draft || !ev) return;
     const C = g.draftCompiled(); if (!C) return;
@@ -479,15 +509,19 @@
       const floor = F.floorNeed(rt);
       if (old && rt.cars === old.cars && rt.kmh === old.kmh && rt.sys === old.sys && floor === F.floorNeed(old) && rt.loop === old.loop
         && rt.stIds.length === old.stIds.length && rt.stIds.every(function (id, i) { return id === (merges?.[old.stIds[i]] || old.stIds[i]); })) return;
-      const mdl = F.recommend(g.mapId, y, rt.kmh, rt.sys);
+      const mdl = F.purchaseFor(g, rt);
       for (let d = 0; d < (rt.loop ? 2 : 1); d++) {
         const svc = F.svcId(rt, d), schedules = manual.get(rt.lineId), periods = schedules && schedules[svc];
         if (periods && [0, 1, 2, 3].every(function (p) { return periods[p] === 0; })) continue;
         let short = floor - have[r][d]; if (short <= 0) continue;
         const use = [];
         for (let i = idle.length - 1; i >= 0 && short > 0; i--) if (idle[i].cars <= rt.cars && systemFit(g, idle[i], rt) && !tooSlow(idle[i], rt)) { use.push(idle[i].id); idle.splice(i, 1); short--; }
-        const cars = Math.min(rt.cars, mdl.max), cost = short > 0 ? F.price(g, mdl, cars, y) * short : 0;
-        adds.push({ line: rt.lineId, svc: svc, name: F.svcName(rt, d), use: use, buy: short, model: mdl.id, cars: cars, cost: cost });
+        if (short && !mdl) {
+          ev.conflicts.push({ type: 'fleet', kind: 'line', ref: rt.lineId, msg: rt.label + ' · 本年没有满足要求的车型', how: '请调整线路速度或调入适用的闲车。', fixes: [] });
+          continue;
+        }
+        const cars = Math.min(rt.cars, mdl?.max ?? rt.cars), cost = short > 0 ? F.price(g, mdl, cars, y) * short : 0;
+        adds.push({ line: rt.lineId, svc: svc, name: F.svcName(rt, d), use: use, buy: short, model: mdl?.id, cars: cars, cost: cost });
         total += cost;
       }
     });
@@ -508,7 +542,7 @@
   };
 
   // ---------------- 玩家操作 ----------------
-  F.buy = function (g, lid, svc, modelId, cars, n, quiet) {
+  F.buy = function (g, lid, svc, modelId, cars, n, quiet, batch = false) {
     const m = F.model(modelId), y = g.clock.y;
     if (y < m.from || y > m.to || (m.maps && m.maps.indexOf(g.mapId) < 0)) return { error: F.nameOf(m) + ' 现在买不到' };
     if (lid && g.net.lines[lid] && !F.sysOk(g.mapId, m, CM.Metro.sysId(g.net.lines[lid]))) return { error: '列车与线路制式不兼容' };
@@ -518,7 +552,8 @@
     g.econ.spendBuild({ construction: cost }, '购置列车：' + m.short + ' ' + cars + ' 节 × ' + n + ' 列', { y: y, m: g.clock.m, d: g.clock.d }, true);
     for (let i = 0; i < n; i++) newTrain(g, m, cars, cost / n, lid, svc);
     if (!quiet) g.logEvent({ tag: '运营', title: '购置列车：' + m.short + ' × ' + n, desc: (lid && g.net.lines[lid] ? '配属 ' + g.net.lines[lid].name + '，' : '停入车辆段，') + cars + ' 节编组，共 ' + U.fmtMoney(cost) + '。' });
-    changed(g); return { ok: true, cost: cost };
+    if (!batch) changed(g);  // 自动购车全部交路处理完后只更新一次车队和交通
+    return { ok: true, cost: cost };
   };
   F.sell = function (g, ids) {
     let v = 0, n = 0;
@@ -562,17 +597,18 @@
     g.logEvent({ tag: '运营', title: '车辆段分配列车 ' + by.size + ' 列', desc: plan.needs.filter(function (x) { return x.ids.length; }).map(function (x) { return x.name + ' +' + x.ids.length; }).join('、') + '。' });
     changed(g); return by.size;
   };
-  // 分配后还差的列车：按推荐车型配齐（编组取站台允许的最长）
+  // 用同一份线路购车顺序核价。个别交路无车可买，不影响其他交路的自动补车。
   F.fillCost = function (g, plan) {
-    const y = g.clock.y, rows = []; let cost = 0;
+    const rows = [], missing = [];
+    let cost = 0;
     for (const x of plan.needs) {
       if (x.short <= 0) continue;
-      const m = F.available(g.mapId, y, x.rt.sys).find(function (m) { return x.rt.kmh <= 80 || m.kmh >= x.rt.kmh; });
-      if (!m) return { rows: [], cost: 0, unavailable: true };
-      const cars = Math.min(x.maxCars, m.max), c = F.price(g, m, cars, y) * x.short;
-      rows.push({ x: x, m: m, cars: cars, n: x.short, cost: c }); cost += c;
+      const m = F.purchaseFor(g, x.rt);
+      if (!m) { missing.push(x.name); continue; }
+      const cars = Math.min(x.maxCars, m.max), c = F.price(g, m, cars) * x.short;
+      rows.push({ x, m, cars, n: x.short, cost: c }); cost += c;
     }
-    return { rows: rows, cost: cost };
+    return { rows, cost, missing, unavailable: missing.length > 0 };
   };
   F.confirmAlloc = function (g, plan, fill) {
     if (g.jumping || g.pending) return { error: '正在结算，请稍候' };
@@ -592,8 +628,8 @@
   };
   // 月初先用闲置车，再按缺口比例补车。手动线路已由 allocPlan 排除。
   F.autoBuy = function (g, plan) {
-    const { rows, unavailable } = F.fillCost(g, plan);
-    if (unavailable || !rows.length) return { n: 0, cost: 0, limited: false };
+    const { rows } = F.fillCost(g, plan);
+    if (!rows.length) return { n: 0, cost: 0, limited: false };
     rows.sort(function (a, b) { return b.x.short / Math.max(1, b.x.need) - a.x.short / Math.max(1, a.x.need); });
     const parts = [];
     let n = 0, cost = 0, limited = false;
@@ -605,13 +641,14 @@
       if (count > 0 && !g.econ.canAffordBuild(count * unit)) count--;
       if (count < row.n) limited = true;
       if (count <= 0) continue;
-      const result = F.buy(g, x.lid, x.svc, m.id, cars, count, true);
+      const result = F.buy(g, x.lid, x.svc, m.id, cars, count, true, true);
       if (!result.ok) continue;
       n += count;
       cost += result.cost;
       parts.push(x.name + ' +' + count);
     }
-    if (n) g.logEvent({ tag: '运营', title: '自动购车 ' + n + ' 列', desc: '智能分配后仍缺车的交路按推荐车型买入：' + parts.join('、') + '，共 ' + U.fmtMoney(cost) + '。可在车队页关闭「智能分配与自动购车」。' });
+    if (n) changed(g);
+    if (n) g.logEvent({ tag: '运营', title: '自动购车 ' + n + ' 列', desc: '智能分配后按购车优先级补车：' + parts.join('、') + '，共 ' + U.fmtMoney(cost) + '。可在车队页关闭「智能分配与自动购车」。' });
     return { n: n, cost: cost, limited: limited };
   };
   F.oldIds = function (g) {
@@ -1096,10 +1133,11 @@
       box.appendChild(h('div', { class: 'tbl-wrap' }, t));
       box.appendChild(h('div', { class: 'note' }, h('span', null, plan.left ? '车辆段可分配 ' + plan.moved + ' 列，剩 ' + plan.left + ' 列。' : '车辆段可分配 ' + plan.moved + ' 列。'), h('span', null, plan.unmet ? '分配后还差 ' + plan.unmet + ' 列。' : '分配后高峰运力够用。'), plan.left && plan.unmet ? h('span', null, '剩下的列车编组超过站台长度或速度不够，不能上线。') : null));
     }
-    if (fill.unavailable) box.appendChild(h('div', { class: 'note' }, '本年没有满足要求的车型'));
+    for (const row of fill.rows) box.appendChild(h('div', { class: 'small' }, row.x.name, ' · ', F.nameOf(row.m), ' × ' + row.n, ' · ', U.fmtMoney(row.cost)));
+    if (fill.unavailable) box.appendChild(h('div', { class: 'note' }, fill.missing.join('、'), ' · ', '本年没有满足要求的车型'));
     box.appendChild(h('div', { class: 'modal-actions' },
       h('button', { class: 'btn', onclick: function () { self.closeScreen(); } }, plan.needs.length ? '取消' : '完成'),
-      fill.rows.length ? h('button', { class: 'btn', disabled: g.econ.canAffordBuild(fill.cost) ? null : true, 'data-tip': g.econ.canAffordBuild(fill.cost) ? '缺的列车按推荐车型购买并配属' : '资金不足：需要 ' + U.fmtMoney(fill.cost), onclick: function () { confirm(true); } }, '分配并买够缺口（约 ' + U.fmtMoney(fill.cost) + '）') : null,
+      fill.rows.length && !fill.unavailable ? h('button', { class: 'btn', disabled: g.econ.canAffordBuild(fill.cost) ? null : true, 'data-tip': g.econ.canAffordBuild(fill.cost) ? '缺的列车按购车优先级购买并配属' : '资金不足：需要 ' + U.fmtMoney(fill.cost), onclick: function () { confirm(true); } }, '分配并买够缺口（约 ' + U.fmtMoney(fill.cost) + '）') : null,
       plan.moved ? h('button', { class: 'btn primary', onclick: function () { confirm(false); } }, ic('check', 14), '按此分配') : null));
     if (CM.I18n) CM.I18n.localize(box);
     this.openScreen(h('div', { class: 'card wide' }, this.cardHead('train', 'b-blue', '智能分配列车'), h('div', { class: 'note' }, '把车辆段的闲置列车分给高峰缺口最大的线路，手动调度的线路不参与。'), box), function () { self.closeScreen(); });
@@ -1107,7 +1145,7 @@
   // 购买列车（lid 为空时买入车辆段）
   UI.prototype.showTrainShop = function (lid, svc, svcName, maxCars) {
     const lineKmh = lid ? CM.Metro.lineKmh(this.g().net.lines[lid]) : 80, fast = function (m) { return lineKmh <= 80 || m.kmh >= lineKmh; };   // 高于 80 km/h 的线路只能用足够快的车型
-    const g = this.g(), self = this, y = g.clock.y, sys = lid ? CM.Metro.sysId(g.net.lines[lid]) : null, list = F.available(g.mapId, y, sys).filter(fast), soon = F.upcoming(g.mapId, y, sys).filter(fast), col = lineColor(g, lid);
+    const g = this.g(), self = this, y = g.clock.y, sys = lid ? CM.Metro.sysId(g.net.lines[lid]) : null, list = lid ? F.buyList(g, lineKmh, sys) : F.available(g.mapId, y), soon = F.upcoming(g.mapId, y, sys).filter(fast), col = lineColor(g, lid);
     let sel = list[0], cars = Math.min(maxCars, sel ? sel.max : 6), n = 1;
     const gap = function () { if (!lid) return F.allocPlan(g).unmet; const s = (F.lineInfo(g, lid) || []).find(function (x) { return x.id === svc; }); return s ? s.short : 0; };
     const box = h('div');
@@ -1195,6 +1233,51 @@
     draw();
     this.openScreen(h('div', { class: 'card wide' }, this.cardHead('route', 'b-blue', '调入列车 · ' + svcName), h('div', { class: 'note' }, '把车辆段的闲置列车或其他线路富余的列车调到这个交路，立即生效、不收费。'), box), function () { self.closeScreen(); self.rerenderPage(); });
   };
+  function purchaseSettings(ui, g) {
+    const systems = CFG.systems?.list || [null];
+    const body = h('div', { class: 'fo-order' });
+    const draw = function () {
+      body.replaceChildren();
+      for (const sys of systems) {
+        const list = F.buyList(g, 0, sys);
+        if (!list.length) continue;
+        const title = CFG.systems?.[sys]?.name || '地铁';
+        const apply = function (ids) {
+          F.setBuyOrder(g, sys, null, ids);
+          ui.markUnsaved(); ui.scheduleAutosave(); draw();
+          if (CM.I18n) CM.I18n.localize(body);
+        };
+        const custom = g.fleet.buyOrder?.[orderKey(sys)]?.length;
+        body.appendChild(h('div', { class: 'row' }, h('b', { class: 'grow' }, title),
+          h('button', { class: 'btn ghost sm', disabled: !custom, onclick: () => apply([]) }, '恢复默认排序')));
+        for (let i = 0; i < list.length; i++) {
+          const m = list[i];
+          const move = function (to, label, icon) {
+            return h('button', { class: 'btn sm ghost', disabled: to < 0 || to >= list.length || to === i,
+              'aria-label': label + ' · ' + F.shortOf(m), 'data-tip': label, onclick: function () {
+                const ids = list.map(v => v.id);
+                ids.splice(i, 1); ids.splice(to, 0, m.id); apply(ids);
+              } }, icon);
+          };
+          body.appendChild(h('div', { class: 'fo-unit', 'data-model': m.id },
+            h('b', { class: i ? 'muted' : 'good' }, String(i + 1)),
+            h('div', { class: 'grow' }, h('b', null, F.nameOf(m)), h('small', null,
+              m.kmh + ' km/h · ' + m.cap, ' ', '人/节', ' · ', U.fmtMoney(F.price(g, m, 1)), '/节')),
+            h('div', { class: 'row' }, move(0, '置顶', '⇈'), move(i - 1, '上移', '↑'), move(i + 1, '下移', '↓'))));
+        }
+      }
+      if (!body.childElementCount) body.appendChild(h('div', { class: 'note' }, '本年没有满足要求的车型'));
+    };
+    const details = h('details', { class: 'fo-priority', ontoggle: function () {
+      if (!this.isConnected) return;
+      if (ui.opsApp) ui.opsApp.orderOpen = this.open;
+      if (this.open && !body.childElementCount) { draw(); if (CM.I18n) CM.I18n.localize(body); }
+    } }, h('summary', null, '购车优先级'),
+      h('div', { class: 'note' }, '随线配车、智能补车和运营建议都先调入合适的闲车，再按下方顺序购买本线可用的第一款车型。未达速度要求或已停售的车型会跳过。'),
+      body);
+    if (ui.opsApp?.orderOpen) { details.open = true; draw(); }
+    return details;
+  }
   // 车队总览
   UI.prototype.page_fleet = function () {
     const g = this.g(), self = this, fl = g.fleet; if (!fl) return null;
@@ -1209,7 +1292,7 @@
     const oldBy = F.oldByLine(g);
     if (old) el.appendChild(h('div', { class: 'callout warn', style: { marginTop: '6px' } }, h('span', null, '超龄列车：' + F.oldText(g, oldBy) + '。运营与维护费用 ×1.25。'),
       h('button', { class: 'btn sm', style: { marginLeft: '8px' }, onclick: function () { const ids = F.oldIds(g), v = g.fleet.trains.filter(function (t) { return ids.indexOf(t.id) >= 0; }).reduce(function (a, t) { return a + F.residual(g, t); }, 0);
-        self.confirm('出售全部超龄列车', '出售 ' + ids.length + ' 列超龄列车，按残值回收约 ' + U.fmtMoney(v) + '。' + (fl.autoAlloc && fl.autoBuy === true ? '「智能分配与自动购车」打开着，下月初会按推荐车型补车。' : '出售后这些线路会缺车，可以买新车补上。'), '出售', function () { const r = F.sellOld(g); if (r.ok) { sfx('trainSell'); self.toast('已出售 ' + r.n + ' 列超龄列车，回收 ' + U.fmtMoney(r.value), 'good'); self.markUnsaved(); self.rerenderPage(); } });
+        self.confirm('出售全部超龄列车', '出售 ' + ids.length + ' 列超龄列车，按残值回收约 ' + U.fmtMoney(v) + '。' + (fl.autoAlloc && fl.autoBuy === true ? '「智能分配与自动购车」打开着，下月初会按购车优先级补车。' : '出售后这些线路会缺车，可以买新车补上。'), '出售', function () { const r = F.sellOld(g); if (r.ok) { sfx('trainSell'); self.toast('已出售 ' + r.n + ' 列超龄列车，回收 ' + U.fmtMoney(r.value), 'good'); self.markUnsaved(); self.rerenderPage(); } });
       } }, '一键出售超龄列车')));
     const tbl = h('table', { class: 'tbl' }, h('tr', null, h('th', null, '线路'), h('th', null, '配属'), h('th', null, '高峰需要'), h('th', null, '超龄'), h('th', null, '运营')));
     for (const lid of M_sort(Object.keys(g.net.lines))) {
@@ -1228,7 +1311,8 @@
         }, h('i')));
     };
     el.append(setting('autoAlloc', '每月自动分配闲置列车', '月初把车辆段的列车调给缺车的交路。手动调度的线路不参与。', allocOn, false),
-      setting('autoBuy', '缺车时自动购车', '开启智能分配后，按资金购买推荐车型补足缺口。', buyOn, !allocOn));
+      setting('autoBuy', '缺车时自动购车', '开启智能分配后，按购车优先级和可用资金补足缺口。', buyOn, !allocOn));
+    el.appendChild(purchaseSettings(self, g));
     if (!depot.length) el.appendChild(h('div', { class: 'note' }, '没有闲置列车。线路调整后没有归属的列车、从线路调回的列车和买入车辆段的列车停在这里。'));
     const refresh = function () { self.markUnsaved(); self.scheduleAutosave(); self.rerenderPage(); };
     for (const x of groupTrains(g, depot)) el.appendChild(h('div', { class: 'fo-unit' },

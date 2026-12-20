@@ -33,7 +33,14 @@ const evaluate=async exp=>{const r=await send('Runtime.evaluate',{expression:exp
 const until=async(exp,ms=120000)=>{const start=Date.now();while(Date.now()-start<ms){if(await evaluate(exp))return;await delay(150);}throw Error('Wait '+exp+' '+errors.join('\n'));};
 const screenshot=async(name)=>{if(output)await fs.writeFile(path.join(output,name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));};
 await send('Runtime.enable');await send('Page.enable');await send('Emulation.setFocusEmulationEnabled',{enabled:true});await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await send('Emulation.setTouchEmulationEnabled',{enabled:true});await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await until('!!window.CM?.ui&&!!document.querySelector(".start-menu")',30000).catch(e=>{throw Error([e.message,...errors.slice(0,2)].join('\n'))});
-if(process.env.CM_MAP_GESTURES){
+if(process.env.CM_STARTUP_ONLY){
+ const {checkStartup}=await import('./startup-browser-cases.mjs');
+ await checkStartup({evaluate,send,until});
+}else if(process.env.CM_GENERATE_PREVIEWS){
+ if(process.env.CM_TEST_DIST) throw Error('Generate previews in the source tree.');
+ const {generatePreviews}=await import('./map-previews.mjs');
+ await generatePreviews(evaluate, root);
+}else if(process.env.CM_MAP_GESTURES){
  const {checkGestures}=await import('./map-gesture-browser-cases.mjs');
  await checkGestures({evaluate,send,until});
 }else if(process.env.CM_V34_INTERCHANGE){

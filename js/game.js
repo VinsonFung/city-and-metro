@@ -260,7 +260,7 @@
     else if (o.type === 'done') { this.logEvent({ tag: '任务', title: '任务完成：' + t.title, desc: (t.desc ? t.desc + ' ' : '') + (this.econ.mode === 'challenge' ? '获得奖励拨款 ' + U.fmtMoney(t.reward) + '。' : '') }); this.emit('toast', { kind: 'good', text: '任务完成：' + t.title + '（任务 → 已完成 可查看详情）' }); }
     else if (o.type === 'failed') { this.logEvent({ tag: '任务', title: '任务未完成：' + t.title, desc: (t.fareWhy ? t.fareWhy + '。' : '') + (this.econ.mode !== 'challenge' ? '自由建造模式下无后果' : (t.kind === 'opt' ? '可选挑战：未来 6 个月满意度 −2，拨款不受影响' : (function () { const P = CM.Tasks.failPenalty(t); return '后果：未来 ' + P.months + ' 个月（含本月）拨款 ×' + P.factor + '，满意度 ' + P.sat; })())) }); this.emit('toast', { kind: 'bad', text: '任务未完成：' + t.title }); }
     else if (o.type === 'lapsed') { this.logEvent({ tag: '任务', title: '可选任务到期：' + t.title, desc: '这项任务要把地铁修进风景区，是可选的，未完成没有惩罚。' }); this.emit('toast', { kind: 'info', text: '可选任务到期：' + t.title }); }
-    else if (o.type === 'withdrawn') { this.logEvent({ tag: '任务', title: '任务撤销：' + t.title, desc: '设施已停用或当前无法接驳，任务取消，没有奖惩。' }); this.emit('toast', { kind: 'info', text: '任务撤销：' + t.title }); }
+    else if (o.type === 'withdrawn') { this.logEvent({ tag: '任务', title: '任务撤销：' + t.title, desc: (t.why || '设施已停用或当前无法接驳') + '，任务取消，没有奖惩。' }); this.emit('toast', { kind: 'info', text: '任务撤销：' + t.title }); }
     // 可选挑战（v2.3）：只提示，玩家在任务面板中决定是否接受
     else if (o.type === 'offer') { this.logEvent({ tag: '任务', title: '可选挑战：' + t.title, desc: (t.theme ? t.theme + '。' : '') + t.desc }); this.emit('toast', { kind: 'info', text: '新的可选挑战：' + t.title, offer: t.id }); }
   };
@@ -431,6 +431,27 @@
         base: res.base, draft: res.draft, roads: res.roads || [], roadsWorse: res.roadsWorse || [], lines: res.lines || [], stations: res.stations || [], lineLF: res.lineLF || [], hot: res.hot || [], induced: res.induced || null, cost: plan.cost || 0, summary: plan.summary || "", ops: CM.Impact ? CM.Impact.opsInputs(this, beforeC, this.compiled) : null };
       this.touch(); this.emit('trafficImpact');
     }, beforeC);
+  };
+  // 有结果才追加短时间片。切图、跳月、手势和旧任务都交回正常帧循环。
+  Game.prototype.resumeTraffic = function () {
+    const model = this.model, pending = this.pending;
+    if (this._trafficQueued || !model || model.retired || this.jumping || this.settlementError ||
+        CM.R?.interacting || CM.isLoading?.() || (!pending && !model.waitingForWorker)) return;
+    const epoch = model.epoch, prediction = model.predJob;
+    this._trafficQueued = true;
+    setTimeout(() => {
+      this._trafficQueued = false;
+      if (this !== CM.game || model !== this.model || model.retired || epoch !== model.epoch ||
+          pending !== this.pending || prediction !== model.predJob || this.jumping || this.settlementError ||
+          CM.R?.interacting || CM.isLoading?.() || globalThis.document?.hidden) return;
+      if (pending) { this.stepPending(3); return; }
+      if (!model.waitingForWorker || model.solving || model.refreshing) return;
+      try { model.step(2); }
+      catch (error) {
+        if (prediction) { model.cancelPredict(); this.invalidatePrediction(); }
+        else this.pending = this.rebuildSettlementTraffic(model.year);
+      }
+    }, 0);
   };
   Game.prototype.update = function (dt) {
     if (this.settlementError) return;
@@ -773,12 +794,12 @@
     ch.port1.onmessage = function () { const f = fn; fn = null; if (f) f(); };
     return function (f) { fn = f; ch.port2.postMessage(0); };
   })();
-  // 普通月结也用短任务主动让出主线程，无需等下一帧才继续。等待工作线程时由帧循环检查。
-  Game.prototype.stepPending = function () {
+  // 普通月结也用短任务主动让出主线程，无需等下一帧才继续。工作线程完成后可提前继续，帧循环保留超时检查。
+  Game.prototype.stepPending = function (limit = CFG.perf.jumpSliceMs) {
     const pending = this.pending;
     if (!pending || this.model.retired) return;
     const moving = !!CM.R?.interacting;
-    const start = performance.now(), slice = moving ? 3 : CFG.perf.jumpSliceMs;
+    const start = performance.now(), slice = moving ? 3 : limit;
     while (performance.now() - start < slice) {
       let result;
       try { result = pending.next(); }
@@ -1087,7 +1108,7 @@
       for (const dt of ['wd', 'we']) {
         const per = m.ctxs[dt].per, wt = dt === 'we' ? W.we : W.wd;
         for (let p = 0; p < per.length; p++) {
-          const P = per[p], h = m.pHours[p] * (p === 3 ? 0.9 : 1) * wt; if (!P.load || P.load.length !== net.nE) continue;
+          const P = per[p], h = m.pHours[p] * wt; if (!P.load || P.load.length !== net.nE) continue;
           for (let e = 0; e < net.nE; e++) {
             if (net.eType[e] !== 3 || net.eAux[e] < 0 || !(P.load[e] > 0)) continue;
             const tr = net.acc.transfers[net.eAux[e]]; if (!tr || !tr.legacy) continue;
@@ -1522,6 +1543,7 @@
         g.upgradeNote = (s.__backupFailed ? '存档已在内存中升级到 v' + CFG.GAME_VERSION + ' 交通模型；升级前备份未能建立（' + s.__backupFailed + '），不会自动保存，原存档保持不变' :
           '存档已升级到 v' + CFG.GAME_VERSION + ' 交通模型（升级前的原存档已另存为「升级前备份」，可在存档列表中载入或导出）') + (s.__mapMigratedFrom && !s.mapUpgrade?.zoneOnly ? '；地图范围同时扩展' : '');
       } else g.traffic = Object.assign({ v: CFG.TRAFFIC_MODEL }, s.traffic);
+      g.tasks.upgradeGoals(g);
       if (s.mapUpgrade && !s.mapUpgrade.displayOnly) g.traffic.until = Math.max(g.traffic.until || 0, g.ym() + 1);
       if (rulesUpgrade) {
         g.backupFailed = s.__backupFailed || null;

@@ -87,8 +87,8 @@
       }
       if (use.length) { steps.push({ type: 'move', ids: use, line: lid, svc: s.id }); moved += use.length; }
       if (short > 0) {
-        const m = F.recommend(g.mapId, y, s.rt.kmh, sys);
-        if (!F.available(g.mapId, y, sys).includes(m) || m.kmh < need) return { ok: false, text: '当前没有符合本线制式与速度要求的车型' };
+        const m = F.purchaseFor(g, s.rt);
+        if (!m) return { ok: false, text: '当前没有符合本线制式与速度要求的车型' };
         const cars = Math.min(s.rt.cars, m.max), each = F.price(g, m, cars, y);
         steps.push({ type: 'buy', line: lid, svc: s.id, model: m.id, cars: cars, n: short, name: F.shortOf(m) });
         cost += each * short; bought += short;

@@ -599,10 +599,11 @@
     const legRow = function (L) {
       let icon, title, sub;
       if (L.k === 'walk') { icon = h('span', { class: 'fk-walk', html: WALK }); title = L.to ? '步行到' + L.to + '站' : '步行到终点'; sub = Math.round(L.m) + ' 米'; }
+      else if (L.k === 'delay') { icon = ic('clock', 15); title = L.label; sub = L.st + ' · ' + '排队'; }
       else if (L.k === 'wait') { icon = ic('clock', 15); title = '在' + L.st + '站候车'; sub = L.label; }
       else if (L.k === 'ride') { icon = ic('metro', 15); title = '乘坐 ' + L.label; sub = L.from + ' → ' + L.to + ' · ' + L.stops + ' 站'; }
-      else { icon = ic('route', 15); title = L.inSt ? '在' + L.st + '站换乘' : L.passage ? '从' + L.st + '站经换乘通道到' + L.to + '站' : '从' + L.st + '站步行到' + L.to + '站换乘'; sub = L.inSt ? '站内通道' : Math.round(L.m || 0) + ' 米'; }
-      return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, fmtM(L.min) + ' 分钟'));
+      else { icon = ic('route', 15); title = L.inSt ? '在' + L.st + '站换乘' : L.passage ? '从' + L.st + '站经换乘通道到' + L.to + '站' : '从' + L.st + '站步行到' + L.to + '站换乘'; sub = L.inSt ? (L.label || '站内通道') : Math.round(L.m || 0) + ' 米'; }
+      return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, (L.k === 'xfer' || L.k === 'delay' ? U.fmtNum(L.min, 1) : fmtM(L.min)) + ' 分钟'));
     };
     // 四种方式的对比：最快的标「最快」，chosen 为这位市民实际选的方式
     const optList = function (P, chosen, noCar) {
@@ -688,9 +689,9 @@
     };
     // 地铁各段的分钟：彩色分段条 + 图例
     const segLegend = function (m) {
-      const parts = [['walk', '步行', m.walk], ['wait', '候车', m.wait], ['ride', '乘车', m.ride], ['xfer', '换乘', m.xfer]].filter(function (x) { return x[2] >= 0.5; });
+      const parts = [['walk', '步行', m.walk], ['wait', '候车', m.wait], ['delay', '换乘额外耗时', m.delay], ['ride', '乘车', m.ride], ['xfer', '换乘', m.xfer]].filter(function (x) { return x[2] >= (x[0] === 'delay' ? 0.05 : 0.5); });
       const r0 = m.legs.find(function (L) { return L.k === 'ride'; });
-      return h('div', { class: 'fk-segs' }, legBar(m), h('div', { class: 'fk-segl' }, parts.map(function (x) { return h('span', { class: 'k-' + x[0] }, h('i', x[0] === 'ride' && r0 ? { style: { background: r0.color } } : null), h('span', null, x[1]), ' ' + fmtM(x[2])); }), h('span', { class: 'grow' }), h('small', null, '分钟')));
+      return h('div', { class: 'fk-segs' }, legBar(m), h('div', { class: 'fk-segl' }, parts.map(function (x) { return h('span', { class: 'k-' + x[0] }, h('i', x[0] === 'ride' && r0 ? { style: { background: r0.color } } : null), h('span', null, x[1]), ' ' + (x[0] === 'xfer' || x[0] === 'delay' ? U.fmtNum(x[2], 1) : fmtM(x[2]))); }), h('span', { class: 'grow' }), h('small', null, '分钟')));
     };
     // 市民主页：他是谁、住哪、去哪；每天的路（路线条、地图、各段分钟、换乘步骤与四种方式对比）、孩子上学、历年通勤时间与他的动态
     const folkView = function () {
@@ -847,7 +848,7 @@
           if (P.share != null) res.appendChild(h('p', { class: 'nv-share' }, '这两个地方之间，约 ' + U.fmtPct(P.share, 0) + ' 的人会坐地铁，其余开车、坐公交或步行。'));
           res.appendChild(optList(P, null, false));
           if (P.metro) {
-            res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '地铁路线'), h('small', null, '步行 ' + fmtM(P.metro.walk) + ' · 候车 ' + fmtM(P.metro.wait) + ' · 乘车 ' + fmtM(P.metro.ride) + (P.metro.xfer > 0.05 ? ' · 换乘 ' + fmtM(P.metro.xfer) : '') + ' 分钟')));
+            res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '地铁路线'), h('small', null, '步行 ' + fmtM(P.metro.walk) + ' · 候车 ' + fmtM(P.metro.wait) + ' · 乘车 ' + fmtM(P.metro.ride) + (P.metro.xfer > 0.05 ? ' · 换乘 ' + U.fmtNum(P.metro.xfer, 1) : '') + (P.metro.delay >= 0.05 ? ' · 换乘额外耗时 ' + U.fmtNum(P.metro.delay, 1) : '') + ' 分钟')));
             res.appendChild(legBar(P.metro));
             res.appendChild(h('div', { class: 'nv-legs' }, P.metro.legs.map(legRow)));
           }

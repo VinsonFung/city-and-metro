@@ -265,6 +265,23 @@
   Fac.tourK = function (f, yr) { return (D.tourism ? U.interp(D.tourism, yr) : 1) * Fac.seasonK(yr) * (CM.Traits && CM.Traits.Arch ? CM.Traits.Arch.facK(f.id, yr) : 1); };
   // 旅游淡旺季（v3.8）：D.tourSeason 写 12 个月的游客倍数（全年平均约为 1），按当月取值；没有写的地图恒为 1。game.js trafficDue 在倍数明显变化的月份重算客流
   Fac.seasonK = function (yr) { const S = D.tourSeason; if (!S || S.length !== 12) return 1; return S[((Math.round((yr - Math.floor(yr)) * 12) % 12) + 12) % 12]; };
+  // 无街道接入时，客流模型和任务选址共用这条短途步行规则。返回步行距离（米），负值表示走不通。
+  Fac.localWalk = function (city, f, cells, x, y) {
+    const scale = CM.CFG.CELL_M;
+    const d = U.dist(x, y, f.x, f.y) * scale * 1.35 - Math.sqrt(cells.length) * scale * 0.5;
+    if (d > CM.CFG.walk.maxAccessM * 0.8) return -1;
+    // 只走到最近的场地格，避免把公园内部的湖误判成入口前的河道。
+    let ex = f.x, ey = f.y, best = Infinity;
+    for (const c of cells) {
+      const cx = c % city.W + 0.5, cy = Math.floor(c / city.W) + 0.5, q = U.dist(x, y, cx, cy);
+      if (q < best) { best = q; ex = cx; ey = cy; }
+    }
+    for (let t = 0.1; t < 0.95; t += 0.1) {
+      if (city.waterDistAt(x + (ex - x) * t, y + (ey - y) * t) < 0) return -1;
+    }
+    return Math.max(60, d);
+  };
+
   // 场地格：地标场地或以设施为中心、半径 r 的格（只取陆地）
   Fac.siteCells = function (f, city) {
     const out = [];

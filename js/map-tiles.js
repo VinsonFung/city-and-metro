@@ -82,7 +82,7 @@
         if (jobs.get(G) === job) {
           if (G.roads && G.roads.length !== index.counts.roads) return;
           loaded.set(G, index);
-          if (CM.GEO === G && CM.Geo?.ready) CM.Geo.init();
+          if (CM.GEO === G && G.water && CM.Geo?.ready) CM.Geo.init();
         }
       } catch (err) {
         console.warn('使用原始地图数据', m.id, err);

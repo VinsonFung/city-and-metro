@@ -69,11 +69,6 @@
     const thumb = mp && !bgOn ? CM.mapThumb(mapId, dark ? 'dark' : 'light') : null;
     if (thumb) this.stageBg(thumb);
     const L = this._ld = { goal: 0.02, disp: 0, cap: 0.08, done: false, t: performance.now(), t0: performance.now(), fill: fill, head: head, pct: pct, stage: stage, stops: track.querySelectorAll('.ld-stop'), at: stops };
-    if (mp && !bgOn && !thumb) {
-      CM.mapThumbAsync(mapId, dark ? 'dark' : 'light').then(function (src) {
-        if (src && self._ld === L && !L.done) self.stageBg(src);
-      });
-    }
     const still = CM.Settings.reducedMotion(), T = LD_T;
     const ease = function (x) { x = U.clamp(x, 0, 1); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };   // 三次缓入缓出
     const draw = function (e, u) { e.setAttribute('stroke-dashoffset', (1 - u).toFixed(4)); };

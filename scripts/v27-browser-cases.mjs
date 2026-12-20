@@ -320,7 +320,7 @@ export async function runV27Checks({evaluate:E,send,until,screenshot,delay,task,
  await E(`(async()=>{
   const id='tk',stub=CM.MAPS[id].geo,head=document.head,append=head.appendChild;
   if(CM.geoReady(id))throw Error('Tokyo unexpectedly resident');
-  head.appendChild=function(node){if(node.tagName==='SCRIPT'&&new URL(node.src).pathname.endsWith('/geo_tk.js')){queueMicrotask(()=>node.onerror());return node;}return append.call(this,node);};
+  head.appendChild=function(node){if(node.tagName==='SCRIPT'&&(node.src.startsWith('blob:')||new URL(node.src).pathname.endsWith('/geo_tk.js'))){queueMicrotask(()=>node.onerror());return node;}return append.call(this,node);};
   try{const first=CM.loadGeo(id);if(first!==CM.loadGeo(id))throw Error('Duplicate geography request');
    const outcomes=await Promise.allSettled([first]);if(outcomes[0].status!=='rejected')throw Error('Geography failure was ignored');
   }finally{head.appendChild=append;}

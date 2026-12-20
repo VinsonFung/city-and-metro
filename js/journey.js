@@ -87,12 +87,16 @@
     return { o: o, d: bt, edges: edges, gt: best, km: dkm[net.exits[bt.s]], tAct: ec.tAct, prm: prm, P: P };
   };
   const addPts = function (arr, seg) { for (let i = 0; i < seg.length; i++) { const p = seg[i]; if (arr.length) { const q = arr[arr.length - 1]; if (Math.abs(q[0] - p[0]) < 1e-6 && Math.abs(q[1] - p[1]) < 1e-6) continue; } arr.push([p[0], p[1]]); } };
-  // 路径拆成各段：walk 步行 / wait 候车 / ride 乘车 / xfer 换乘（inSt 站内通道，否则站外步行）
+  // 路径拆成各段：walk 步行 / wait 候车 / delay 换乘额外耗时 / ride 乘车 / xfer 换乘（inSt 站内通道，否则站外步行）
   const metroLegs = function (g, net, res, from, to) {
     const C = net.C, city = g.city, legs = [], tAct = res.tAct, name = function (k) { return C.stations[k].name; }, xy = function (k) { return [C.stations[k].x, C.stations[k].y]; };
     const o = res.o, win = walkPts(city, o, from.x, from.y); win.push(xy(o.s));
     legs.push({ k: 'walk', min: o.min, m: o.m, pts: win, to: name(o.s) });
     let ride = null, pre = 0, lastSt = o.s;
+    // 站内换乘用建设页的估计值。过关、通道排队等额外时间单列，下一班车的候车时间另算。
+    const delay = (minutes, st) => {
+      if (minutes >= 0.001) legs.push({ k: 'delay', st: name(st), min: minutes, label: '换乘额外耗时' });
+    };
     for (const e of res.edges) {
       const ty = net.eType[e], t = tAct[e];
       if (ty === 0) {
@@ -109,14 +113,24 @@
       } else if (ty === 1) {
         if (ride) { ride.min += t; legs.push(ride); lastSt = net.eSt[e]; ride = null; }
       } else if (ty === 4) {
-        if (ride) { legs.push(ride); ride = null; lastSt = net.eSt[e]; legs.push({ k: 'xfer', min: t, inSt: true, st: name(net.eSt[e]) }); }
+        if (ride) {
+          lastSt = net.eSt[e];
+          const next = C.routes[net.eRoute[e]].lineId;
+          const kind = ride.line === next ? null : CM.Metro.xferKind(C, lastSt, ride.line, next);
+          const walk = CM.Metro.xferWalk(kind);
+          const min = kind ? kind.min : res.prm.xpen;
+          legs.push(ride, { k: 'xfer', min, inSt: true, st: name(lastSt), label: kind?.label });
+          ride = null;
+          delay(t - walk, lastSt);
+        }
         else pre += t;   // 进站时去另一层站台的竖向通道
       } else if (ty === 3 || ty === 6) {
         if (ride) { legs.push(ride); ride = null; }
         const L = ty === 6 ? C.links[net.eAux[e]] : null;
         const b = net.eSt[e];
         if (L) lastSt = L.a === b ? L.b : L.a;
-        legs.push({ k: 'xfer', min: t, inSt: false, passage: ty === 6, st: name(lastSt), to: name(b), m: net.eWm[e], pts: [xy(lastSt), xy(b)] });
+        legs.push({ k: 'xfer', min: ty === 6 ? net.eT0[e] : t, inSt: false, passage: ty === 6, st: name(lastSt), to: name(b), m: net.eWm[e], pts: [xy(lastSt), xy(b)] });
+        if (ty === 6) delay(t - net.eT0[e], b);
         lastSt = b;
       }
     }
@@ -162,7 +176,7 @@
   };
 
   // 查询：from / to 为 { x, y }（格坐标）；opts.per 时段（0–3），opts.geom 是否计算开车路线
-  // 返回 { metro: { min, legs, walk, wait, ride, xfer, fare, km, xfers } | null, why, car: { min, park, cost, km, pts }, bus: { min, name }, walk: { min }, share, km }
+  // 返回 { metro: { min, legs, walk, wait, delay, ride, xfer, fare, km, xfers } | null, why, car: { min, park, cost, km, pts }, bus: { min, name }, walk: { min }, share, km }
   J.plan = function (g, from, to, opts) {
     opts = opts || {};
     const m = g.model, city = g.city, per = opts.per || 0, P = J.period(g, per);
@@ -197,7 +211,7 @@
       else {
         const legs = metroLegs(g, net, res, from, to), sum = function (k) { return legs.reduce(function (a, l) { return a + (l.k === k ? l.min : 0); }, 0); };
         const fare = CM.Model.fareAt(m.fare, res.km), walkMin = sum('walk'), xferMin = sum('xfer');
-        out.metro = { legs: legs, walk: walkMin, wait: sum('wait'), ride: sum('ride'), xfer: xferMin, fare: fare, km: res.km,
+        out.metro = { legs: legs, walk: walkMin, wait: sum('wait'), delay: sum('delay'), ride: sum('ride'), xfer: xferMin, fare: fare, km: res.km,
           xfers: legs.filter(function (l) { return l.k === 'ride'; }).length - 1, min: legs.reduce(function (a, l) { return a + l.min; }, 0), from: net.C.stations[res.o.s].name, to: net.C.stations[res.d.s].name };
         // 坐地铁的比例：与方式选择同一个 Logit（地铁广义费用含票价折合分钟，开车含停车与油费、混入背景交通；两端车站周边的乘车习惯）
         const vot = prm.vot, fareMin = CM.Model.fareMinAt ? CM.Model.fareMinAt(m.fare, res.km, y, vot) : 0;

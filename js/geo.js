@@ -52,8 +52,12 @@
   };
   // 解码结果按数据源缓存：切换地图时不必重新解码
   const cache = new Map();
-  Geo.forget = function (G) { if (Geo.src !== G) cache.delete(G); };
   const KEYS = ['names', 'water', 'waterLines', 'roads', 'streets', 'rail', 'parks', 'reserves', 'woods', 'admin', 'places', 'streetBk'];
+  // 菜单使用预制图片。解除当前城市的引用，让 releaseGeos 一并回收解码缓存。
+  Geo.detach = function () {
+    Geo.ready = false; Geo.src = Geo.index = null;
+    for (const key of KEYS) delete Geo[key];
+  };
   Geo.init = function (pack) {
     const index = pack || (CM.MapTiles && CM.MapTiles.get(CM.GEO)) || null;
     if (Geo.ready && Geo.src === CM.GEO && Geo.index === index) return Geo;

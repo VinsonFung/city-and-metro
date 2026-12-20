@@ -496,9 +496,11 @@
     const colors = mate ? [color, mate] : [color];
     let out = '<g transform="translate(' + cx.toFixed(2) + ' ' + cy.toFixed(2) + ') rotate(' + angle.toFixed(2) + ')">';
     for (let j = 0; j < colors.length; j++) {
-      const y = mate ? (j ? 4 : -4) : 0;
-      out += '<path d="M' + -length + ' ' + y + 'h' + (2 * length) + '" stroke="' + colors[j] + '" stroke-width="' + (mate ? 8 : 14) + '" stroke-opacity=".36" stroke-linecap="round"/>';
-      out += '<path d="M' + -length + ' ' + y + 'h' + (2 * length) + '" stroke="' + colors[j] + '" stroke-width="3"/>';
+      // 地理线路图和导出图共用同一组外、内、内、外轨道。
+      const track = y => 'M' + -length + ' ' + y + 'h' + (2 * length);
+      const y = j ? 2 : 6, path = mate ? track(-y) + track(y) : track(0);
+      out += '<path d="' + path + '" stroke="' + colors[j] + '" stroke-width="' + (mate ? 4 : 14) + '" stroke-opacity=".36" stroke-linecap="round"/>';
+      out += '<path d="' + path + '" stroke="' + colors[j] + '" stroke-width="' + (mate ? 2 : 3) + '"/>';
     }
     return out + '<circle fill="white" r="3.6" stroke="#263c51" stroke-opacity=".5" stroke-width=".9"/></g>';
   }

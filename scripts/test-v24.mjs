@@ -58,7 +58,7 @@ assert.equal(tasks.evaluate(t,g).cheap,true); assert.equal(tasks.evaluate(t,g).o
 tasks.monthly(g); assert.equal(t.samples.length,0); assert.equal(t.streak,0); assert.equal(tasks.done.length,0);
 assert.ok(!/NaN|Infinity/.test(t.progress.text),'No invalid empty-sample average in the UI');
 g.econ.fare = {mode:'flat',flat:10};
-for (let m = 2; m <= 4; m++) { g.clock.m = m; tasks.monthly(g); }
+for (let m = 2; m <= 4; m++) { g.clock.m = m; tasks.monthly(g); assert.equal(t.streak,m-1); }
 assert.equal(tasks.done.some(x => x.id === t.id),true,'Three valid-price months may complete the congestion task');
 assert.equal(C.Tasks.fareLevel({mode:'dist',flat:2,km0:4,step:2,inc:1,cap:4}),4);
 assert.equal(C.Tasks.fareCheap({type:'facShare',fare0:10}, {econ:{fare:{mode:'flat',flat:0}}}),true);
@@ -85,10 +85,10 @@ try {
   };
   let generated=generate();
   assert.equal(generated.type,'connect'); assert.equal(generated.anchors.length,2); assert.equal(generated.anchors[1].name,'线网端点');
-  facility.x=10; generated=generate(); assert.equal(generated.type,'facShare'); assert.equal(generated.target,.07); assert.equal(generated.fare0,10);
-  facility.x=4; generated=generate(); assert.equal(generated.target,.15);
+  facility.x=10; generated=generate(); assert.equal(generated.type,'facShare'); assert.equal(generated.target,.05); assert.equal(generated.fare0,10);
+  facility.x=4; generated=generate(); assert.equal(generated.target,.07);
   Object.assign(fixture.model,{Z:1,facDaily:null,fn:null,zPop:[5000],zJobs:[0],zCx:[4],zCy:[0],zoneCells:[[0]],zoneTraffic:()=>({carShare:.8,trips:1000}),zoneOpportunity:()=>100});
-  generated=generate(); assert.equal(generated.type,'zoneCong'); assert.ok(generated.start-generated.target>=.008 && generated.start-generated.target<=.03); assert.equal(generated.fare0,10);
+  generated=generate(); assert.equal(generated.type,'zoneCong'); assert.ok(generated.start-generated.target>=.005 && generated.start-generated.target<=.018); assert.equal(generated.fare0,10);
   fixture.model.zCx=[20]; assert.equal(generate(),null,'Distant congestion targets should not be issued');
 } finally { C.Tasks.facServable=oldServable; C.Tasks.facShareOf=oldShare; C.Eras.goals=oldGoals; }
 console.log('PASS generated remote connections, medium/near facility goals and nearby congestion targets');

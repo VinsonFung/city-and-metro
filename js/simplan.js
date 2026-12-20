@@ -25,9 +25,9 @@
   // 大型活动：venues 可用的场馆类别；months 持续月数；mon 开幕月份；visit 每天观众人次 [占全城人口比例, 下限, 上限]；
   // target 观众乘地铁的比例目标；lead 宣布到开幕的月数；grant 筹办期间拨款倍数
   const EVENTS = {
-    games: { suf: '国际运动会', w: 4, venues: ['stadium'], months: 1, mon: [8, 9, 10, 11], visit: [0.01, 60000, 220000], target: 0.35, reward: 2, lead: [36, 48], grant: 1.06 },
-    expo: { suf: '国际博览会', w: 3, venues: ['venue'], months: 3, mon: [5], visit: [0.006, 40000, 150000], target: 0.3, reward: 2.5, lead: [42, 54], grant: 1.06 },
-    music: { suf: '国际音乐节', w: 3, venues: ['stadium', 'park'], months: 1, mon: [7, 10], visit: [0.003, 25000, 70000], target: 0.3, reward: 1, lead: [24, 36], grant: 1 },
+    games: { suf: '国际运动会', w: 4, venues: ['stadium'], months: 1, mon: [8, 9, 10, 11], visit: [0.01, 60000, 220000], target: 0.12, reward: 2, lead: [36, 48], grant: 1.06 },
+    expo: { suf: '国际博览会', w: 3, venues: ['venue'], months: 3, mon: [5], visit: [0.006, 40000, 150000], target: 0.12, reward: 2.5, lead: [42, 54], grant: 1.06 },
+    music: { suf: '国际音乐节', w: 3, venues: ['stadium', 'park'], months: 1, mon: [7, 10], visit: [0.003, 25000, 70000], target: 0.10, reward: 1, lead: [24, 36], grant: 1 },
   };
   // 节奏：首个项目 / 活动在进入模拟阶段后几个月公布；之后每隔 every 个月；同时在建的项目不超过 projMax；选不到地点时 retry 个月后再试；
   // sep 与其他项目、活动场馆的最小距离（格）

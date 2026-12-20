@@ -261,7 +261,8 @@
         end();
         if (!prev) CM.MenuBg.run(true);
         if (e && e.code === 'LOAD_TIMEOUT') for (const pool of [CM.SkimPool, CM.OdPool, CM.CarPool, CM.DemandPool]) if (pool) pool.fail('载入计算长时间未响应');
-        CM.useMap(job.mapId || 'gz');
+        if (prev) CM.useMap(job.mapId);
+        else CM.useMenuMap();
         CM.releaseGeos();
         if (prev && CM.game === prev) {
           if (prev.model) prev.model.retired = job.prevRetired;
@@ -314,7 +315,7 @@
     if (CM.CityLink) CM.CityLink.clear();
     if (CM.Follow) CM.Follow.stop(true);
     if (CM.Tutorial) CM.Tutorial.detach();
-    CM.useMap('gz');   // 开始界面背景是广州
+    CM.useMenuMap();
     CM.releaseGeos();
     ui.closeSearch();
     if (CM.NetMap) CM.NetMap.close();
@@ -389,7 +390,7 @@
     // 静止画面降频（v2.5 性能）：暂停、没有操作、没有待补的地图块和动画时每 6 帧才重绘一次，把 CPU 与 GPU 省下来
     const still = !hold && isStill(g, t);
     idleN = still ? idleN + 1 : 0;
-    const paint = !hold && (!still || idleN % 6 === 0);
+    const paint = !hold && (!still || idleN % (ui.roadFlow?.animate ? 2 : 6) === 0);
     if (paint) { lastTimePaint = t; try { R.render(dt, ui); if (!R.scenePaused && !R.contextLost) recordPaint(t); } catch (e) { R.suspendScene(e); } }
     // 界面与环境音是低优先级任务：镜头移动时约 20 次/秒，其余时间每帧（dt 累计，不丢时间）
     uiDt += dt;
@@ -431,5 +432,4 @@
   CM.Save.init().then(startMenu, startMenu).catch(e => {
     console.error(e); window.dispatchEvent(new Event('metro-failed'));
   });
-  setTimeout(function () { if (CM.prewarmThumbs) CM.prewarmThumbs(document.documentElement.dataset.theme); }, 1500);
 })(window.CM);

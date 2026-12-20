@@ -18,6 +18,17 @@ export async function geoIndex(root, write = false) {
     const integrity = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
     index[id] = { file, integrity, proj: G.proj, names: G.names || [], places: G.places || [], count: { water: G.water.length, roads: G.roads.length } };
   }
+  // 只把小图的内容指纹放进入口索引。构建时校验两套预览，避免缺图时回退到下载城市。
+  const previews = {};
+  for (const id of ['tutorial', ...Object.keys(index)]) {
+    previews[id] = {};
+    for (const theme of ['light', 'dark']) {
+      const file = 'img/previews/' + id + '-' + theme + '.webp';
+      const b = await readFile(path.join(root, file));
+      if (b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WEBP') throw Error('无效的地图预览：' + file);
+      previews[id][theme] = file + '?v=' + createHash('sha256').update(b).digest('hex').slice(0, 16);
+    }
+  }
   const tiles = {};
   for (const id of tileMaps) {
     const geo = createHash('sha256').update(await readFile(path.join(root, 'js', 'geo_' + id + '.js'))).digest('hex');
@@ -26,11 +37,11 @@ export async function geoIndex(root, write = false) {
   const output = "'use strict';\n// 由 scripts/geo-index.mjs 根据各城市地理数据生成。\n" +
     '(function (CM) {\n  const geos = CM.GEOS = CM.GEOS || {};\n  const index = {\n' +
     Object.entries(index).map(([id, geo]) => '    ' + id + ': ' + JSON.stringify(geo)).join(',\n') +
-    '\n  };\n  CM.TILE_SOURCES = ' + JSON.stringify(tiles) + ';\n  for (const id in index) if (!geos[id]) geos[id] = index[id];\n})(window.CM);\n';
+    '\n  };\n  CM.TILE_SOURCES = ' + JSON.stringify(tiles) + ';\n  CM.MAP_PREVIEWS = ' + JSON.stringify(previews) + ';\n  for (const id in index) if (!geos[id]) geos[id] = index[id];\n  CM.GEO = geos.gz;\n})(window.CM);\n';
   if (write) {
     const c = vm.createContext({ console, performance, btoa, atob, TextEncoder, TextDecoder });
     c.window = c;
-    for (const [, file] of html.matchAll(/<script src="(js\/(?:util|config|geo_gz|geo|geo-index|map-tiles|data_\w+|traits|maps)\.js)">/g)) {
+    for (const [, file] of html.matchAll(/<script src="(js\/(?:util|config|geo|geo-index|map-tiles|data_\w+|traits|maps)\.js)">/g)) {
       vm.runInContext(file === 'js/geo-index.js' ? output : await readFile(path.join(root, file), 'utf8'), c, { filename: file });
     }
     await prepareMapTiles(c.CM, root, false);

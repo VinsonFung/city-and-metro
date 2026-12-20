@@ -8,7 +8,7 @@
 // 原范围的要素不变（新格网的原点不变），新条带取 2026 年 11 月 2 日的 OSM 数据（广州、佛山数据包），按原投影生成后在接缝处拼接；
 // 虎门大桥以南的伶仃洋北端按 OSM 海岸线（natural=coastline，2026 年 12 月 9 日 Overpass 数据）还原海面
 (function (CM) {
-  CM.GEO = (CM.GEOS = CM.GEOS || {}).gz = {"proj":{"lon0":112.9412109375,"lat0":23.422674943566548,"kx":409.6,"ky":443},"water":[[0,"oskS{{JXDBd@ET?TKh@FTGf@ENOFAEI@AGHU?wALi@"],
+  (CM.GEOS = CM.GEOS || {}).gz = {"proj":{"lon0":112.9412109375,"lat0":23.422674943566548,"kx":409.6,"ky":443},"water":[[0,"oskS{{JXDBd@ET?TKh@FTGf@ENOFAEI@AGHU?wALi@"],
 [0,"owwSkiJ?ETG@FITDNCNE?CCCQDKAK"],
 [0,"o_uLiiKGDaCeDEB`CfDoCpD_@PONMZWdAoAf@DNRAhAm@PcAZm@B?O`@H\\Z{@PYzB_DVQ"],
 [1,"oc`RcgJX`@aA~A?j@SBWXMGGu@UFSTQj@EFIECMSAe@RGLKIu@IKBILWJWTa@N_@FQFQPATED[DKISCYLMLYRo@GY@MDYPWBGD@DcAz@YDOLg@BIJDLANW^UMB[IOQMDMc@MMURuAPBEb@@PBLFHF@XSxBe@l@[f@g@VCBQFAl@gADYCQQ]WMO?MBEAKSC@EAAMPA?INFNEN]LwAHAl@s@YxAFp@E`@RRHXd@Lt@A|@QR_@RQBMFK@Qp@OAKRGDId@YjAORFJEXh@[L@FJ?RIN@^Rf@JTCNKFS"],

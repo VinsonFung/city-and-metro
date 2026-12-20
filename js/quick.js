@@ -148,6 +148,13 @@
     if (!at) return;
     // 跟着对象画面上的高度（高架车站、线路在 3D 中位于桥面），2D / 2.5D 下按钮条都贴着同一个对象（v2.3）
     const ob = cur.kind === 'station' ? n.stations[cur.id] : n.segments[cur.id];
+    // 建设页已经提供操作，收起浮条以免挡住并排站台和内外轨。关闭面板后自动恢复。
+    const page = ui.stack[ui.stack.length - 1];
+    if (cur.kind === 'station' && page?.kind === 'station' && page.id === cur.id &&
+        !ui.right.classList.contains('closed') && (ui._tab?.station === 'build' || !g.net.stations[cur.id]) &&
+        !pop && !menu && (ob?.xp || R._platHits?.some(h => h.id === cur.id))) {
+      bar.classList.add('hidden'); return;
+    }
     const p = R.P(at[0], at[1], ob ? R.trackH(ob.type) : 0), z = zoom();
     const w = bar.offsetWidth * z || 260, hh = bar.offsetHeight * z || 40;
     let x = p.x - w / 2, y = p.y - hh - 26;

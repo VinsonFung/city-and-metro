@@ -1,0 +1,195 @@
+import fs from 'node:fs';import vm from 'node:vm';import path from 'node:path';import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const mem=new Map(), env=vm.createContext({console, MessageChannel, performance, crypto:globalThis.crypto, atob,btoa,TextEncoder,TextDecoder, setTimeout,clearTimeout, setInterval:()=>0, navigator:{hardwareConcurrency:3,deviceMemory:4},matchMedia:()=>({matches:false}),localStorage:{getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v)),removeItem:k=>mem.delete(k)}});
+env.window=env;
+const read=f=>fs.readFileSync(path.join(root,f),'utf8');
+const load=f=>vm.runInContext(read(f),env,{filename:f});
+for (const [,file,attrs] of read('index.html').matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"([^>]*)>/g)) {
+ if(attrs.includes('application/city-metro-geo'))continue;
+ load(file);if(file==='js/save.js')break;
+}
+const C=env.CM, M=C.Metro;
+C.UI=function(){};
+for(const f of ['settings','corp','fleet','takeover'])load('js/'+f+'.js');
+
+const T = C.Tasks, U = C.U;
+const copy = o => JSON.parse(JSON.stringify(o));
+const where = a => Array.isArray(a) ? { ...T.placeOf(a[0]), name: a[0], r: a[1] || 3 } : a;
+const requested = process.argv.slice(2).filter(a => !a.startsWith('--'));
+let checked = 0, routes = 0, cities = 0, projects = 0, facilities = 0;
+function open(id) {
+  if (!C.geoReady(id)) {
+    load('js/geo_' + id + '.js');
+    Object.assign(C.MAPS[id].geo, C.GEOS[id]);
+    C.GEOS[id] = C.MAPS[id].geo;
+  }
+  C.useMap(id);
+}
+function site(city, a, avoid) {
+  const valid = (x, y) => (!avoid || Math.hypot(x - avoid.x, y - avoid.y) > avoid.r)
+    && Math.hypot(x - a.x, y - a.y) <= a.r && M.checkSite(city, x, y, 'underground').ok;
+  if (valid(a.x, a.y)) return a;
+  for (let j = Math.floor(a.y - a.r); j <= a.y + a.r; j++) {
+    for (let i = Math.floor(a.x - a.r); i <= a.x + a.r; i++) {
+      if (valid(i + .5, j + .5)) return { x: i + .5, y: j + .5 };
+    }
+  }
+}
+// A separate route per leg verifies that riders can change trains.
+function checkLink(g, anchors, avoid, label) {
+  const stations = anchors.map(a => site(g.city, a, avoid));
+  assert.ok(stations.every(Boolean), label + ' has an unreachable stop: ' + anchors.filter((_, i) => !stations[i]).map(a => a.name));
+  const compiled = { stations, serviced: stations.map(() => 1), routes: [] };
+  const target = { type: 'connect', anchors, avoid };
+  const sim = { ...g, compiled };
+  assert.ok(!g.tasks.evaluate(target, { ...sim, compiled: { ...compiled, serviced: stations.map(() => 0) } }).ok, label);
+  for (let i = 1; i < stations.length; i++) compiled.routes.push({ stIdx: [i-1, i] });
+  assert.ok(g.tasks.evaluate(target, sim).ok, label);
+  routes++;
+}
+
+function checkRestore() {
+  open('hz');
+  const game = C.Game.create({ mode: 'challenge', seed: 20000101 });
+  const y = game.clock.y, saved = copy(game.serialize());
+  const source = C.DATA.histTasks.find(t => t.id === 'hz1');
+  const original = copy(source);
+  const historic = { ...original, type: 'combo', kind: 'hist', status: 'active', issuedAt: [y, 1], deadline: [y, 2],
+    reward: 12345, progress: { ok: false, value: 0 }, parts: [
+      { type: 'direct', core: true }, { type: 'lineRiders', target: 9000 }] };
+  const old = { ...historic, id: 'already-paid', status: 'done', closedAt: [y, 1] };
+  const oldFailures = { ...historic, id: 'ended', status: 'failed', closedAt: [y, 1] };
+  const coverage = { ...copy(C.DATA.histTasks.find(t => t.type === 'coverage')), kind: 'hist', status: 'active',
+    type: 'combo', parts: [{ type: 'coverage', core: true, target: .25 }, { type: 'facShare', fac: 'gone' }], issuedAt: [y, 1] };
+  saved.tasks.active = [historic, coverage];
+  saved.tasks.done = [old];
+  saved.tasks.failed = [oldFailures];
+  const restored = C.Game.restore(copy(saved));
+  const [a, b] = restored.tasks.active;
+  assert.equal(a.type, 'connect');
+  assert.equal(a.reward, 12345);
+  assert.ok(!a.parts && a.deadline[0] > y);
+  assert.equal(b.type, 'coverage');
+  assert.equal(b.target, .03);
+  assert.ok(b.desc.includes('3%') && !b.desc.includes('25%'));
+  assert.equal(restored.econ.funds, game.econ.funds);
+  assert.deepEqual(copy(restored.tasks.done), [old]);
+  assert.deepEqual(copy(restored.tasks.failed), [oldFailures]);
+  const next = C.Game.restore(copy(restored.serialize()));
+  assert.deepEqual(copy(next.tasks.active), copy(restored.tasks.active));
+  assert.ok(!next.tasks.localProject({ ...next, noTasks: true }));
+  assert.equal(next.tasks.monthly(Object.assign(next, { noTasks: true })).length, 0);
+  next.noTasks = false;
+  const set = next.tasks, target = set.active[0], stations = target.anchors;
+  const sim = { compiled: { stations, serviced: [1,1,1], routes: [{stIdx:[0,1]}] },
+    model: { net:null }, clock: next.clock, econ: next.econ, ym: () => next.ym() };
+  const reward = sim.econ.cur.reward || 0;
+  assert.equal(set.quickCheck(sim).length, 0);
+  assert.ok(target.progress.hits.every(Boolean) && !target.progress.ok);
+  sim.compiled.routes.push({stIdx:[1,2]});
+  assert.equal(set.quickCheck(sim).length, 1);
+  assert.equal(set.quickCheck(sim).length, 0);
+  assert.equal(sim.econ.cur.reward - reward, target.reward);
+  const retired = { type: 'stationCrowd', id: 'lost', kind: 'dyn', title: 'Removed', station: 'gone', issuedAt:[y,1], deadline:[y,1] };
+  set.active = [retired]; set.offerMonthly = () => []; set.nextDyn = next.ym() + 99;
+  const prior = JSON.stringify(next.econ.mods);
+  assert.ok(set.monthly(next).some(o => o.type === 'withdrawn' && o.task === retired));
+  assert.equal(JSON.stringify(next.econ.mods), prior);
+  console.log('PASS active-only save migration, fixed deadlines, disconnected and transfer networks, one-time rewards and cancelled targets');
+}
+function checkMonths() {
+  open('tutorial');
+  const game = C.Game.create({ mode: 'free', tutorial: true, seed: 20000101 });
+  const y = game.clock.y, tasks = game.tasks = new T();
+  const t = { id:'3-month', kind:'dyn', type:'zoneCong', metric:'carShare', title:'Traffic', zone:0,
+    start:.8, target:.6, sustain:3, samples:[], deadline:[y+2,1], issuedAt:[y,1], fare0:10 };
+  tasks.active=[t]; tasks.nextDyn=game.ym()+99; tasks.offerMonthly=()=>[];
+  game.model.trafficReady = game.model.trafficVerified = () => true;
+  game.model.zoneTraffic = () => ({ carShare: .55 });
+  for (let m = 1; m <= 4; m++) {
+    game.clock.m = m;
+    game.econ.fare = {mode:'flat',flat:m===1?1:10};
+    tasks.monthly(game); tasks.monthly(game);
+    assert.equal(t.streak,m-1);
+    assert.equal(t.samples.length,m-1);
+    assert.equal(tasks.done.length,m===4?1:0);
+    assert.ok(!/NaN|Infinity/.test(t.progress.text));
+  }
+  console.log('PASS three valid months, no duplicate samples and no discount credit');
+}
+
+if (process.argv.includes('--regression')) {
+  checkRestore();
+  checkMonths();
+  process.exit(0);
+}
+for (const id of requested.length ? requested : Object.keys(C.MAPS)) {
+  open(id);
+  const D = C.DATA, year = C.CFG.START.y, city = new C.City(), tasks = new T();
+  city.generate(year * 10000 + 101, year);
+  const g = { city, tasks, mapId: id, clock: { y: year, m: 1, d: 1 }, ym() { return U.ymIndex(this.clock.y, this.clock.m); },
+    econ: new C.Economy('challenge', year, 1), model: { net: null, trafficReady: () => true },
+    compiled: { stations: [], serviced: [], routes: [] } };
+  const local = T.cityMissions(g);
+  if (id === 'tutorial') { assert.equal(local.length, 0); continue; }
+  cities++;
+  assert.equal(local.length, 2, id);
+  assert.equal(new Set(local.map(t => t.cityId)).size, 2);
+  for (const t of local) {
+    assert.ok(C.I18N_EN[t.title] && C.I18N_EN[t.desc], id + ' missing translation');
+    const oldLinks = [...D.histTasks, ...(D.dynTasks || []), ...C.Eras.goals()].filter(o => o.anchors?.length === 2);
+    assert.ok(!oldLinks.some(o => T.sameAnchors(t.anchors, o.anchors) === 2), id + ' duplicate mission');
+  }
+  for (const t of local) {
+    assert.ok(T.anchorsOpenBy(g, t.anchors, g.ym()), id + ': ' + t.title);
+    assert.equal(tasks.evaluate(t, g).ok, false, id);
+    if (t.type === 'connect') checkLink(g, t.anchors, null, id + ' ' + t.title);
+    else assert.ok(t.type === 'hub' && t.lines === 2 && site(city, t.anchors[0]));
+    projects++;
+  }
+  // The game postpones locked destinations. Check each radius individually on the developed map.
+  const mature = new C.City(); mature.generate(year * 10000 + 101, 2045);
+  g.city = mature;
+  const scenarios = D.scenarios || [], events = (D.events || []).map(e => e.task).filter(Boolean);
+  for (const spec of [...D.histTasks, ...(D.dynTasks || []), ...C.Eras.goals(), ...events, ...scenarios]) {
+    checked++;
+    const before = JSON.stringify(spec), label = id + '/' + spec.id;
+    const t = copy(T.withPlan(g, spec));
+    assert.equal(JSON.stringify(spec), before, label);
+    assert.ok(t.desc && t.title, label);
+    const anchors = (t.anchors || []).map(where);
+    if (spec.type === 'connect' || spec.type === 'budgetConnect') {
+      assert.ok(anchors.length && anchors.every(a => Number.isFinite(a.x) && a.r > 0), label);
+      assert.ok(T.anchorsOpenBy(g, anchors, g.ym()), label);
+      assert.ok(Number.isFinite(T.buildMonths(anchors)), label);
+      checkLink(g, anchors, t.avoid || t.parts?.[0]?.avoid, label);
+      if (spec.type === 'connect') assert.equal(t.type, 'connect', label);
+      else assert.ok(t.budgetX >= 1.55 && T.estimateLink(g, anchors) > 0, label);
+    }
+    for (const p of [t, ...(t.parts || [])]) {
+      if (p.regions) for (const region of p.regions) assert.ok(mature.regions.some(r => r.id === region), label + ': ' + region);
+      if (p.at) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y), label);
+      if (p.fac) {
+        const f = C.Fac.taskTarget ? C.Fac.taskTarget(p.fac) : C.Fac.byId(p.fac);
+        assert.ok(f, label + ': ' + p.fac);
+        if (p.type === 'eventShare') assert.ok(f.close > f.open, label);
+        if (p.type === 'facShare' && !f.ext) assert.ok(T.facServable(mature, f), label + ' facility access');
+        facilities++;
+      }
+    }
+    if (t.type === 'coverage' || t.type === 'regionCov' || t.type === 'facShare' || t.type === 'eventShare') {
+      const original = t.target;
+      const hist = !!spec.appear;
+      Object.assign(t, { kind: hist ? 'hist' : 'dyn', cityId: hist ? undefined : spec.id, issuedAt: [year, 1], deadline: t.deadline || [year+3, 1] });
+      T.prepare(t, g, true);
+      assert.ok(t.target > 0 && t.target <= original, label);
+      assert.ok(t.desc.includes(U.fmtPct(t.target, 0)), label + ' ' + t.desc);
+      const fixed = JSON.stringify(t); T.prepare(t, g);
+      assert.equal(JSON.stringify(t), fixed, label);
+    }
+  }
+  console.log('PASS', id, local.map(t => t.title).join(' / '));
+}
+console.log({ cities, projects, checked, routes, facilities });
+process.exit(0);
