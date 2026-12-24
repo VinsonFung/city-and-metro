@@ -237,7 +237,7 @@
     landmarks: [
       Object.assign(at(22.2951, 114.1719), { id: 'hk_pen', name: '半岛酒店', w: 90, d: 70, year: 1928, kind: 'colonial' }),
       Object.assign(at(22.2830, 114.1371), { id: 'hk_hku', name: '香港大学', w: 600, d: 400, year: 1912, kind: 'campus' }),
-      Object.assign(at(22.2719, 114.1932), { id: 'hk_stad', name: '香港大球场', w: 260, d: 200, year: 1955, kind: 'stadium' }),
+      Object.assign(at(22.27318, 114.18895), { id: 'hk_stad', name: '香港大球场', w: 260, d: 200, year: 1955, kind: 'stadium' }),
       Object.assign(at(22.3028, 114.1817), { id: 'hk_hhs', name: '红磡火车站', w: 260, d: 140, year: 1975, kind: 'rail' }),
       Object.assign(at(22.4006, 114.2032), { id: 'hk_stra', name: '沙田马场', w: 900, d: 500, rot: 20, year: 1978, kind: 'stadium' }),
       Object.assign(at(22.3013, 114.1817), { id: 'hk_col', name: '香港体育馆（红磡）', w: 120, d: 120, year: 1983, kind: 'stadium' }),

@@ -43,6 +43,12 @@ if(process.env.CM_STARTUP_ONLY){
 }else if(process.env.CM_MAP_GESTURES){
  const {checkGestures}=await import('./map-gesture-browser-cases.mjs');
  await checkGestures({evaluate,send,until});
+}else if(process.env.CM_V36_ONLY){
+ const {checkCities}=await import('./v36-browser-cases.mjs');
+ await checkCities({evaluate,until});
+}else if(process.env.CM_V35_ONLY){
+ const {checkCities}=await import('./v35-browser-cases.mjs');
+ await checkCities({evaluate,until});
 }else if(process.env.CM_V34_INTERCHANGE){
  const {checkInterchange}=await import('./v34-interchange-browser-cases.mjs');
  await checkInterchange({evaluate,send,until,delay,errors,screenshot});

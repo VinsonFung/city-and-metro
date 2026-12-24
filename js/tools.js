@@ -367,8 +367,13 @@
       }
       cx = S.x; cy = S.y;
     }
-    const chk = S ? { ok: true } : M.checkSite(g.city, cx, cy, this.buildType, this.siteOpt());
+    const cross = !S && this.tool === 'line' && this.intercityPlan({ x: cx, y: cy });
+    const chk = cross ? { ok: !cross.error, msg: cross.error } : S ? { ok: true } : M.checkSite(g.city, cx, cy, this.buildType, this.siteOpt());
     Object.assign(d, { c: { x: cx, y: cy }, a: a, pl: pl, cars: cars, half: half, snapSt: snapSt || null, ok: chk.ok });
+    if (cross) {
+      this.hint = { title: '建设跨城连接', lines: [cross.error || '松开后确认市界接驳位置'], bad: !chk.ok };
+      this.ui.setTooltip(this.hint, sx, sy); return;
+    }
     const lines = [], head = Math.round(((a / deg) % 180 + 180) % 180);
     if (S && this.tool !== 'line') lines.push('这里已有车站（车站最小间距 ' + CFG.metro.minSpacingM + ' m），松开选中这座车站');
     else if (S) {
@@ -401,8 +406,10 @@
       if (wasDrawing) this.platDir = null;
       return;
     }
-    const chk = this.siteCheck(w);
-    if (!chk.ok) { ui.toast('不能在此建站：' + chk.msg, 'bad'); return; }
+    if (this.tool !== 'line') {
+      const chk = this.siteCheck(w);
+      if (!chk.ok) { ui.toast('不能在此建站：' + chk.msg, 'bad'); return; }
+    }
     this.platOpts = { pl: d.pl, ax: d.a };
     try {
       if (this.tool === 'line') this.lineClick(w, null, null, false, false);
@@ -790,7 +797,14 @@
     const q = R.P(x, y, h), w = tag(ctx, q.x, q.y + 22, name, bad ? 'rgba(214,48,49,0.92)' : 'rgba(31,42,58,0.88)');
     this.tagRect = { x0: q.x - w / 2 - 4, y0: q.y + 7, x1: q.x + w / 2 + 4, y1: q.y + 37 };   // 悬停提示避开这块（UI.placeTip）
   };
+  Tools.prototype.intercityPlan = function (w, st, seg, mod, bend) {
+    if (!CM.DATA.cityLink?.frontier || st || seg || mod || bend || w.intercity || w.portal) return null;
+    const net = this.net();
+    return CM.CityLink.plan(this.game(), net, net.stations[this.chain], this.bends, w, this.buildType, this.siteOpt(), Math.max(0.18, Math.min(1.2, 12 / (this.R.z || 12))));
+  };
   Tools.prototype.linePreviewTip = function (w, st, seg, mod, bend) {
+    const cross = this.intercityPlan(w, st, seg, mod, bend);
+    if (cross) return { title: '建设跨城连接', lines: [cross.error || ('点击在市界接驳' + CM.DATA.cityLink.name + (cross.linked ? '，已对准邻城接驳点' : ''))] };
     if (bend) return this.chain ? { title: '添加转弯点', lines: ['点击放置转弯点，再连接下一站或虚拟节点'] } : { title: '请先选择或放置起点车站，再添加转弯点', lines: [] };
     const g = this.game(), net = this.net();
     if (!this.chain) {
@@ -1016,8 +1030,24 @@
   Tools.prototype.lineClick = function (w, st, seg, mod, bend) {
     const g = this.game(), ui = this.ui, self = this;
     this.fitSysType();   // 制式限定建设方式（v3.6）
-    const opts = this.stationOpts(w);
     this.syncDraft();
+    const cross = this.intercityPlan(w, st, seg, mod, bend);
+    if (cross) {
+      if (cross.error) { ui.toast(cross.error, 'info'); return; }
+      const name = CM.DATA.cityLink.name, chain = this.chain, platform = this.platOpts;
+      ui.confirm('建设跨城连接', (cross.linked ? '已对准' + name + '的接驳点。' : '') +
+        (cross.existing ? '沿用接驳站「' + cross.existing.name + '」。' : '在市界本侧设接驳站，按普通车站和实际轨道计费。') +
+        '确认建设并开通后可承接往返' + name + '的客流。两城独立运营。', '加入草案', function () {
+        if (self.game() !== g || self.chain !== chain || !CM.CityLink.enabled(g)) return;
+        self.bends = self.bends.slice(0, cross.n);
+        const prior = self.platOpts;
+        try { self.platOpts = platform; self.lineClick(cross.site, cross.existing?.id || null, null, false, false); }
+        finally { self.platOpts = prior; }
+      }, false, 'bridge');
+      return;
+    }
+    const opts = this.stationOpts(w);
+    if (w.intercity) opts.intercity = w.intercity;
     // 线路选择框打开时直接在地图上继续点击：按当前（默认）选择继续绘制
     if (ui.linePicker && !mod) ui.closeLinePicker();
     if (bend) {

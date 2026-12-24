@@ -150,6 +150,45 @@
       el.width = width;
       el.offsetY = R.h / 2 - centerY;
     },
+    // 用本帧车厢投影找上沿。接近水平时对相邻车厢加权，避免转弯时指针突然从车头跳到车尾。
+    drawPointer: function (ctx) {
+      if (!t || t.drawn !== R.frame || !t.pickPath || !t._look || CM.Settings.get('immersive')) return;
+      const path = t.pickPath, form = CM.Agents.formOf(t);
+      const roof = R.p3 ? (form.floor + form.h + 1) * R.z / CFG.CELL_M : 0;
+      const gap = 5 + Math.max(4, roof);
+      let top = Infinity;
+      for (let i = 1; i < path.length; i += 2) top = Math.min(top, path[i]);
+      const anchor = Math.max(top, Math.min(86, R.h * 0.2) + gap);
+      let sum = 0, weight = 0;
+      for (let i = 0; i < path.length; i += 2) {
+        const w = Math.exp(-Math.abs(path[i + 1] - anchor) / 7);
+        sum += path[i] * w;
+        weight += w;
+      }
+      if (!weight) return;
+      ctx.save();
+      ctx.translate(sum / weight, anchor - gap);
+      ctx.globalAlpha = 0.92 * t.alpha;
+      ctx.beginPath();
+      ctx.moveTo(-5, -8);
+      ctx.lineTo(5, -8);
+      ctx.quadraticCurveTo(7, -8, 5.6, -6.2);
+      ctx.lineTo(1.2, -0.6);
+      ctx.quadraticCurveTo(0, 0.9, -1.2, -0.6);
+      ctx.lineTo(-5.6, -6.2);
+      ctx.quadraticCurveTo(-7, -8, -5, -8);
+      ctx.closePath();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#fff';
+      ctx.fillStyle = t._look.color;
+      ctx.shadowColor = 'rgba(8,23,42,0.55)';
+      ctx.shadowBlur = 3;
+      ctx.shadowOffsetY = 1;
+      ctx.stroke();
+      ctx.shadowColor = 'transparent';
+      ctx.fill();
+      ctx.restore();
+    },
     // 屏幕坐标处的列车（只认本帧画出的）
     pick: function (sx, sy) {
       if (!R) return null;

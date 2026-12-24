@@ -12,14 +12,14 @@ for(const[,src]of(await readFile(new URL('index.html',root),'utf8')).matchAll(/<
 const C=c.CM,M=C.Metro,copy=v=>JSON.parse(JSON.stringify(v));
 C.UI=function(){};for(const f of ['settings','corp','fleet','netlayout','netreplay','review'])await load('js/'+f+'.js');
 const F=C.Fleet;
-assert.equal(C.CFG.GAME_VERSION,'3.4.1');assert.ok(C.CFG.RULES_REVISION>=15);
-assert.equal(C.MAP_ORDER.length,21);assert.equal(F.MODELS.length,117);
+assert.equal(C.CFG.GAME_VERSION,'3.6.0');assert.ok(C.CFG.RULES_REVISION>=15);
+assert.equal(C.MAP_ORDER.length,23);assert.equal(F.MODELS.length,123);
 assert.equal(F.MODELS.filter(m=>m.maps?.includes('ld')).length,14);
 assert.equal(F.MODELS.filter(m=>m.maps?.includes('sz')).length,2);
 for(const mp of Object.values(C.MAPS))assert.equal(JSON.stringify(C.Traits.validate(mp)),'[]',mp.id);
-assert.deepEqual(Array.from(C.NEWS.slice(0,5), n=>n.v),['3.4','3.3','3.2','3.1','3.0']);
+assert.deepEqual(Array.from(C.NEWS.slice(0,5), n=>n.v),['3.6','3.5','3.4','3.3','3.2']);
 assert.ok(C.NetReplay&&!C.Desktop&&!C.Achievements);
-console.log('PASS 21 maps, 117 models, all city mechanisms and separate announcements');
+console.log('PASS 23 maps, 123 models, all city mechanisms and separate announcements');
 
 C.useMap('ld');const london=C.Game.create({mode:'challenge',seed:18600101});F.ensure(london);
 assert.equal(london.clock.y,1860);assert.equal(C.CFG.money.code,'GBP');assert.equal(C.CFG.money.pence,true);

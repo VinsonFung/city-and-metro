@@ -6,7 +6,7 @@
   <title>城市与地铁</title>
   <meta name="author" content="VinsonFung">
   <meta name="copyright" content="Copyright © 2026 VinsonFung. Non-commercial use only. All rights reserved.">
-  <meta name="description" content="城市与地铁 v3.4：3D 单人地铁规划与城市经营游戏，有青岛、成都、广州—佛山、北京、上海等二十个真实城市剧本和青湾教程。支持简体中文、繁体中文和英语，桌面与手机均可游玩。">
+  <meta name="description" content="城市与地铁 v3.6：单人地铁规划与城市经营游戏，有首尔、苏州、青岛、广州—佛山、北京、上海等二十二个真实城市剧本和青湾教程。支持简体中文、繁体中文和英语，桌面与手机均可游玩。">
   <meta name="theme-color" content="#eaf1f7">
   <link rel="icon" type="image/png" href="img/favicon.png">
   <script>
@@ -17,7 +17,7 @@
       if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
       var z = s && Number(s.uiScale) > 0 && isFinite(Number(s.uiScale)) ? Number(s.uiScale) : 1;
-      if (window.matchMedia && window.matchMedia('(max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse)').matches) z = Math.max(0.85, z * 0.9);
+      if (window.matchMedia && window.matchMedia('(max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse)').matches) z = Math.max(0.75, z * 0.8);
       document.documentElement.style.setProperty('--uiz', String(z));
     })();
   </script>
@@ -114,6 +114,10 @@
   <script src="js/data_cd.js"></script>
   <script src="js/geo_qd.js" type="application/city-metro-geo"></script>
   <script src="js/data_qd.js"></script>
+  <script src="js/geo_se.js" type="application/city-metro-geo"></script>
+  <script src="js/data_se.js"></script>
+  <script src="js/geo_su.js" type="application/city-metro-geo"></script>
+  <script src="js/data_su.js"></script>
   <script src="js/terminals.js"></script>
   <script src="js/traits.js"></script>
   <script src="js/maps.js"></script>
@@ -143,6 +147,7 @@
   <script src="js/native-parcels.js"></script>
   <script src="js/native-trains.js"></script>
   <script src="js/native-buildings.js"></script>
+  <script src="js/native-architecture.js"></script>
   <script src="js/native-estates.js"></script>
   <script src="js/native-sites.js"></script>
   <script src="js/vendor/three/three.min.js"></script>

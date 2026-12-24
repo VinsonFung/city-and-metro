@@ -9,7 +9,7 @@
   const campus=new Set(['academy','botanic','clock','college']);
   const paved=new Set(['square','avenue','retail','station','office','expo','halls','clinic','market','library']);
   const special=new Set([...campus,'arcade','market','halls','clinic']);
-  const ownsMain=site=>!!site.station || special.has(site.feature.site.style);
+  const ownsMain=site=>!!site.station || special.has(site.feature.site.style) || !!api.Architecture?.supports(site);
   const blocked=(site,poly)=>site.barriers?.some(o=>overlap(o.poly,poly,o.pad+.3));
   const raise=(p,z)=>[p[0],p[1],z];
 
@@ -290,6 +290,7 @@
       api.Rail.terminal(data,plot,site.station);
       if(site.station.platform) api.Rail.platformRows(data,site);
     }
+    else if (plot && api.Architecture?.supports(site)) api.Architecture.build(data,plot,site);
     else if (plot && special.has(style)) {
       const {x,y,w,d,angle,top}=plot;
       const type={clock:1,academy:2,botanic:2,college:3,arcade:9,market:9,halls:6,clinic:8}[style];

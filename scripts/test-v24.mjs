@@ -11,7 +11,7 @@ for (const [,src] of (await readFile(new URL('index.html',root),'utf8')).matchAl
 }
 const C = context.CM, M = C.Metro;
 assert.ok(parseFloat(C.CFG.GAME_VERSION)>=2.4); assert.ok(C.CFG.RULES_REVISION>=5);
-assert.equal(C.MAP_ORDER.length,21); assert.equal(C.MAPS.bj.cfg.W,276); assert.equal(C.MAPS.bj.cfg.H,342);
+assert.equal(C.MAP_ORDER.length,23); assert.equal(C.MAPS.bj.cfg.W,276); assert.equal(C.MAPS.bj.cfg.H,342);
 assert.ok(C.MAPS.bj.data.initialNetwork);
 if (!process.argv.includes('--tasks-only')) {
 C.useMap('bj');
@@ -55,18 +55,18 @@ g.tasks = tasks; g.model.zoneTraffic = () => ({carShare:.5}); g.model.trafficRea
 const plain = tasks.evaluate(t,g); assert.equal(plain.ok,true);
 g.econ.fare = {mode:'flat',flat:0};
 assert.equal(tasks.evaluate(t,g).cheap,true); assert.equal(tasks.evaluate(t,g).ok,false);
-tasks.monthly(g); assert.equal(t.samples.length,0); assert.equal(t.streak,0); assert.equal(tasks.done.length,0);
+tasks.monthly(g); assert.equal(t.samples,undefined); assert.equal(t.streak,0); assert.equal(tasks.done.length,0);
 assert.ok(!/NaN|Infinity/.test(t.progress.text),'No invalid empty-sample average in the UI');
 g.econ.fare = {mode:'flat',flat:10};
-for (let m = 2; m <= 4; m++) { g.clock.m = m; tasks.monthly(g); assert.equal(t.streak,m-1); }
-assert.equal(tasks.done.some(x => x.id === t.id),true,'Three valid-price months may complete the congestion task');
+g.clock.m = 2; tasks.monthly(g);
+assert.equal(tasks.done.some(x => x.id === t.id),true,'Verified congestion may complete at a valid price');
 assert.equal(C.Tasks.fareLevel({mode:'dist',flat:2,km0:4,step:2,inc:1,cap:4}),4);
 assert.equal(C.Tasks.fareCheap({type:'facShare',fare0:10}, {econ:{fare:{mode:'flat',flat:0}}}),true);
 assert.equal(C.Tasks.fareCheap({type:'ridership',fare0:10}, {econ:{fare:{mode:'flat',flat:0}}}),false);
 const legacy = {...t,id:'legacy-fare-gate',status:'active',samples:[],streak:0}; delete legacy.fare0; delete legacy.evaluatedYM;
 tasks.active = [legacy]; g.clock.m = 5; tasks.monthly(g); assert.equal(legacy.fare0,10);
 assert.equal(C.Tasks.netDist({compiled:{stations:[{x:0,y:0},{x:20,y:20}],serviced:[false,true]}},20,16),4);
-console.log('PASS task fare gating, finite empty averages, three valid months, old-task defaults and operating-station distance');
+console.log('PASS task fare gating, finite empty averages, verified congestion, old-task defaults and operating-station distance');
 
 // Keep one eligible candidate at a time so the generated objective itself,
 // rather than the implementation constants, is checked deterministically.

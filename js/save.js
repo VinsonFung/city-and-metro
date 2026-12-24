@@ -334,6 +334,22 @@
       payload.__mapMigratedFrom = mv;   // 载入时先为原存档建立「升级前备份」（见 Save.load）
     }
     validateCityDimensions(payload, mp);
+    if ((payload.rulesRevision || 0) < 30 && mp.data && payload.tasks) {
+      // v3.5 校正任务地点。按原任务编号和目标名称匹配，保留玩家已取得的进度、期限与历史记录。
+      const data = mp.data;
+      const specs = [...(data.histTasks || []), ...(data.dynTasks || []), ...(data.eras || []).flatMap(e => e.goals || [])];
+      for (const t of [...(payload.tasks.active || []), ...(payload.tasks.offers || [])]) {
+        const id = t.kind === 'hist' ? t.id : t.cityId;
+        const ref = id && specs.find(s => s.id === id);
+        if (!ref?.anchors) continue;
+        for (const part of [t, ...(t.parts || [])]) for (const a of part.anchors || []) {
+          const point = ref.anchors.find(q => q.name === a.name);
+          if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+          a.x = point.x; a.y = point.y;
+          if (point.facilityId) a.facilityId = point.facilityId;
+        }
+      }
+    }
   }
   function supportedMapVersion(payload, mp) {
     const mv = payload.meta.mapVersion ?? 1, id = payload.meta.map || 'gz';
@@ -378,7 +394,8 @@
     if (previews.has(meta.key)) return Promise.resolve(previews.get(meta.key));
     return readSlotText(slotId).then(function (r) {
       const pl = Save.parseEnvelope(r.text, r.meta).payload, net = pl.net, q = function (v) { return Math.round(v * 10) / 10; };
-      const out = { segs: [], st: [], lines: Object.keys(net.lines || {}).length, stations: 0, clock: pl.clock ? [pl.clock.y, pl.clock.m] : null };
+      const out = { junctions: [], segs: [], st: [], lines: Object.keys(net.lines || {}).length, stations: 0, clock: pl.clock ? [pl.clock.y, pl.clock.m] : null };
+      const connectedIds = new Set(Array.isArray(pl.intercityStops) ? pl.intercityStops : []);
       for (const id in net.segments) {
         const s = net.segments[id], a = net.stations[s.a], b = net.stations[s.b], L = net.lines[s.line]; if (!a || !b) continue;
         const pts = [q(a.x), q(a.y)]; for (const p of s.pts || []) pts.push(q(p[0]), q(p[1])); pts.push(q(b.x), q(b.y));
@@ -386,6 +403,7 @@
       }
       for (const s of Object.values(net.stations)) {
         if (s.v) continue;
+        if (s.intercity && connectedIds.has(s.id)) out.junctions.push({ ll: s.intercity, x: s.x, y: s.y, name: s.name });
         out.st.push(q(s.x), q(s.y)); out.stations++;
       }
       if (previews.size > 24) previews.clear();

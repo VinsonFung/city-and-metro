@@ -498,15 +498,8 @@
         const alpha = t.alpha * fade * (hl && hl !== rt.lineId ? 0.3 : 1);
         drawFlatTrain(ctx, R, t, z, fm, fsec, joints, nCar, this.trainLook(t, R, this.trainLoad(t)), alpha, ph, riders, batch);
       }
-      // 跟随中的列车：脉动圆环
-      if (R.follow === t) {
-        const look = this.trainLook(t, R, this.trainLoad(t));
-        const fade = head.h < -0.01 ? U.lerp(0.55, 1, under) : U.lerp(1, 0.4, under);
-        ctx.globalAlpha = t.alpha * fade * (hl && hl !== rt.lineId ? 0.3 : 1);
-        const pr = 0.5 + 0.5 * Math.sin(R.time * 5), rr = Math.max(9, Math.hypot(head.x - tail.x, head.y - tail.y) / 2 + 6);
-        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(t.sx, t.sy, rr + pr * 3, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeStyle = look.color; ctx.lineWidth = 2.2; ctx.stroke();
-      }
+      // 3D 车体稍后才绘制，先取出跟随标记需要的线路颜色。
+      if (R.p3 && R.follow === t) this.trainLook(t, R, this.trainLoad(t));
     }
     if (batch && batch.size) {
       const seg = function (p) { ctx.beginPath(); for (let i = 0; i < p.length; i += 4) { ctx.moveTo(p[i], p[i + 1]); ctx.lineTo(p[i + 2], p[i + 3]); } ctx.stroke(); };

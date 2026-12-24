@@ -37,7 +37,14 @@
         edges.set(k, { k: k, a: a, b: b, y0: r.y0 }); adj.get(a).push(b); adj.get(b).push(a);
       }
     }
-    G = { st: st, adj: adj, edges: edges, loops: R.routes.filter(function (r) { return r.loop; }) };
+    const relocations = new Set();
+    edges.forEach(({ a, b }) => {
+      const x = st.get(a), y = st.get(b);
+      if ((x.y1 && yof(x.y1) === yof(y.y0)) || (y.y1 && yof(y.y1) === yof(x.y0))) {
+        relocations.add(a); relocations.add(b);
+      }
+    });
+    G = { st, adj, edges, relocations, loops: R.routes.filter(function (r) { return r.loop; }) };
     gCache.set(R, G); return G;
   };
 
@@ -94,7 +101,25 @@
     p = i >= 0 ? { x: G.xs[i], y: G.ys[i], node: i } : { x: s.at[0], y: s.at[1], node: -1 };
     P.set(s.id, p); return p;
   };
-  // 两站之间的线位：点列（含两端）、长度（格）、隧道与桥梁占比；没有可用的铁路数据时按直线
+  // 两条平行轨迹分段处偶有重叠。只合并前后走向一致、中间却短距离倒走或横跳的接缝。
+  function joinRails(pts) {
+    let out = pts;
+    for (let i = 1; i + 2 < out.length; i++) {
+      const a = out[i - 1], b = out[i], c = out[i + 1], d = out[i + 2];
+      const x = c[0] - b[0], y = c[1] - b[1], len = Math.hypot(x, y);
+      if (len > .25) continue;
+      const dx = d[0] - a[0], dy = d[1] - a[1], span = Math.hypot(dx, dy);
+      if (span < len * 2) continue;
+      const across = Math.abs(dx * y - dy * x) / span;
+      if (dx * x + dy * y >= 0 && (across < .05 || across < len * .5)) continue;
+      const ax = b[0] - a[0], ay = b[1] - a[1], bx = d[0] - c[0], by = d[1] - c[1];
+      if (ax * bx + ay * by < .95 * Math.hypot(ax, ay) * Math.hypot(bx, by)) continue;
+      if (out === pts) out = pts.slice();
+      out.splice(i, 2, [(b[0] + c[0]) * .5, (b[1] + c[1]) * .5]);
+    }
+    return out;
+  }
+  // 两站之间的线位含长度、隧道和桥梁占比，缺少轨迹时才按直线估算。
   const pathCache = new WeakMap();
   T.railBetween = function (R, A, B) {
     let C = pathCache.get(R); if (!C) pathCache.set(R, C = new Map());
@@ -114,7 +139,10 @@
       }
     }
     if (!pts) { pts = [[pa.x, pa.y], [pb.x, pb.y]]; len = straight * 1.08; }
-    r = { pts: pts, len: len, tun: len > 0 ? tun / len : 0, bri: len > 0 ? bri / len : 0, km: len * CM.CFG.CELL_M / 1000 };
+    const joined = joinRails(pts), original = joined === pts ? null : pts;
+    const tunRatio = len ? tun / len : 0, briRatio = len ? bri / len : 0;
+    if (original) len = U.cumLen(joined).at(-1);
+    r = { pts: joined, original, len, tun: tunRatio, bri: briRatio, km: len * CM.CFG.CELL_M / 1000 };
     C.set(k, r); return r;
   };
   // 控制点：Douglas–Peucker 简化（约 10 m），去掉站台直线段以内的点
@@ -135,6 +163,58 @@
   };
   const typeOf = function (R, r, k) { if (R.types && R.types[k]) return R.types[k]; return r.tun > 0.5 ? 'underground' : r.bri > 0.5 ? 'elevated' : 'surface'; };
 
+  // 旧站停用与新站启用同月时，站序保留两者以兼容接管凭证。未实际使用的站址不作途经点。
+  function throughRail(R, ids) {
+    const G = T.graph(R), first = G.st.get(ids[0]), last = G.st.get(ids[ids.length - 1]);
+    if (ids.length === 2) return T.railBetween(R, first, last);
+    let pts = [], km = 0, tun = 0, bri = 0, old = null;
+    for (let i = 1; i < ids.length; i++) {
+      const a = G.st.get(ids[i - 1]), b = G.st.get(ids[i]), part = T.railBetween(R, a, b);
+      if (old || part.original) old = (old || pts).concat((part.original || part.pts).slice(pts.length ? 1 : 0));
+      pts = pts.concat(part.pts.slice(pts.length ? 1 : 0));
+      km += part.km; tun += part.km * part.tun; bri += part.km * part.bri;
+    }
+    const stops = ids.filter((id, i) => i === 0 || i === ids.length - 1 || !G.relocations.has(id));
+    if (stops.length < ids.length) {
+      const direct = throughRail(R, stops);
+      if (direct.pts.length > 2 && direct.km < km) return { ...direct, original: old || pts };
+    }
+    return { pts, km, tun: tun / (km || 1), bri: bri / (km || 1), original: old };
+  }
+
+  // 只更新仍符合旧自动线位的整段。插站、手工改线、移动和旋转站台均保留。
+  T.repairAlignments = function (net) {
+    if (!T.list().length) return false;
+    let changed = false;
+    for (const s of Object.values(net.segments)) {
+      if (!s.tk || !s.tkE?.length || s.curve || s.tkSplit) continue;
+      const R = T.byId(s.tk), a = net.stations[s.a], b = net.stations[s.b];
+      if (!R || a?.tk !== s.tk || b?.tk !== s.tk) continue;
+      const G = T.graph(R);
+      const originalStop = st => {
+        const stop = G.st.get(st.tkStop);
+        if (!stop || st.pd?.[s.line] != null || st.po?.[s.line]) return false;
+        const p = T.stopPos(R, stop);
+        return Math.hypot(p.x - st.x, p.y - st.y) < .001;
+      };
+      if (!originalStop(a) || !originalStop(b)) continue;
+      const ids = T.paths(R, a.tkStop, b.tkStop).find(path => path.length === s.tkE.length + 1 &&
+        s.tkE.every((key, i) => key === ekey(path[i], path[i + 1])));
+      if (!ids) continue;
+      const rail = throughRail(R, ids);
+      if (!rail.original) continue;
+      const old = bendsOf(rail.original);
+      if (old.length !== s.pts?.length || !old.every(([x, y], i) => Math.abs(x - s.pts[i][0]) < 1e-6 && Math.abs(y - s.pts[i][1]) < 1e-6)) continue;
+      const pts = bendsOf(rail.pts);
+      if (JSON.stringify(pts) === JSON.stringify(old)) continue;
+      const shared = M().coTrackSegs(net, s);
+      s.pts = pts;
+      M().syncCoTrack(net, s, shared);
+      changed = true;
+    }
+    return changed;
+  };
+
   // ---------- 线网里的接管状态（由线网推出，按线网对象缓存） ----------
   const covCache = new WeakMap();
   T.covered = function (net, R) {
@@ -147,6 +227,25 @@
   // 已接管的铁路线位（v3.1 玩家建议：接管后的区段上不再跑背景列车）：已接管区间的线位按格分桶，
   // 背景交通的铁路折线上离线位 60 m 以内、走向大致平行的点被剔除（同一走廊的并行线位一并剔除，交叉而过的铁路不受影响）。
   // sig 随接管的区段变化，背景列车据此重排线路
+  // 小地图、背景列车和里程统计共用可用站间的线位。已分段接管时保留原边界。
+  function sectionRails(net, R, t) {
+    const G = T.graph(R), cov = T.covered(net, R), sections = [];
+    const skip = new Map();
+    for (const id of G.relocations) {
+      const s = G.st.get(id), neighbors = G.adj.get(id);
+      if (neighbors.length !== 2 || T.stationOf(net, R, id)) continue;
+      const [a, b] = neighbors, left = ekey(a, id), right = ekey(id, b);
+      if (cov.has(left) !== cov.has(right)) continue;
+      if (!cov.has(left) && (t == null || T.stopOpen(s, t))) continue;
+      skip.set(left, [a, id, b]); skip.set(right, null);
+    }
+    G.edges.forEach(e => {
+      if (skip.get(e.k) === null) return;
+      const ids = skip.get(e.k) || [e.a, e.b];
+      sections.push({ e, rail: throughRail(R, ids), count: ids.length - 1 });
+    });
+    return sections;
+  }
   const takenCache = new WeakMap();
   T.takenRail = function (net) {
     const lines = T.list(); if (!net || !lines.length) return null;
@@ -154,10 +253,9 @@
     const segs = [], bk = new Map(), sig = [];
     for (const R of lines) {
       const cov = T.covered(net, R); if (!cov.size) continue;
-      const G = T.graph(R);
-      G.edges.forEach(function (e) {
+      sectionRails(net, R).forEach(function ({ e, rail }) {
         if (!cov.has(e.k)) return;
-        const pts = T.railBetween(R, G.st.get(e.a), G.st.get(e.b)).pts;
+        const pts = rail.pts;
         for (let i = 0; i + 1 < pts.length; i++) {
           const A = pts[i], B = pts[i + 1], k = segs.length; segs.push([A[0], A[1], B[0], B[1]]);
           for (let gx = Math.floor(Math.min(A[0], B[0]) - 0.3); gx <= Math.floor(Math.max(A[0], B[0]) + 0.3); gx++) for (let gy = Math.floor(Math.min(A[1], B[1]) - 0.3); gy <= Math.floor(Math.max(A[1], B[1]) + 0.3); gy++) { const q = gx * 65536 + gy; let l = bk.get(q); if (!l) bk.set(q, l = []); l.push(k); }
@@ -178,11 +276,14 @@
     takenCache.set(net, { lines: lines, v: v }); return v;
   };
   T.stationOf = function (net, R, stopId) { for (const id in net.stations) { const s = net.stations[id]; if (s.tk === R.id && s.tkStop === stopId) return id; } return null; };
-  const edgeKm = function (R, e) { const G = T.graph(R); return T.railBetween(R, G.st.get(e.a), G.st.get(e.b)).km; };
   // 已接管、可接管的里程（当年已通车的区间）
   T.stats = function (net, R, t) {
-    const G = T.graph(R), cov = T.covered(net, R); let all = 0, taken = 0, n = 0;
-    G.edges.forEach(function (e) { if (!edgeOpen(e, t)) return; const km = edgeKm(R, e); all += km; if (cov.has(e.k)) { taken += km; n++; } });
+    const cov = T.covered(net, R); let all = 0, taken = 0, n = 0;
+    for (const { e, rail, count } of sectionRails(net, R, t)) {
+      if (!edgeOpen(e, t)) continue;
+      all += rail.km;
+      if (cov.has(e.k)) { taken += rail.km; n += count; }
+    }
     return { all: all, taken: taken, edges: n, frac: all > 0 ? taken / all : 0 };
   };
   // 背景交通里扣掉的比例（与地图数据 bgCut 相乘）：方式选择读这个值，同一批乘客不在背景铁路和地铁里重复计算
@@ -245,14 +346,13 @@
     let j = 0;
     for (let i = 0; i + 1 < stops.length; i++) {
       const SA = G.st.get(stops[i]), SB = G.st.get(stops[i + 1]), edges = [];
-      // 线位：沿路径逐个区间拼起来（经过未开站的中间站），方向按路径顺序
-      let pts = [], km = 0, tun = 0, bri = 0;
+      const start = j;
       while (j + 1 < path.length) {
-        const u = path[j], v = path[j + 1], r = T.railBetween(R, G.st.get(u), G.st.get(v));
-        edges.push(ekey(u, v)); pts = pts.length ? pts.concat(r.pts.slice(1)) : r.pts.slice(); km += r.km; tun += r.tun * r.km; bri += r.bri * r.km;
-        j++; if (path[j] === stops[i + 1]) break;
+        edges.push(ekey(path[j], path[j + 1]));
+        if (path[++j] === SB.id) break;
       }
-      const lenK = km || 1e-9, type = typeOf(R, { tun: tun / lenK, bri: bri / lenK }, edges.length === 1 ? edges[0] : '');
+      const rail = throughRail(R, path.slice(start, j + 1)), { pts, km } = rail;
+      const type = typeOf(R, rail, edges.length === 1 ? edges[0] : '');
       res.segs.push({ A: SA.id, B: SB.id, edges: edges, pts: bendsOf(pts), type: type, km: km });
       res.km += km;
     }
@@ -521,9 +621,9 @@
     if (plan && plan.path) for (let i = 0; i + 1 < plan.path.length; i++) on.add(ekey(plan.path[i], plan.path[i + 1]));
     const f1 = function (v) { return v.toFixed(1); };
     let lines = '';
-    const L = []; G.edges.forEach(function (e) { L.push({ e: e, k: on.has(e.k) ? 'sel' : cov.has(e.k) ? 'taken' : edgeOpen(e, t) ? 'open' : 'off' }); });
+    const L = []; sectionRails(g.net, R, t).forEach(function ({ e, rail }) { L.push({ rail, k: on.has(e.k) ? 'sel' : cov.has(e.k) ? 'taken' : edgeOpen(e, t) ? 'open' : 'off' }); });
     const order = { off: 0, open: 1, taken: 2, sel: 3 }; L.sort(function (a, b) { return order[a.k] - order[b.k]; });
-    for (const x of L) { const pts = simplify(T.railBetween(R, G.st.get(x.e.a), G.st.get(x.e.b)).pts.map(function (p) { return [F.X(p[0]), F.Y(p[1])]; }), 0.25); lines += '<polyline class="tk-l ' + x.k + '" points="' + pts.map(function (p) { return f1(p[0]) + ',' + f1(p[1]); }).join(' ') + '"' + (x.k === 'taken' ? ' style="stroke:' + esc(R.color || '#1f9d63') + '"' : '') + '/>'; }
+    for (const x of L) { const pts = simplify(x.rail.pts.map(function (p) { return [F.X(p[0]), F.Y(p[1])]; }), 0.25); lines += '<polyline class="tk-l ' + x.k + '" points="' + pts.map(function (p) { return f1(p[0]) + ',' + f1(p[1]); }).join(' ') + '"' + (x.k === 'taken' ? ' style="stroke:' + esc(R.color || '#1f9d63') + '"' : '') + '/>'; }
     // 站名：环线放在圈外，其余放在线路一侧（竖向的线放右侧、横向的放上方），和已放的站名或车站重叠时换到另一侧或上下错开（按底图比例算一次，放大后只会更松）
     const ends = plan && plan.path ? [plan.path[0], plan.path[plan.path.length - 1]] : [];
     const P0 = R.stops.map(function (q) { const p = T.stopPos(R, q); return { s: q, x: F.X(p.x), y: F.Y(p.y), open: T.usable(g.net, R, q, t) }; });

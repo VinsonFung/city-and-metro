@@ -1842,7 +1842,6 @@ td .tag { margin-left: 4px; padding: 0 6px; font-size: 10px; }
 .key-row .iconbtn[disabled] { opacity: .25; }
 
 @media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse) {
-  .card.settings.tabbed { height: calc(100dvh / var(--uiz, 1) - 32px); }
   .card.settings.tabbed .set-wrap { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
   .card.settings.tabbed .set-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; }
   .card.settings.tabbed .set-tab { flex: none; padding: 8px 12px; }
@@ -3719,7 +3718,7 @@ body.ops-open #feed > :not(#toasts) { display: none; }
   #toolbar .tbtn.on { background: var(--grad); color: white; }
   #toolbar .tbtn.on.danger { background: linear-gradient(135deg, #f66, #d92e2e); }
   #toolbar .tbtn {
-    width: clamp(34px, calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 116px) / var(--uiz) / 5 - 4px), 52px);
+    width: clamp(34px, calc((var(--view-width) - var(--safe-left) - var(--safe-right) - 116px) / var(--uiz) / 5 - 4px), max(52px, calc(42px / var(--uiz))));
     height: max(44px, calc(44px / var(--uiz))); border-radius: 12px; gap: 2px;
   }
   #toolbar .tbtn .ico { width: 20px; height: 20px; }
@@ -3733,7 +3732,6 @@ body.ops-open #feed > :not(#toasts) { display: none; }
     min-height: max(32px, calc(32px / var(--uiz))); touch-action: manipulation;
   }
   #toolopts select { border-radius: 7px; border: 1px solid var(--line-strong); padding-inline: 4px; }
-  #toolopts .seg-ctl.sm button { min-width: 32px; }
   #toolopts .to-fold { display: inline-flex; flex: none; width: auto; min-width: 34px; padding-inline: 6px; gap: 4px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
   #toolopts .to-fold .ico { transform: rotate(90deg); }
   #toolopts.folded .to-fold .ico { transform: rotate(-90deg); }
@@ -3745,7 +3743,6 @@ body.ops-open #feed > :not(#toasts) { display: none; }
   #toolopts :is(.vnode-toggle, [data-act="build.finish"]) { padding-inline: 7px; }
   #draftbar { min-width: 0; width: min(100%, 350px); }
   #draftbar > .btn { justify-content: center; }
-  #draftbar > .iconbtn { min-width: 32px; }
   #draftbar .db-main { min-height: 29px; }
   #toolopts .vnode-toggle { align-self: center; }
   #toolopts.folded .to-fold { background: var(--accent); color: white; }
@@ -3766,6 +3763,24 @@ body.ops-open #feed > :not(#toasts) { display: none; }
 }
 @media (max-width: 760px) and (orientation: portrait) {
   #app:has(#rightPanel:not(.closed)) #buildStack { --build-stack-clearance: min(174px, 30dvh); }
+  /* 扣除安全区并按当前字号折算，放不下时仍使用两行时间栏。 */
+  #hudTop { container: mobile-hud / inline-size; }
+  @container mobile-hud (min-width: 425px) {
+    #hudTop .citybar { display: flex; gap: 3px; padding: 3px; }
+    #hudTop .citybar .daypill { padding-inline: 4px; flex: 1 0 116px; min-width: max-content; }
+    :root[data-language="en"] #hudTop .citybar .daypill { flex-basis: 92px; padding-inline: 2px; }
+    #hudTop .citybar .dayring, #hudTop .citybar .daypill.busy small { display: none; }
+    #hudTop .citybar .daypill:not(.busy) .v { flex-direction: column; align-items: center; gap: 0; }
+    #hudTop .citybar .erachip { flex: 0 1 auto; height: auto; min-height: 36px; padding: 3px 5px 6px; gap: 5px; }
+    #hudTop .citybar .erachip .v { display: block; white-space: normal; overflow-wrap: anywhere; overflow: visible; text-align: center; line-height: 1.25; padding-block: 1px; }
+    #hudTop .citybar :is(.speed, .jumps) { padding: 2px; gap: 1px; }
+    #hudTop .citybar .speed { margin-left: auto; }
+  }
+  @container mobile-hud (min-width: 425px) and (max-width: 479px) {
+    #hudTop .citybar .erachip { padding-inline: 2px; }
+    #hudTop .citybar .erachip .ec-dot { display: none; }
+    #hudTop .citybar .time-fold.has-on { padding-inline: 2px; }
+  }
 }
 /* 横屏时让草案和参数并排，侧边详情只占草案上方。 */
 @media (min-width: 520px) and (max-width: 760px) and (max-height: 520px) and (orientation: landscape), (min-width: 520px) and (max-width: 1024px) and (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
@@ -4212,6 +4227,36 @@ input[type=range][disabled]::-webkit-slider-thumb { transform: none; box-shadow:
 .rv-card .card-head h2, .rv-dim small { overflow-wrap: anywhere; }
 .rv-card .modal-actions { flex: none; flex-wrap: wrap; }
 @media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (pointer: coarse) {
+  /* 小屏正文和面板随界面档位缩放，常用按钮独立保留触摸面积。 */
+  #hudTop .hbtn { min-width: calc(30px / var(--uiz)); min-height: calc(30px / var(--uiz)); }
+  #hudTop .citybar :is(.sbtn, .jbtn) {
+    min-height: calc(28px / var(--uiz)); min-width: calc(28px / var(--uiz));
+  }
+  #hudTop .pill .v, #rightPanel .p-body, #coach .co-body { font-size: max(13px, calc(11px / var(--uiz))); }
+  #hudTop .erachip .v, #hudTop .pill .v small, #dock .dockbtn .lb,
+  #buildStack .to-hint, #buildStack .to-k, #legendCard .li { font-size: max(11px, calc(10px / var(--uiz))); }
+  #dock .dockbtn { min-height: calc(30px / var(--uiz)); }
+  #toolopts .seg-ctl.sm button, #draftbar > .iconbtn { min-width: max(32px, calc(28px / var(--uiz))); }
+  #toolopts .seg-ctl.sm button, #toolopts .btn, #toolopts select, #draftbar > .btn {
+    font-size: max(12px, calc(10.5px / var(--uiz)));
+  }
+  /* 全屏页面不缩放坐标系，保留表单输入、地图手势和安全区。 */
+  .start-menu { gap: 9px; }
+  .start-btn { height: 48px; gap: 12px; font-size: 15px; padding-inline: 16px; }
+  .start-btn > .ico { width: 22px; height: 22px; }
+  #screen .card, .mc-app, .vx-app { font-size: 13px; }
+  #screen .card, #screen .card.settings { padding: 14px; }
+  #screen .card h2 { font-size: 17px; margin-bottom: 8px; }
+  #screen .card-head { margin-bottom: 12px; gap: 9px; }
+  #screen .card-head .badge { width: 34px; height: 34px; }
+  #screen .card.settings .set-row { padding-block: 8px; gap: 5px 8px; }
+  #screen .card.settings .set-row > .seg-ctl button { min-height: 32px; }
+  .mc-card-h { padding: 5px 12px; min-height: 38px; }
+  .mc-card-h b { font-size: 13px; }
+  .mc-kpi { padding: 8px 10px; }
+  .mc-kpi b { font-size: 17px; }
+  .vx-text { font-size: 14px; }
+  .vx-text.big { font-size: 15px; }
   #toolbar .tbtn { min-width: 0; padding: 0; }
   #hudTop .daypill .tx, #hudTop .pill .v, #draftbar .cost { min-width: 0; }
   .mc-app .btn.sm, .mc-app .dd, .dd-o { min-height: 36px; }

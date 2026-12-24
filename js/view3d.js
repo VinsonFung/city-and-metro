@@ -166,11 +166,19 @@
     // 会把旧的缓冲区和 VAO 交给新上下文，触发 INVALID_OPERATION。
     cv.addEventListener('webglcontextlost', e => {
       e.preventDefault();
+      if (R.v3 !== this) return;
       this.lost = true;
-      R.suspendScene();
+      R.lostCanvas = cv;
       cv.addEventListener('webglcontextrestored', () => {
-        if (R.v3 === this) R.resumeScene();
+        if (R.lostCanvas !== cv) return;
+        R.lostCanvas = null;
+        R.v3 = View3D.create(R, cv);
+        if (!R.v3) { cv.remove(); return; }
+        if (R.game && !R.scenePaused && CM.Settings.get('mapView') === '3d') {
+          CM.ui.applyMapView();
+        }
       }, { once: true });
+      R.fail3D(null, true);
     }, { once: true });
     this.ok = true;
   }

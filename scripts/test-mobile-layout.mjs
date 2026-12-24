@@ -36,7 +36,19 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
  await runGestureChecks({E,send,tap,wait,audit,delay,until});
  await runNewsChecks({E,send,tap,wait,audit,screenshot,langs});
  if(!process.env.CM_MOBILE_FAST&&!inputOnly)for(const lang of langs)for(const scale of [.9,1,1.15]){
-  for(const[w,h]of sizes){await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",'+scale+');CM.ui.closePanel(true);CM.ui.tools.setTool("select");CM.ui.toasts.replaceChildren();true');await wait();await audit([lang,scale,w,h,'base'].join('/'));report.groups.push({lang,scale,w,h});if(lang==='zh-CN'&&scale===1&&w===390)await screenshot('after-390');}
+  for(const[w,h]of sizes){await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",'+scale+');CM.ui.closePanel(true);CM.ui.tools.setTool("select");CM.ui.toasts.replaceChildren();true');await wait();await audit([lang,scale,w,h,'base'].join('/'));report.groups.push({lang,scale,w,h});
+   if (scale===1 && h>w && w>=360) {
+    const hud=await E(`(()=>{
+     const u=CM.ui,date=u.pills.date.v,era=u.top.querySelector('.erachip .v'),speed=u.top.querySelector('.speed');
+     const fits=e=>!e||e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1;
+     const row=e=>e.getBoundingClientRect().top;
+     return {height:u.top.getBoundingClientRect().height,oneRow:Math.abs(row(date)-row(speed))<15,
+       labels:fits(date)&&fits(era),tap:u.toolbar.querySelector('.tbtn').getBoundingClientRect().height};
+    })()`);
+    if(!hud.oneRow || hud.height>100 || !hud.labels || hud.tap<43.5)throw Error('Mobile time and build controls '+lang+'/'+w+' '+JSON.stringify(hud));
+   }
+   if(lang==='zh-CN'&&scale===1&&w===390)await screenshot('after-390');
+  }
   console.log('PASS base HUD',lang,scale);
  }
  // Real draft and construction options must leave navigation and confirmation reachable.

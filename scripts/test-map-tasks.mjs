@@ -102,21 +102,55 @@ function checkMonths() {
   open('tutorial');
   const game = C.Game.create({ mode: 'free', tutorial: true, seed: 20000101 });
   const y = game.clock.y, tasks = game.tasks = new T();
-  const t = { id:'3-month', kind:'dyn', type:'zoneCong', metric:'carShare', title:'Traffic', zone:0,
-    start:.8, target:.6, sustain:3, samples:[], deadline:[y+2,1], issuedAt:[y,1], fare0:10 };
+  const common = {kind:'dyn', deadline:[y+2,1], issuedAt:[y,1], reward:12};
+  const t = { ...common, id:'3-month', type:'zoneCong', metric:'carShare', title:'Traffic', zone:0,
+    start:.8, target:.6, sustain:3, samples:[.8], streak:1, fare0:10 };
   tasks.active=[t]; tasks.nextDyn=game.ym()+99; tasks.offerMonthly=()=>[];
-  game.model.trafficReady = game.model.trafficVerified = () => true;
-  game.model.zoneTraffic = () => ({ carShare: .55 });
-  for (let m = 1; m <= 4; m++) {
+  const model = game.model;
+  model.trafficReady = model.trafficVerified = () => true;
+  model.zoneTraffic = () => ({ carShare: .55 });
+  game.clock.m = 1;
+  game.econ.fare = {mode:'flat',flat:1};
+  tasks.monthly(game);
+  assert.equal(t.samples,undefined);
+  assert.equal(t.sustain,undefined);
+  assert.equal(tasks.done.length,0);
+  assert.ok(!/NaN|Infinity/.test(t.progress.text));
+  game.tutorial = false;
+  model.settled = true; model.dailyStale = false;
+  assert.equal(tasks.quickCheck(game).length,0);
+  game.econ.fare.flat = 10;
+  model.dailyStale = true;
+  assert.equal(tasks.quickCheck(game).length,0);
+  model.dailyStale = false;
+  let reviews = 0;
+  model.trafficVerified = model.reviewComplete = () => false;
+  model.requestReview = () => { reviews++; };
+  game.checkTaskResults();
+  assert.equal(reviews,1);
+  assert.equal(tasks.done.length,0);
+  model.trafficVerified = () => true;
+  model.daily = {...model.daily};
+  game.checkTaskResults(); game.checkTaskResults();
+  assert.equal(tasks.done.length,1);
+  assert.equal(tasks.done[0].id,t.id);
+  const hold = {...common,id:'hold',title:'Operations',type:'recovery',target:.5,sustain:3};
+  const event = {...common,id:'event',title:'Venue',type:'eventShare',fac:'absent',win:[[y,1],[y,5]],
+    deadline:[y,5],best:.4,observed:true,target:.1};
+  tasks.active=[hold,event];
+  for (let m = 2; m <= 6; m++) {
     game.clock.m = m;
-    game.econ.fare = {mode:'flat',flat:m===1?1:10};
+    game.econ.ledger.push({ops:100,fare:m===3?20:70});
+    assert.equal(tasks.quickCheck(game).length,0);
+    game.tutorial = true;
     tasks.monthly(game); tasks.monthly(game);
-    assert.equal(t.streak,m-1);
-    assert.equal(t.samples.length,m-1);
-    assert.equal(tasks.done.length,m===4?1:0);
-    assert.ok(!/NaN|Infinity/.test(t.progress.text));
+    game.tutorial = false;
+    assert.equal(hold.streak,m===2?1:m-3);
+    assert.equal(tasks.done.some(o=>o.id===hold.id),m===6);
+    assert.equal(tasks.done.some(o=>o.id===event.id),m>=5);
   }
-  console.log('PASS three valid months, no duplicate samples and no discount credit');
+  assert.equal(tasks.done.length,3);
+  console.log('PASS verified mid-month completion, discounted fares, stale data, consecutive months and event closing');
 }
 
 if (process.argv.includes('--regression')) {

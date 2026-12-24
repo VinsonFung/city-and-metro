@@ -207,7 +207,9 @@
     }
   };
   // 粗线栅格化（半宽 hw，单位格）
-  Geo.stroke = function (mask, FW, FH, S, p, hw, val, onlyIf) {
+  Geo.stroke = function (mask, FW, FH, S, p, hw, val, onlyIf, origin) {
+    // 扩图后按旧原点计算窄河道到采样点的距离，避免恰好落在半宽上的点因浮点舍入改变水陆。
+    const ox = origin ? origin[0] * S : 0, oy = origin ? origin[1] * S : 0;
     const r = hw * S, r2 = r * r;
     for (let k = 0; k + 3 < p.length; k += 2) {
       const ax = p[k] * S, ay = p[k + 1] * S, bx = p[k + 2] * S, by = p[k + 3] * S;
@@ -218,7 +220,7 @@
         for (let x = x0; x <= x1; x++) {
           const px = x + 0.5, py = y + 0.5;
           let t = L > 0 ? ((px - ax) * dx + (py - ay) * dy) / L : 0; t = t < 0 ? 0 : (t > 1 ? 1 : t);
-          const qx = ax + dx * t - px, qy = ay + dy * t - py;
+          const qx = (ax - ox) + dx * t - (px - ox), qy = (ay - oy) + dy * t - (py - oy);
           if (qx * qx + qy * qy <= r2) { const i = y * FW + x; if (!onlyIf || onlyIf(mask[i])) mask[i] = val; }
         }
       }

@@ -47,6 +47,7 @@
     return f._portal;
   };
   Fac.isPortalStation = function (st, f) {
+    if (f?.intercity) return st?.id === f.stationId && !st.v && st.x === f.x && st.y === f.y;
     if (!st) return false;
     // 没经吸附、直接建在接驳口上的普通车站（250 m 内）同样算接通（v2.7.1 玩家反馈：香港罗湖接驳口里的车站离接驳口约 1 m，仍提示没接通）
     if (!st.portal) { const p0 = Fac.portal(f); return !!p0 && U.dist(st.x, st.y, p0.x, p0.y) < 1; }

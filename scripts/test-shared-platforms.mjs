@@ -37,6 +37,39 @@ function hub(type='underground', angle=0, dist=10, remote=false, x=9,y=9){
  return {n,id,s,a,b,c,r};
 }
 
+{
+  const {n,id,s,b}=hub();
+  s.lv={[b]:'elevated'};
+  M.setPlatOffset(s,b,0,-.4);
+  const cc=M.compile(n,city),i=cc.sIndex.get(id);
+  const renderer=Object.assign(Object.create(C.Renderer.prototype),{
+    game:{net:n},metroOrder:{hubs:[{i,s}]},z:180,p3:true,underDepth:1,tEase:1,layerFade:0,
+    view:{x0:0,x1:20,y0:0,y1:20},w:2000,h:2000,stPx:[],lineFormOf:()=>null,lineWidthPx:()=>5,
+    P:(x,y,h,o={})=>Object.assign(o,{x:1000+(x-s.x)*180,y:1000+(y-s.y-h)*180})
+  });
+  const ctx=new Proxy({},{get:(o,k)=>o[k]??(()=>{})});
+  const draw=(under,edit=false)=>{
+    renderer.stPx[i]={x:1000,y:1000,id,r:10};
+    renderer.drawInterchanges(ctx,cc,{tools:{tool:edit?'edit':'select'},selection:edit?{kind:'station',id}:null},{xLinks:[]},under,1);
+    return renderer._platHits.slice();
+  };
+  const above=draw(0);
+  assert.equal(above.length,1);
+  assert.equal(renderer.stPx[i].labelY,above[0].y);
+  assert.equal(renderer.pickStation(1000,1000),null);
+  assert.equal(renderer.pickStation(above[0].x,above[0].y),id);
+  const below=draw(1);
+  assert.equal(below.length,2);
+  assert.equal(renderer.pickStation(above[0].x,above[0].y),null);
+  assert.equal(renderer.pickStation(below[0].x,below[0].y),id);
+  assert.equal(draw(0,true).length,3);
+  renderer.p3=false;
+  assert.equal(draw(0).length,0);
+  assert.equal(renderer.pickStation(1000,1000),id);
+  assert.ok(renderer.stPx[i].r<=11);
+  console.log('PASS interchange icon, separate layer labels, picking and editable platforms');
+}
+
 for(const [angle,dist,allowed] of [[0,10,true],[14,10,true],[15,30,true],[165,30,true],[16,10,false],[0,31,false]]){
   const {n,s,a,b,c,id}=hub('underground',angle,dist);
   assert.equal(M.pairAllowed(n,s,a,b),allowed,angle+'° at '+dist+' m');

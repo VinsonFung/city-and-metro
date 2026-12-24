@@ -9,13 +9,21 @@ const context = vm.createContext({ console, performance, atob, btoa, TextEncoder
 context.window = context;
 const load = async file => vm.runInContext(await readFile(new URL(file, root), 'utf8'), context, { filename: file });
 const html = await readFile(new URL('index.html', root), 'utf8');
-for (const [, file] of html.matchAll(/<script src="([^"]+)"/g)) {
+for (const [, file, attrs] of html.matchAll(/<script src="([^"]+)"([^>]*)>/g)) {
+  if (attrs.includes('application/city-metro-geo')) continue;
   await load(file);
   if (file === 'js/save.js') break;
 }
 const CM = context.CM;
 CM.UI = function () {};
 for (const name of ['settings', 'corp', 'fleet', 'takeover']) await load('js/' + name + '.js');
+
+for (const id of ['hk','tk','hz']) {
+  if (CM.geoReady(id)) continue;
+  await load('js/geo_' + id + '.js');
+  Object.assign(CM.MAPS[id].geo, CM.GEOS[id]);
+  CM.GEOS[id] = CM.MAPS[id].geo;
+}
 
 for (const [map, before, open, first, last] of [
   ['hk', [1982, 4], [1983, 7], 'hh', 'st'],
@@ -93,6 +101,8 @@ for (const [map, before, open, first, last] of [
     const grade = M.evaluate(fast, game.net, game.city, game.clock.y);
     assert.ok(grade.warnings.some(w => /接管的既有铁路弯道半径|列车在弯道处限速约/.test(w.msg)));
     assert.equal(grade.conflicts.length, 0, JSON.stringify(grade.conflicts.slice(0, 3)));
+    // 1987 年没有符合 120 km/h 的在售车。保留开通年检查，等高速车型上市再确认升级。
+    game.clock.y = 2015;
     game.edit(net => { net.lines[result.lid].speed = 120; });
     assert.equal(game.confirmDraft().ok, true);
     console.log('PASS Yamanote can confirm a speed change after takeover; tight curves remain speed warnings');
@@ -145,6 +155,27 @@ for (const [map, before, open, first, last] of [
   const { Metro: East, Takeover: Take } = CM, railway = Take.list()[0];
   const main = Take.plan(eastRail, railway, 'adm', 'lw');
   assert.ok(main.ok, main.error);
+  const reverse = Take.plan(eastRail, railway, 'lw', 'adm');
+  assert.ok(reverse.ok, reverse.error);
+  const north = main.segs.find(x => x.A === 'ss'), south = reverse.segs.find(x => x.A === 'lw');
+  assert.ok(north.pts.length > 4 && north.pts.every((p, i, pts) => !i || p[1] < pts[i-1][1]));
+  assert.deepEqual(north.pts, south.pts.slice().reverse());
+  assert.ok(Math.abs(north.km - 3.55) < .03);
+  assert.ok(Math.abs(main.segs.find(x => x.A === 'un').km - 6.31) < .03);
+  assert.ok(Math.abs(Take.stats(main.preview.net, railway, eastRail.year()).taken - main.km) < .001);
+  const legacy = East.clone(main.preview.net);
+  const oldTrack = Object.values(legacy.segments).find(s => s.tkE.includes('lw|ss'));
+  oldTrack.pts = [[112.125,24.859],[111.484,24.188],[111.109,23.594],[110.938,23.188],
+    [110.781,22.391],[110.813,22.469],[110.813,21.313],[110.906,20.063],
+    [110.844,19.359],[110.641,18.734],[109.922,17.266],[109.703,16.656]];
+  const custom = East.clone(legacy);
+  custom.segments[oldTrack.id].pts[0][0] += .1;
+  assert.equal(Take.repairAlignments(custom), false);
+  assert.equal(Take.repairAlignments(legacy), true);
+  assert.equal(Take.repairAlignments(legacy), false);
+  assert.deepEqual(oldTrack.pts, north.pts);
+  assert.deepEqual(legacy, main.preview.net);
+  console.log('PASS East Rail directions, historic stop, distance and safe old-save repair');
   eastRail.net = main.preview.net;
   const spurPlan = Take.plan(eastRail, railway, 'ss', 'lmc', { join: main.preview.lid });
   assert.ok(spurPlan.ok, spurPlan.error);

@@ -75,9 +75,18 @@
   const pkm = function (p, q) { return U.dist(p.x, p.y, q.x, q.y) * CFG.CELL_M / 1000; };
   const weighted = function (r, items) { let tot = 0; for (const it of items) tot += it[1]; if (!(tot > 0)) return null; let x = r() * tot; for (const it of items) { x -= it[1]; if (x <= 0) return it[0]; } return items[items.length - 1][0]; };
   // 小区里人口（或岗位）最多的陆地格，格内取一个固定的点
+  // 人物住址和通勤按已开放部分的人口、岗位抽样。历史记录沿用原始坐标。
+  const zoneWeight = function (g, z, jobs) {
+    const m = g.model, city = g.city, total = jobs ? m.zJobs[z] : m.zPop[z];
+    if (!city.buildArea || !total) return total;
+    const lk = city.lockState(), values = jobs ? city.jobs : city.pop;
+    let n = 0;
+    for (const c of m.zoneCells[z]) if (!lk.mask[c] && city.landFrac[c] >= 0.5) n += values[c];
+    return n;
+  };
   const zonePoint = function (g, z, key, r) {
     const m = g.model, city = g.city, cells = m.zoneCells[z] || []; let best = -1, bv = 0;
-    for (const c of cells) { if (city.lu[c] === CM.LU.WATER) continue; const v = key === 'jobs' ? city.jobs[c] : city.pop[c]; if (v > bv) { bv = v; best = c; } }
+    for (const c of cells) { if (city.lu[c] === CM.LU.WATER || (city.buildArea && (city.landFrac[c] < 0.5 || city.cellLocked(c)))) continue; const v = key === 'jobs' ? city.jobs[c] : city.pop[c]; if (v > bv) { bv = v; best = c; } }
     if (best < 0) return null;
     return { x: best % city.W + 0.25 + r() * 0.5, y: ((best / city.W) | 0) + 0.25 + r() * 0.5, z: z };
   };
@@ -86,7 +95,7 @@
     opts = opts || {};
     const m = g.model, acc = m.net && m.net.acc, items = [];
     for (let z = 0; z < m.Z; z++) {
-      const p = m.zPop[z]; if (!(p > 800)) continue;
+      const p = zoneWeight(g, z, false); if (!(p > 800)) continue;
       const c = { x: m.zCx[z], y: m.zCy[z] };
       if (avoid.some(function (a) { return pkm(a, c) < 2.5; })) continue;
       if (opts.near && pkm(opts.near, c) > (opts.maxKm || 15)) continue;
@@ -106,6 +115,7 @@
     const facPick = function (types, maxKm, scale, minKm) {
       for (const f of facs) {
         if (!f || (f.T && f.T.hub) || types.indexOf(f.t) < 0) continue;
+        if (g.city.buildArea && !g.city.inBuildArea(f.x, f.y)) continue;
         const d = pkm(home, f); if (d > maxKm || d < (minKm || 0) || short(f.name) === notName) continue;
         items.push([f, Math.exp(-d / scale)]);
       }
@@ -115,16 +125,18 @@
     if (type === 'uni') return facPick(['uni'], 30, 10) || pickDest(g, r, 'cbd', home, notName);
     if (type === 'hosp') return facPick(['hosp'], 25, 8) || pickDest(g, r, 'job', home, notName);
     if (type === 'daily') { const f = facPick(['park', 'shop', 'scenic', 'hosp', 'venue'], 8, 3, 0.6); if (f) return f; }
+    const byJob = type !== 'school' && type !== 'primary';
+    const weights = g.city.buildArea ? Array.from({ length: m.Z }, (_, z) => zoneWeight(g, z, byJob)) : (byJob ? m.zJobs : m.zPop);
     let jobs = null;
-    if (type === 'cbd') { jobs = []; for (let z = 0; z < m.Z; z++) if (m.zJobs[z] > 0) jobs.push(m.zJobs[z]); jobs.sort(function (a, b) { return b - a; }); }
+    if (type === 'cbd') { jobs = []; for (let z = 0; z < m.Z; z++) if (weights[z] > 0) jobs.push(weights[z]); jobs.sort(function (a, b) { return b - a; }); }
     const cut = jobs && jobs.length ? jobs[Math.min(jobs.length - 1, Math.max(5, Math.floor(jobs.length * 0.06)))] : 0;
     for (let z = 0; z < m.Z; z++) {
       const c = { x: m.zCx[z], y: m.zCy[z] }, d = pkm(home, c);
       let w = 0;
-      if (type === 'school' || type === 'primary') { if (m.zPop[z] > 1500 && d >= (type === 'primary' ? 0.3 : 0.8) && d <= (type === 'primary' ? 2.5 : 5)) w = m.zPop[z] * Math.exp(-d / 2); }
-      else if (type === 'daily') { if (m.zJobs[z] > 300 && d >= 0.5 && d <= 5) w = m.zJobs[z] * Math.exp(-d / 2); }
-      else if (type === 'cbd') { if (m.zJobs[z] >= cut && d <= 28) w = m.zJobs[z] * Math.exp(-d / 12); }
-      else if (m.zJobs[z] > 400 && d >= 1.2 && d <= 20) w = m.zJobs[z] * Math.exp(-d / 7);
+      if (type === 'school' || type === 'primary') { if (weights[z] > 1500 && d >= (type === 'primary' ? 0.3 : 0.8) && d <= (type === 'primary' ? 2.5 : 5)) w = weights[z] * Math.exp(-d / 2); }
+      else if (type === 'daily') { if (weights[z] > 300 && d >= 0.5 && d <= 5) w = weights[z] * Math.exp(-d / 2); }
+      else if (type === 'cbd') { if (weights[z] >= cut && d <= 28) w = weights[z] * Math.exp(-d / 12); }
+      else if (weights[z] > 400 && d >= 1.2 && d <= 20) w = weights[z] * Math.exp(-d / 7);
       if (w > 0 && placeName(g, z) !== notName) items.push([z, w]);
     }
     const z = weighted(r, items); if (z == null) return null;

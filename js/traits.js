@@ -19,6 +19,7 @@
   const LV = { light: 0, mid: 1, heavy: 2 };
   // 强度三档：城市只能选档，不写数字。重档的保护与提前布局即伦敦的现值
   const TIER = {
+    intercity: [0.75, 1, 1.2],   // 地图给出基准工作日需求上限，强度档只作用一次
     conserve: [{ tunnel: 1.1, station: 1.1, demolish: 1.3 }, { tunnel: 1.2, station: 1.15, demolish: 1.5 }, { tunnel: 1.35, station: 1.3, demolish: 2 }],
     guard: [{ guard: 1.3, stationGuard: 1.2, demolish: 1.3 }, { guard: 1.6, stationGuard: 1.4, demolish: 1.5 }, { guard: 1.8, stationGuard: 1.6, demolish: 2 }],
     invest: [1.1, 1.2, 1.35],
@@ -128,6 +129,7 @@
   const FLAVOR = {
     au: { name: '公私合作（PPP）', from: 2000, note: '参照新南威尔士州以公私合作建设和运营轨道的做法：机场线由私营公司投资，西北地铁的运营与车辆采用公私合作合同' },
     us: { name: '公共机构与联邦资金', from: 1968, note: '参照纽约大都会运输署以发债、专项税和联邦拨款支持资本计划的做法' },
+    kr: { name: '政府投资与民间投资', from: 1999, note: '参照首尔地铁由首尔市与中央政府出资建设、1999 年起按民间投资法以特许经营建设 9 号线与新盆唐线的做法' },
     sg: { name: '政府投资与特许运营', from: 1987, note: '参照新加坡政府出资建设、运营商持牌经营地铁的做法' },
     cn: { name: 'PPP 特许经营', from: 2002, note: '参照中国内地 2000 年代起的地铁 PPP 与特许经营' },
     hk: { name: '铁路＋物业', from: 1980, note: '参照香港以沿线物业开发收益支持铁路建设的做法' },
@@ -304,10 +306,22 @@
     // 城市连接（v2.7）：两张相邻的地图各算各的，在边境设接驳口。接通后过境旅客可以乘地铁、可以收跨境附加费、可以切换到对岸（只切同一模式的存档），
     // 并在地图上半透明地看到对岸最新存档的线网。对岸的线网只读，不参与模拟。每个接驳口写 id、n、to、at、dir、y、pax，可选 title、desc、tag 生成事件
     cityLink: { mod: 'hub', name: '城市连接',
-      effect: function () { return '接通边境的接驳口后，过境旅客可以乘地铁，可以单独设跨境附加费，能切换到对岸，也能看到对岸的线网'; },
-      needs: function (t) { return hasData(t.map && t.name && t.gates && t.gates.length, '城市连接缺对岸地图或接驳口'); },
+      effect: function (t) { if (t.frontier) return '沿两张地图共有的市界自由选点，开通后接送跨城客流，在地铁芯查看邻城线网与切换存档'; return '接通边境的接驳口后，过境旅客可以乘地铁，可以单独设跨境附加费，能切换到对岸，也能看到对岸的线网'; },
+      needs: function (t) {
+        const f = t.frontier;
+        if (!f) return hasData(t.map && t.name && t.gates?.length, '城市连接缺对岸地图或接驳口');
+        return hasData(t.map && t.name && Number.isInteger(f.from) && typeof f.outbound === 'boolean' &&
+          f.regions?.includes(t.region) && f.cap?.length && f.cap.every(([y,n], i) => Number.isFinite(y) && n > 0 && (!i || f.cap[i-1][0] < y)) &&
+          (f.shared || (f.path?.length > 1 && f.path.every(a => a.length === 2 && a.every(Number.isFinite)))), '城市连接缺少市界、年份或客流参数');
+      },
       build: function (t, c) {
         const D = c.D; D.facilities = D.facilities || []; const ids = [];
+        if (t.frontier) {
+          t._from = t.frontier.from;
+          D.cityLink = { map: t.map, name: t.name, gates: [], region: t.region, frontier: { ...t.frontier, factor: TIER.intercity[lv(t)] } };
+          if (t.on) eventAt(D, t.on);
+          return;
+        }
         for (const q of t.gates) {
           D.facilities.push({ id: q.id, n: q.n, t: 'rail', gate: true, ext: [q.dir || 'S', 0], to: q.to, at: q.at, y0: q.y, pax: q.pax, note: q.note || '' });
           if (q.title) eventAt(D, { y: q.y[0], m: q.y[1], title: q.title, desc: q.desc || '', tag: q.tag });
@@ -379,6 +393,12 @@
       if (t.use === 'cityLink') {
         const other = CM.MAPS && CM.MAPS[t.map], back = other && other.data && other.data.cityLink;
         if (!other) out.push('cityLink：对岸地图不存在：' + t.map); else if (!back || back.map !== m.id) out.push('cityLink：对岸地图没有连回来：' + t.map);
+        if (t.frontier) {
+          const f = t.frontier, peer = back?.frontier;
+          inRange(f.from, '市界开放日期');
+          if (!peer || peer.from !== f.from || peer.outbound === f.outbound || !!f.shared === !!peer.shared) out.push('cityLink：市界两侧配置不匹配');
+          for (const e of needRegions(f.regions || [], D)) out.push('cityLink：' + e);
+        }
         for (const q of t.gates || []) { inRange(q.y[0], '接驳口开放日期'); if (!q.at || !q.pax || !q.to) out.push('cityLink：接驳口缺位置、客流或去向：' + q.id); }
         if (t.region) for (const e of needRegions([t.region], D)) out.push('cityLink：' + e);
       }
@@ -398,6 +418,7 @@
       if (r) return r.hit ? { cls: 'good', text: '已提前布局' } : { cls: '', text: '未赶上' };
       return { cls: 'info', text: t.ym[0] + ' 年判定' };
     }
+    if (t.frontier && g.city?.unlockAll) return { cls: 'good', text: '生效中' };
     if (t._from == null) return { cls: 'info', text: '长期生效' };
     if (now < t._from - 1e-6) return { cls: '', text: Math.floor(t._from) + ' 年起' };
     if (t._to != null && now >= t._to) return { cls: '', text: '已过去' };
@@ -437,6 +458,7 @@
   // 特色线上的车站：有明确年份的机制，一项可以有几站（主办权与开幕、停产与转型）
   const stopsOf = function (t) {
     const label = t.label || LIB[t.use].name, one = function (d, sub) { return { y: d.y, m: d.m || 1, label: label, sub: sub || '', use: t.use, t: t }; };
+    if (t.frontier) return [one({ y: t.frontier.from }, '开放跨城接驳')].concat(t.on ? [one(t.on, t.on.title)] : []);
     if (t.use === 'foresight') return [one({ y: t.ym[0], m: t.ym[1] })];
     if (t.use === 'megaEvent' && t.bid) return [one(t.bid, '获主办权'), one({ y: t.open[0], m: t.open[1] }, '开幕')];
     if (t.use === 'war' && t.events) return t.events.map(function (e) { return one(e); });

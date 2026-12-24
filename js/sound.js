@@ -23,7 +23,8 @@
         ambFilter.connect(master);
         for (const name of ['sfx', 'train', 'amb']) {
           const b = buses[name] = ac.createGain();
-          b.gain.value = name === 'sfx' ? 1 : pref[name + 'Vol'];
+          // 操作、建设与经营提示提高约 5 dB，仍经过总音量、连建衰减和压缩器。
+          b.gain.value = name === 'sfx' ? 1.8 : pref[name + 'Vol'];
           b.connect(name === 'amb' ? ambFilter : master);
         }
         // 轻微的短房间反射，仅用于界面声。两侧不同延迟，连续点击时不拖长尾音。

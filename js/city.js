@@ -44,6 +44,7 @@
     const W = this.W, H = this.H, N = this.N, ds = (opts && opts.densityScale) || 1;
     this.seed = seed;
     // 各局独立持有随年代变化的片区规划。
+    this.buildArea = D.buildArea || null;
     this.regions = D.regions.concat([D.defaultRegion]).map(function (r) {
       const rg = { ...r };
       if (Array.isArray(rg.open)) { rg.openMonth = rg.open[1] || 1; rg.open = rg.open[0]; }
@@ -268,7 +269,7 @@
     if (!list.length) return this._rcg;
     const w0 = new Uint8Array(FW * FH);
     Geo.fill(w0, FW, FH, S, Geo.water);
-    Geo.waterLines.forEach(function (l) { Geo.stroke(w0, FW, FH, S, l.p, Math.max(l.w / 2, 0.025), 1); });
+    Geo.waterLines.forEach(function (l) { Geo.stroke(w0, FW, FH, S, l.p, Math.max(l.w / 2, 0.025), 1, null, D.keepGrid && D.seam); });
     const wd = new Uint8Array(FW * FH);
     Geo.fill(wd, FW, FH, S, Geo.woods); Geo.fill(wd, FW, FH, S, Geo.reserves);
     const sdf = Geo.sdf(w0, FW, FH), DMAX = 10 * S, loc = new Uint8Array(FW * FH);
@@ -492,7 +493,7 @@
     const Geo = CM.Geo, W = this.W, H = this.H, N = this.N, FW = this.FW, FH = this.FH;
     const wm = new Uint16Array(FW * FH);
     Geo.fill(wm, FW, FH, FS, Geo.water, function (f, i) { return i + 1; });
-    Geo.waterLines.forEach(function (l, i) { Geo.stroke(wm, FW, FH, FS, l.p, Math.max(l.w / 2, 0.025), 30001 + i); });
+    Geo.waterLines.forEach(function (l, i) { Geo.stroke(wm, FW, FH, FS, l.p, Math.max(l.w / 2, 0.025), 30001 + i, null, D.keepGrid && D.seam); });
     if (!this.landMax) { const cov0 = Geo.coverage(wm, FW, FS, W, H); this.landMax = new Float32Array(N); for (let c = 0; c < N; c++) this.landMax[c] = 1 - cov0[c]; }   // 现代陆地（含全部填海）
     // 尚未成陆的填海范围按平滑后的实际水面（reclaimGeom）计入
     if ((D.reclaim || []).some((r) => r.year > this.terrainYear)) {
@@ -654,7 +655,7 @@
     const def = regions.length - 1;
     this.region = new Uint8Array(N);
     for (let c = 0; c < N; c++) this.region[c] = rr[c] === NONE ? def : rr[c];
-    if (D.seam) this.seamRegions(D.seam);
+    if (D.seam) this.seamRegions(D.regionSeam || D.seam);
     this.mergeRegionFragments();
     this.buildHeritage();
     // 区域中心（标注与定位用）与范围
@@ -922,14 +923,26 @@
     const W = this.W, N = this.N, reg = this.region, R = this.regions, LF = this.landFrac, host = this.scenicHost, y0 = CFG.START.y;
     const air = !!(D.airport && D.airport.buildable);
     const el = new Uint8Array(N), seed = new Uint8Array(N);
+    // 规划可以先行。只把同组的相邻地块加入连通性检查，人口、道路和事件仍按实际开发时间推进。
+    const area = this.buildArea, plan = area ? open.slice() : open, islands = new Set();
+    if (area) {
+      const ready = new Set(R.filter((r, k) => open[k]).map(r => r.id));
+      for (const [trigger, ids] of Object.entries(area.links || {})) if (ready.has(trigger)) {
+        for (let k = 0; k < R.length; k++) {
+          const r = R[k];
+          if (ids.includes(r.id) && r.open != null && !r.empty && !r.passOnly && !r.lockNote) plan[k] = 1;
+        }
+      }
+      for (const [id, trigger] of Object.entries(area.islands || {})) if (ready.has(trigger)) islands.add(id);
+    }
     for (let c = 0; c < N; c++) {
       if (LF[c] < 0.5) continue;
       const k0 = reg[c], k = R[k0].scenic && host && host[c] !== 255 ? host[c] : k0, rg = R[k];
       if (rg.scenic) continue;
       const hub = rg.hub || (air && rg.id === 'airport');
-      if (open[k] || hub) el[c] = 1;
+      if (plan[k] || hub) el[c] = 1;
       // 独立离岛开放后可自成一片，不参与开局主城区评选。
-      if (!R[k0].scenic && !hub && !rg.island && rg.open != null && rg.open <= y0) seed[c] = 1;
+      if (!R[k0].scenic && !hub && !rg.island && rg.open != null && rg.open <= y0 && (!area || area.core === rg.id)) seed[c] = 1;
     }
     // 广度优先：陆地格按 pass 通行，水面最多连续跨越 LOCK_BRIDGE 格（wr 记该水面格到岸的最短跨越格数）
     const bfs = function (q, pass, vis, wr) {
@@ -968,7 +981,7 @@
     }
     // island（v2.9）：离城区较远的离岛片区，开放后自成一片可以建设（要修过海隧道才能接上线网）
     for (let c = 0; c < N; c++) {
-      if (!el[c] || !R[reg[c]].island) continue;
+      if (!el[c] || (!R[reg[c]].island && (!islands.size || !islands.has(R[this.lockRegion(c)].id)))) continue;
       if (comp[c] < 0) { const q = [c]; vis[c] = 1; wr.fill(0); bfs(q, function (v) { return el[v]; }, vis, wr); for (const v of q) if (LF[v] >= 0.5) comp[v] = id; id++; }
       keep.add(comp[c]);
     }
@@ -984,7 +997,8 @@
     const mask = new Uint8Array(N);
     // 岛屿地图不豁免被包围的未开放片区。empty 表示开局空置：尚未开放的空置地也不享受豁免，按期开放或作为枢纽连通后可建设。
     for (let c = 0; c < N; c++) if (LF[c] >= 0.5 && !inM(c) && (out[c] || D.lockEnclaves || R[reg[c]].empty)) mask[c] = 1;
-    this.dropLockFragments(mask);
+    if (area) this.tidyBuildArea(mask);
+    else this.dropLockFragments(mask);
     return mask;
   };
   // 水面的未开放斜线（v3.6）：按离得最近的岸边算——最近的陆地格不能建设、离岸不超过 LOCK_BRIDGE 格（2.5 km）的水面画斜线。
@@ -1069,6 +1083,48 @@
       for (const c of q) if (LF[c] >= 0.5 && later(c)) mask[c] = 0;
     }
   };
+  // 连片规划按真实陆地四邻接处理。岸边的斜线水面不能把两个独立的边角误拼成大片锁区。
+  City.prototype.tidyBuildArea = function (mask) {
+    const W = this.W, N = this.N, land = this.landFrac, R = this.regions;
+    const state = new Uint8Array(N), q = [];
+    // 0 水面或保留地，1 已通，2 尚待开放。保留口岸、未启用的填海地及行政边界。
+    for (let c = 0; c < N; c++) {
+      if (land[c] < 0.5) continue;
+      if (!mask[c]) { state[c] = 1; continue; }
+      const r = R[this.lockRegion(c)];
+      if (r.open != null && !r.lockNote && !r.empty && !r.passOnly && !r.scenic) state[c] = 2;
+    }
+    // 先削掉三面被包围的尖角。每轮同时合并，避免结果受扫描方向影响。
+    for (let round = 0; round < 3; round++) {
+      q.length = 0;
+      for (let c = 0; c < N; c++) {
+        if (state[c] !== 2) continue;
+        const x = c % W;
+        const n = +(x > 0 && state[c - 1] === 1) + (x < W - 1 && state[c + 1] === 1) +
+          (state[c - W] === 1) + (state[c + W] === 1);
+        if (n >= 3) q.push(c);
+      }
+      if (!q.length) break;
+      for (const c of q) { state[c] = 1; mask[c] = 0; }
+    }
+    // 小片必须与已开城区共边，隔海和隔着禁建地的远端不会凭空解锁。
+    for (let s = 0; s < N; s++) {
+      if (state[s] !== 2) continue;
+      q.length = 0; q.push(s); state[s] = 3;
+      let contact = 0, edge = false, border = 0;
+      for (let h = 0; h < q.length; h++) {
+        const c = q[h], x = c % W;
+        for (let t = 0; t < 4; t++) {
+          const v = t === 0 ? (x ? c - 1 : -1) : t === 1 ? (x < W - 1 ? c + 1 : -1) : t === 2 ? c - W : c + W;
+          if (v < 0 || v >= N) edge = true;
+          else if (state[v] === 2) { state[v] = 3; q.push(v); }
+          else if (state[v] === 1) contact++;
+          else if (!state[v]) border++;
+        }
+      }
+      if (contact && (q.length <= 64 || (!edge && !border))) for (const c of q) mask[c] = 0;
+    }
+  };
   City.prototype.lockState = function () {
     const u = !!this.unlockAll, lk = this._lk;
     if (lk && lk.v === this.lockVer && lk.t === this.terrainVer && lk.u === u && lk.reg === this.region) return lk;
@@ -1120,16 +1176,20 @@
     };
     for (const id in net.stations) { const s = net.stations[id]; if (s.v) continue; const c = openAt(s.x, s.y); if (c >= 0) seeds.push(c); }
     for (const t of (tasks && tasks.active) || []) for (const a of t.anchors || []) {
-      if (!a.legacy && !this.lockRuleOld) continue;
+      if (!a.legacy && !this.lockRuleOld && !this.oldArea) continue;
       const c = openAt(a.x, a.y); if (c >= 0) { a.legacy = 1; seeds.push(c); }
     }
-    this.lockRuleOld = false;
+    this.lockRuleOld = false; this.oldArea = false;
     this.legacySeeds = seeds.length ? seeds : null;
     if (seeds.length || opened.length) this.lockVer++;
     return opened;
   };
   // 风景区按所在区域计（提示与标注用）
   City.prototype.lockRegion = function (c) { const k = this.region[c]; return this.regions[k].scenic && this.scenicHost && this.scenicHost[c] !== 255 ? this.scenicHost[c] : k; };
+  City.prototype.inBuildArea = function (x, y) {
+    const c = this.cellAt(x, y);
+    return c >= 0 && this.landFrac[c] >= 0.5 && !this.cellLocked(c);
+  };
   City.prototype.cellLocked = function (c) { return c >= 0 && this.lockState().mask[c] === 1; };
   City.prototype.lockText = function (c) {
     const lk = this.lockState(), y = lk.year[c], k = this.lockRegion(c), rg = this.regions[k];
@@ -1162,6 +1222,7 @@
   // 多边形本来就是它的真实范围）不动，也不参与「占多数」的统计；一图两城只在同一座城市的片区之间移动
   City.prototype.seamRegions = function (box) {
     const Geo = CM.Geo, W = this.W, N = this.N, reg = this.region, R = this.regions, LM = this.landMax;
+    const limit = D.regionSeam && D.seam;
     const bx = box[0], by = box[1], bw = box[2], bh = box[3];
     const plain = R.map(function (r) { return !r.scenic && !r.park && !r.hub && !r.empty && !r.passOnly && !(r.poly && !r.late) && !r.geo && !r.woodMin; });
     const JL = D.juris && D.juris.list, jdef = JL ? (D.juris.def || JL[0].id) : null, jOf = R.map(function (r) { return JL ? (r.juris || jdef) : null; });
@@ -1184,6 +1245,7 @@
       for (let c = 0; c < N; c++) {
         if (!tmp[c]) continue;
         const i = c % W, j = (c / W) | 0;
+        if (limit && (i < limit[0] || j < limit[1] || i >= limit[0] + limit[2] || j >= limit[1] + limit[3])) continue;
         if (i >= bx && i < bx + bw && j >= by && j < by + bh) { if (LM[c] >= 0.5 && plain[reg[c]]) { nIn++; cnt.set(reg[c], (cnt.get(reg[c]) || 0) + 1); } }
         else out.push(c);
       }
@@ -1193,10 +1255,9 @@
       for (const c of out) { const k = reg[c]; if (k !== best && plain[k] && jOf[k] === jOf[best]) reg[c] = best; }
     }
   };
-  // 区域连片（v2.2）：行政界线栅格化后零星的飞地（不是该区域最大连片且少于 12 格；山地林地划出的风景区少于 4 格）
-  // 并入四周占多数的非风景区区域；随后为风景区的每一格记下最近的非风景区区域（scenicHost），开放状态随它
-  City.prototype.mergeRegionFragments = function () {
-    const W = this.W, N = this.N, reg = this.region, regions = this.regions, LM = this.landMax;
+  // 细碎的陆地飞地并入相邻片区，规整普通片区边界。
+  function mergeFragments(reg, LM, W, regions) {
+    const N = reg.length;
     // 只按陆地格连片：隔着湖面、江面与本区域相连的岸边小块同样算飞地；四周都是水的岛屿保留
     const comp = new Int32Array(N).fill(-1), comps = [], largest = new Int32Array(regions.length);
     for (let c = 0; c < N; c++) if (LM[c] < 0.5) comp[c] = -2;
@@ -1251,6 +1312,23 @@
       reg.set(nxt);
       if (!changed) break;
     }
+  }
+  City.prototype.mergeRegionFragments = function () {
+    const W = this.W, N = this.N, reg = this.region, regions = this.regions, LM = this.landMax;
+    const box = D.keepGrid && D.seam;
+    if (box) {
+      // 先按旧边界独立处理旧区。否则接缝外的陆地会改变飞地面积和相邻票数，
+      // 可能使已有车站落入另一片尚未开放的区域。新旧区合并后再推算景区归属。
+      const [x, y, w, h] = box, old = new Uint8Array(w * h), land = new Float32Array(w * h);
+      for (let j = 0; j < h; j++) {
+        const start = (y + j) * W + x;
+        old.set(reg.subarray(start, start + w), j * w);
+        land.set(LM.subarray(start, start + w), j * w);
+      }
+      mergeFragments(old, land, w, regions);
+      mergeFragments(reg, LM, W, regions);
+      for (let j = 0; j < h; j++) reg.set(old.subarray(j * w, (j + 1) * w), (y + j) * W + x);
+    } else mergeFragments(reg, LM, W, regions);
     // 风景区每格的「所在区域」：多源广度优先，取最近的非风景区格的区域
     const host = new Uint8Array(N).fill(255), q = [];
     for (let c = 0; c < N; c++) if (!regions[reg[c]].scenic) { host[c] = reg[c]; q.push(c); }
@@ -2407,6 +2485,7 @@
     if (D.terrainRevision) out.terrainRevision = D.terrainRevision;
     if (D.scenicRevision) out.scenicRevision = D.scenicRevision;
     if (D.displayRevision) out.displayRevision = D.displayRevision;
+    if (this.buildArea) out.areaRule = 1;
     out.lockRule = 3;
     return out;
   };
@@ -2439,6 +2518,7 @@
   };
   City.prototype.restore = function (s, year) { const it = this.restoreGen(s, year); let r = it.next(); while (!r.done) r = it.next(); };
   City.prototype.restoreGen = function* (s, year) {
+    this.oldArea = !!this.buildArea && !s.areaRule;
     this.lockRuleOld = (s.lockRule || 1) < 3; this.lockVer++; this._lk = null;
     const N = this.N;
     const chk = function (a, n) { if (a.length !== n) throw new Error('城市数据尺寸不符'); return a; };

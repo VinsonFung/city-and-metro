@@ -252,6 +252,7 @@
     const square=Math.abs(area(poly)),extent=box(poly);
     const site={poly,gates:[],barriers:[],feature:{id:lm.id,kind:garden?'park':'landmark',name:lm.name,bounds,
       z:[0,Math.max(8,lm.h||20)],site:{style,paths:[],trunks:0,wings,yards,main:null}}};
+    if (data?.architecture) site.architecture=data.architecture;
     if (station) {
       site.station={hall:lm.year<1990?'clock':'glass',platform};
       site.feature.z[1]=Math.max(lm.h||18,30);

@@ -199,13 +199,13 @@
       { id: 'wh_whut', n: '武汉理工大学', t: 'uni', at: ll(30.5160, 114.3530), w: 0.018 },
       { id: 'wh_cug', n: '中国地质大学', t: 'uni', at: llW(30.52164, 114.39559), w: 0.015 },
       { id: 'wh_znufe', n: '中南财经政法大学', t: 'uni', at: llW(30.47643, 114.38017), y0: 2005, w: 0.015 },
-      { id: 'wh_hubu', n: '湖北大学', t: 'uni', at: ll(30.5800, 114.3300), w: 0.012 },
+      { id: 'wh_hubu', n: '湖北大学', t: 'uni', at: llW(30.57990, 114.32778), w: 0.012 },
       { id: 'wh_jhun', n: '江汉大学', t: 'uni', at: llW(30.51723, 114.15266), y0: 2004, w: 0.01 },
       { id: 'wh_tongji', n: '同济医院', t: 'hosp', at: ll(30.5815, 114.2610), w: 0.06 },
       { id: 'wh_xiehe', n: '协和医院', t: 'hosp', at: llW(30.58669, 114.26929), w: 0.06 },
       { id: 'wh_renmin', n: '武汉大学人民医院', t: 'hosp', at: llW(30.53778, 114.29390), w: 0.045 },
-      { id: 'wh_zhongnan', n: '中南医院', t: 'hosp', at: ll(30.5545, 114.3510), w: 0.04 },
-      { id: 'wh_central', n: '武汉市中心医院', t: 'hosp', at: ll(30.5880, 114.2925), w: 0.035 },
+      { id: 'wh_zhongnan', n: '中南医院', t: 'hosp', at: llW(30.55578, 114.34728), w: 0.04 },
+      { id: 'wh_central', n: '武汉市中心医院', t: 'hosp', at: llW(30.58363, 114.28957), w: 0.035 },
       { id: 'wh_jhl', n: '江汉路步行街', t: 'shop', at: llW(30.58308, 114.28628), w: 0.05 },
       { id: 'wh_hzj', n: '汉正街', t: 'shop', at: ll(30.5700, 114.2700), p: { sh: 0.9, lz: 0.1 }, w: [[2000, 0.06], [2015, 0.03]] },
       { id: 'wh_wg', n: '武广商圈', t: 'shop', at: llW(30.58290, 114.26451), w: 0.04 },   // 按 OSM 的武汉广场（解放大道武广路口）定位，原手填坐标偏北约 340 m
@@ -223,7 +223,7 @@
       { id: 'wh_guiyuan', n: '归元寺', t: 'scenic', lm: 'wh_guiyuan', w: 0.012 },
       { id: 'wh_jiangtan', n: '汉口江滩', t: 'scenic', at: llW(30.59260, 114.30110), y0: 2002, w: 0.012 },
       { id: 'wh_museum', n: '湖北省博物馆', t: 'scenic', at: llW(30.5637, 114.3597), w: 0.01 },
-      { id: 'wh_zsgy', n: '中山公园', t: 'park', at: ll(30.5880, 114.2735), w: 0.01 },
+      { id: 'wh_zsgy', n: '中山公园', t: 'park', at: llW(30.58801, 114.26662), w: 0.01 },
       { id: 'wh_jfgy', n: '解放公园', t: 'park', at: ll(30.6080, 114.2990), w: 0.01 },
       { id: 'wh_sports', n: '武汉体育中心', t: 'stadium', lm: 'wh_sports', w: [[2002, 0.012], [2019.7, 0.012], [2019.8, 0.03], [2019.9, 0.012]], note: '2019 年 10 月第七届世界军人运动会主会场。' },
       { id: 'wh_xhl', n: '新华路体育场', t: 'stadium', at: llW(30.58905, 114.26820), w: 0.006 },
@@ -266,7 +266,7 @@
       { id: 'wh3', appear: [2006, 1], deadline: [2014, 12], type: 'connect', reward: 50000, title: '武汉站接驳', desc: '新的武汉站启用后，连接武汉站、徐家棚与武昌站。', anchors: [anchor('武汉站', 30.6075, 114.4245, 3), anchor('徐家棚', 30.5800, 114.3290, 3), anchor('武昌站', 30.5300, 114.3170, 3)] },
       { id: 'wh4', appear: [2008, 1], deadline: [2016, 12], type: 'connect', reward: 50000, title: '汉阳过汉江', desc: '连接王家湾、钟家村与江汉路，跨过汉江把汉阳接入汉口中心。', anchors: [anchor('王家湾', 30.5575, 114.2120, 3), anchor('钟家村', 30.5530, 114.2700, 3), anchor('江汉路', 30.5825, 114.2885, 3)] },
       { id: 'wh5', appear: [2010, 1], deadline: [2016, 12], type: 'coverage', target: 0.24, reward: 60000, title: '地铁覆盖两成四人口', desc: '2016 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 24%。' },   // v3.5 地图扩大后按人口比例由 26% 换算，难度不变
-      { id: 'wh6', appear: [2014, 1], deadline: [2019, 9], type: 'connect', reward: 50000, title: '军运会主会场', desc: '军运会开幕前，连接武汉体育中心、王家湾与汉口火车站。', anchors: [anchor('武汉体育中心', 30.5085, 114.1885, 3), anchor('王家湾', 30.5575, 114.2120, 3), anchor('汉口火车站', 30.6180, 114.2560, 3)] },
+      { id: 'wh6', appear: [2014, 1], deadline: [2019, 9], type: 'connect', reward: 50000, title: '军运会主会场', desc: '军运会开幕前，连接武汉体育中心、王家湾与汉口火车站。', anchors: [{ name: '武汉体育中心', facilityId: 'wh_sports', r: 3 }, anchor('王家湾', 30.5575, 114.2120, 3), anchor('汉口火车站', 30.6180, 114.2560, 3)] },
       { id: 'wh7', appear: [2015, 1], deadline: [2020, 12], type: 'coverage', target: 0.39, reward: 70000, title: '地铁覆盖三成九人口', desc: '2020 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 39%。' },   // v3.5 地图扩大后按人口比例由 43% 换算，难度不变
       // v2.9 扩图新增范围的史实任务
       { id: 'wh8', appear: [2014, 1], deadline: [2021, 12], type: 'connect', reward: 60000, title: '光谷东进左岭', desc: '光谷向东发展到豹澥和左岭的新产业园。连接光谷广场、光谷火车站与左岭。', anchors: [anchor('光谷广场', 30.5055, 114.3990, 3), anchor('光谷火车站', 30.4985, 114.5080, 3), anchor('左岭', 30.5970, 114.5550, 3)] },
@@ -304,11 +304,6 @@
     stationNameCorrections: { '车站': '车站街' },
     places: (G.places || []).map(function (p) { return [p[0], p[1], p[2], p[3]]; }),
   };
-  // 位置校正：与 OSM 地铁站同名的设施与任务锚点，改用车站位置（相距 3 km 以内时；手填坐标的误差可达数百米）
-  const ST = {}; for (const p of G.places || []) if (p[3] === 0 && !ST[p[0]]) ST[p[0]] = p;
-  const nearSt = function (name, x, y) { const p = ST[name.replace(/（.*?）/g, '')]; return p && Math.hypot(p[1] - x, p[2] - y) < 12 ? p : null; };
-  for (const f of data.facilities) if (f.at) { const p = nearSt(f.n, f.at[0], f.at[1]); if (p) f.at = [p[1], p[2]]; }
-  for (const t of data.histTasks.concat(data.dynTasks)) for (const a of t.anchors || []) { const p = nearSt(a.name, a.x, a.y); if (p) { a.x = p[1]; a.y = p[2]; } }
 
   // v3.5 地图向西、向南扩大：全图人口按新增范围的份额抬高（约 9%），提前开放的人口门槛同比放大，原有片区的开放时机不变
   for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) rg.pop = Math.round(rg.pop * 1.09 / 1e4) * 1e4;

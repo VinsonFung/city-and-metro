@@ -332,3 +332,71 @@ console.log('PASS',count,'local festival dates and two-way traffic on',data.leng
   delete context.document;
 }
 console.log('PASS station drag interrupts camera flight and applies the final touch position');
+
+// A fallback map should stay usable while the next zoom level is still being drawn.
+{
+  const R=Object.assign(Object.create(C.Renderer.prototype),{
+    ground:new Map(),stats:{},game:{},frame:1,ox:0,oy:0,w:640,h:480,z:16,
+    cam:{cx:20,cy:15},cacheLimit:()=>24e6,cachePx:0
+  });
+  const draw=eff=>{
+    const queue=[],levels=[];
+    R.frame++;
+    R.drawFlatTiles({drawImage:cv=>levels.push(cv.lvl)},queue,eff);
+    return {queue,levels};
+  };
+  const fill=queue=>queue.forEach(({key,lvl})=>R.ground.set(key,{cv:{lvl},used:R.frame,stale:false}));
+  const first=draw(16);
+  assert.ok(first.queue.length>0 && first.queue.every(q=>q.lvl===16 && !q.ahead));
+  fill(first.queue);
+  const idle=draw(19);
+  assert.ok(idle.queue.some(q=>q.ahead && q.lvl===32));
+  assert.ok(idle.queue.some(q=>q.ahead && q.lvl===8));
+  R.interacting=true;
+  assert.equal(draw(16).queue.length,0);
+  const next=draw(26);
+  assert.ok(R.stats.lodPreparing && next.levels.length && next.levels.every(l=>l===16));
+  assert.ok(next.queue.length && next.queue.every(q=>q.lvl===32 && !q.ahead));
+  fill(next.queue);
+  assert.ok(draw(26).levels.every(l=>l===32));
+  assert.equal(R.stats.lodPreparing,false);
+  R.stats.pendingVisible=0;
+  R.p3={}; R.v3={modelsPending:1,modelsAt:R.frame};
+  assert.equal(R.sharpReady(),false);
+  R.v3.modelsPending=0;
+  assert.ok(R.sharpReady());
+}
+{
+  for (const file of ['js/native-mesh.js','js/native-architecture.js','js/vendor/three/three.min.js']) await include(file);
+  const sites=Object.values(C.MAPS.gz.data.groundSites), {Mesh,Architecture}=C.NativeMap;
+  assert.equal(sites.length,15);
+  const detailed=sites.filter(s=>s.architecture);
+  assert.equal(detailed.length,12);
+  for(const site of detailed){
+    assert.ok(Architecture.supports(site),site.architecture.shape);
+    const [x,y,w,d,degrees]=site.main;
+    const mesh=Mesh.batch(context.THREE,x,y,true);
+    Architecture.build(mesh,{x,y,w,d,angle:degrees*Math.PI/180,base:0,top:35},site);
+    const geometry=mesh.geometry(true);
+    assert.ok(geometry.attributes.position.count>0 && geometry.attributes.position.array.every(Number.isFinite),site.architecture.shape);
+    geometry.dispose();
+  }
+  assert.equal(C.DATA.groundSites,undefined);
+}
+C.I18n.apply('en');
+for (const text of [
+  '换乘接近饱和',
+  '已选「沙面」· 再点另一座车站 · 点空地取消',
+  '标准通道：每小时约 15,600 人次',
+  '已临时切换至 2D，显卡恢复后会自动返回 3D。',
+  '新增购物、休闲出行：工作日约 120 人次、周末约 300 人次（已计入客运量）。',
+  '工作日高峰小时换乘约 12,000 人次，能力 10,000 人次/时（120%，随站厅规模与换乘方式）。换乘楼梯和通道排队，一部分人改在别的车站换乘。站厅已是超大型。',
+  '工作日高峰小时进出站约 10,000 人次，中型站厅能力 8,000 人次/时（125%）。乘客在闸机和出入口排队，严重时限流，一部分人改去附近别的车站。',
+  '工作日高峰小时站台上下车约 10,000 人次，能力 8,000 人次/时（125%，8 节站台 · 岛式）。站台拥挤，上车排队。',
+  '已在草案中加长 2 座车站的站台，1 号线 可加长到 8 节编组',
+  '加长编组：加长 2 座车站的站台',
+  '沙面—广州站 区间工作日早高峰断面约 12,000 人/时，超过运力 8,000 人/时（30.0 列/时，已达发车上限，4 节编组）。编组受沿线最短的站台限制，本站是限制编组的车站之一，需与其余 2 座同时加长站台。',
+  '早高峰这一段坐不下。加长站台和编组最直接。',
+]) assert.doesNotMatch(C.I18n.text(text),/\p{Script=Han}|\{\w+\}/u,text);
+C.I18n.apply('zh-CN');
+console.log('PASS flat map zoom, idle tiles, landmark readiness, Guangzhou sites and English controls');

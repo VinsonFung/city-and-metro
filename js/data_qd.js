@@ -1,9 +1,9 @@
 'use strict';
-// 青岛 · 2000 场景（v3.8）。地理来自 OpenStreetMap（geo_qd.js，现代数据；Geofabrik 中国提取包裁出的胶州湾两岸，范围约北纬 35.97°–36.41°、东经 120.035°–120.67°，
+// 青岛 · 2000 场景（西海岸扩图）。地理来自 OpenStreetMap（geo_qd.js，现代数据；Geofabrik 中国与山东提取包，范围约北纬 35.86°–36.41°、东经 119.946°–120.681°，
 // 海岸线由 Overpass 补充），本文件补充 2000 年起的片区开放、东西两岸的通勤格局（胶州湾大桥与海底隧道 2011 年通车前后的跨湾出行）、港口的扩建与转型、
 // 临港产业集群、流亭机场迁往胶东、奥帆赛、世园会与啤酒节、旅游淡旺季、历史事件、本地任务与人民币经营参数。坐标单位为格（250 m），用 ll(纬度, 经度) 换算。
 // 片区按 OSM 的区市（6 级）与街道、镇（8 级）划分；老港区、前湾港、中德生态园与两座机场用多边形单独划出（范围为近似）。
-// 地图南缘在北纬 35.97° 左右，西海岸新区的长江路商务区与金沙滩只有北部在图内；崂山太清宫在东缘以外约 150 m。
+// 第 2 版向西、南、东分别扩 8、12、1 km，原图向右平移 32 格。
 // 真实性：大桥、隧道、铁路、机场、港口、新区、产业项目与大型活动的年份为史实参考（查不到确切月份的写「约」「前后」）；人口就业分布、增长曲线、跨湾出行比例、造价、拨款、票价与客流为估算。
 (function (CM) {
   const G = CM.GEOS && CM.GEOS.qd; if (!G) return;
@@ -17,13 +17,14 @@
   const sa = function (name, r) { const p = ST0[name] || ST1[name]; return p ? { name: name, x: p[1], y: p[2], r: r || 3 } : null; };
   const rail = function (name, lat, lon) { const p = ST1[name] || ST0[name]; if (p) return [name, p[1], p[2]]; const q = ll(lat, lon); return [name, q[0], q[1]]; };
   const stAt = function (name, lat, lon) { const p = ST1[name] || ST0[name]; return p ? [p[1], p[2]] : ll(lat, lon); };
-  const AOFAN = ll(36.05277, 120.38937);        // 奥帆中心（OSM 奥帆博物馆，游艇港在其西侧的水面上）
-  const BEER_LS = ll(36.10445, 120.46791);      // 崂山的国际啤酒城与国际会展中心相邻（取 OSM 会展中心位置）
-  const BEER_XHA = ll(35.97394, 120.27554);     // 西海岸金沙滩一带（取 OSM 金沙滩路路段中心，地图南缘）
+  const AOFAN = ll(36.05570, 120.39114);        // 奥帆中心陆上场地，客流、赛事与任务共用。地标保留在南侧奥帆博物馆
+  const BEER_LS = ll(36.09523, 120.45916);      // 原国际啤酒城（香港东路与海尔路交叉口东北侧）
+  const BEER_SJ = ll(36.10408, 120.46542);      // 2012 年迁到崂山世纪广场
+  const BEER_XHA = ll(35.95462, 120.23512);     // 金沙滩啤酒城（OSM 西海岸新区啤酒广场）
 
   // 东西两岸（片区编号）：西岸是黄岛（西海岸），北岸是红岛、上马、棘洪滩与胶州，其余为东岸的老市区、李沧、崂山、城阳与即墨
-  const WEST = ['huangdao_kfq', 'huangdao_old', 'xuejiadao', 'hongshiya', 'lingzhushan', 'lingshanwei', 'wangtai', 'qianwan', 'zhongde'];
-  const NORTH = ['hongdao', 'shangma', 'jihongtan', 'jiaozhou'];
+  const WEST = ['huangdao_kfq', 'huangdao_old', 'xuejiadao', 'hongshiya', 'lingzhushan', 'lingshanwei', 'wangtai', 'qianwan', 'zhongde', 'jiaonan', 'tieshan'];
+  const NORTH = ['hongdao', 'shangma', 'jihongtan', 'jiaozhou', 'jz_core', 'jz_north', 'yanghe'];
   const EAST = ['laocheng', 'badaguan', 'xianggang', 'taidong', 'shibei', 'sifang', 'dagang', 'licun', 'cangkou', 'shiyuan', 'jinjialing', 'jjl_fin', 'zhonghan', 'laoshan_v',
     'chengyang', 'liuting', 'airport', 'jimo', 'jimo_out', 'lanke'];
   // 跨湾走廊倍数（eras.js 的 corridors，作用于通勤与购物的去向，两向相同）：we 西岸与东岸、wn 西岸与北岸、ww 西岸内部（含片区自身）
@@ -42,7 +43,7 @@
   const BG_LINES = [
     { id: 'qd_f_huangdao', kind: 'ferry', name: '轮渡：青岛—黄岛', color: '#2f8fbf', speed: 18, head: [[2000, 12], [2011.45, 12], [2011.55, 20], [2016, 30], [2030, 30]], stops: [QDF, HDF], pts: FERRY_PTS },
     { id: 'qd_r_qingrong', kind: 'rail', name: '青荣城际（青岛—即墨方向）', color: '#c0392b', speed: 100, head: [[2014.95, 60], [2019, 40]], y0: [2014, 12],
-      stops: [rail('青岛', 36.0631, 120.3074), rail('青岛北', 36.1692, 120.3681), rail('即墨北', 36.4040, 120.3890)] },
+      stops: [rail('青岛', 36.06310, 120.30745), rail('青岛北', 36.16924, 120.36806), rail('即墨北', 36.4040, 120.3890)] },
   ];
 
   const data = {
@@ -101,7 +102,7 @@
         why: '青岛 1994 年列为国家历史文化名城；中山路一带是德占时期规划的老城，八大关是 1930 年代的别墅区，天主教堂、总督府旧址与八大关近代建筑都是全国重点文物保护单位。' },
       { use: 'finance', flavor: 'cn' },
     ],
-    city: '青岛', festivals: ['spring', 'lantern', 'midautumn', 'guoqing'],
+    city: '青岛', festivals: ['spring', 'lantern', 'midautumn', 'guoqing'],   // 节日装饰（只是画面，见 festivals.js）
     riverName: '胶州湾', seaName: '黄海', hsrYear: 2008,
     // 胶州湾湾口以内叫胶州湾，湾外叫黄海
     seaZones: [{ name: '胶州湾', poly: poly([[36.3100, 120.1400], [36.3100, 120.3300], [36.2200, 120.3900], [36.1300, 120.3600], [36.0650, 120.3050], [36.0460, 120.2860], [36.0300, 120.2620], [36.0550, 120.2000], [36.1200, 120.1300], [36.2200, 120.1100]]) }],
@@ -132,8 +133,8 @@
         goals: [{ id: 'qd-g3', type: 'connect', months: 48, reward: 40000, title: '青岛北站', desc: '青岛北站启用后，高铁和城际的旅客都要从李沧西边进城。连接青岛北站、安顺路与胜利桥。', anchors: [sa('青岛北站'), sa('安顺路'), sa('胜利桥')].filter(Boolean) }] },
       { id: 'qd-e4', from: 2018, name: '地铁成网与胶东机场', tag: '史实',
         summary: '史实：2018 年 6 月上合组织峰会在青岛举行，年底济青高铁与青连铁路通车；2020 年底地铁 8 号线北段经海底隧道接通红岛，2021 年 8 月胶东国际机场启用、流亭机场关闭，年底地铁 1 号线全线通车；2020—2022 年疫情。估算：人口增长放缓，岗位继续向金家岭、红岛与西海岸转移；跨湾通勤继续增加。',
-        grow: { pop: { hongdao: 1.6, jinjialing: 1.3, huangdao_kfq: 1.4, xuejiadao: 1.4, lingshanwei: 1.4, jiaozhou: 1.4, airport: 1.6, laocheng: 0.8 },
-          jobs: { hongdao: 1.6, jjl_fin: 1.8, jinjialing: 1.4, huangdao_kfq: 1.3, jiaozhou: 1.4, dagang: 1.3, airport: 1.6, laocheng: 0.9 } },
+        grow: { pop: { hongdao: 1.6, jinjialing: 1.3, huangdao_kfq: 1.4, xuejiadao: 1.4, lingshanwei: 1.4, jiaonan: 1.5, jz_core: 1.2, jiaozhou: 1.4, airport: 1.6, laocheng: 0.8 },
+          jobs: { hongdao: 1.6, jjl_fin: 1.8, jinjialing: 1.4, huangdao_kfq: 1.3, jiaonan: 1.4, tieshan: 1.2, jiaozhou: 1.4, dagang: 1.3, airport: 1.6, laocheng: 0.9 } },
         relocate: { pop: { laocheng: 0.0002 } },
         demand: { decayHW: 1.08, lz: 1.08, hub: 1.05 }, corridors: bay(0.7, 0.85, 1.1).concat([{ a: 'hongdao', b: 'licun', f: 1.1 }, { a: 'jiaozhou', b: 'hongdao', f: 1.1 }]),
         goals: [{ id: 'qd-g4', type: 'connect', months: 48, reward: 45000, title: '红岛', desc: '红岛的高新区建起了会展中心和住区，上班的人越来越多。连接红岛火车站、健康中心与健身中心。', anchors: [sa('红岛火车站'), sa('健康中心'), sa('健身中心')].filter(Boolean) }] },
@@ -143,7 +144,7 @@
         demand: { lz: 1.1 }, corridors: bay(0.72, 0.85, 1.1) },
     ],
     briefing: {
-      lead: '2000 年的青岛约有三百三十万人住在地图范围里，城里还没有地铁。胶州湾把城市分成两半：东岸是老城、东部新区和沿胶济铁路的老工业区，西岸是黄岛开发区和正在扩建的前湾港，两岸之间只有绕湾的高速公路和轮渡。2011 年大桥和海底隧道会改变两岸的往来，港口、新区和大型活动会一次次改变客流。第一条线修在哪里、要不要提前跨海，由你来决定。',
+      lead: '2000 年的青岛约有三百九十五万人住在地图范围里，城里还没有地铁。胶州湾把城市分成两半：东岸是老城、东部新区和沿胶济铁路的老工业区，西岸沿前湾港、黄岛开发区和灵山湾一路延伸到胶南。两岸之间只有绕湾的高速公路和轮渡。2011 年大桥和海底隧道会改变两岸的往来，港口、新区和大型活动会一次次改变客流。第一条线修在哪里、要不要提前跨海，由你来决定。',
       modes: [['metro', '地铁', '尚无地铁。真实的地铁 3 号线 2015 年底起通车，本局由你规划，真实线路不会自动出现。'], ['bus', '公交与私家车', '2000 年的青岛以公交为主，老城的坡道多、道路窄，私家车随后迅速增加。'], ['ferry', '轮渡', '青岛—黄岛轮渡开局就在，2011 年大桥和隧道通车后客流下降、班次减少。'], ['rail', '城际铁路', '2014 年青荣城际通车，从青岛站经青岛北站开往即墨，和地铁抢北部的乘客。'], ['plane', '机场', '流亭机场开局就在，2021 年 8 月迁往胶州的胶东国际机场。']],
     },
     // 流亭机场：2021 年 8 月关闭（closeYear + 7/12 即 8 月），跑道取 OSM 两端的停止道
@@ -154,11 +155,15 @@
       { a: ll(36.3812736, 120.0932078), b: ll(36.3503187, 120.1053798), from: 2021.6 },
       { a: ll(36.3710085, 120.0717213), b: ll(36.3400792, 120.0838331), from: 2021.6 },
     ],
+    // 接缝两侧共用街镇边界。下方两小块多边形保留原图边缘零星陆格在合并飞地后的归属。
+    seam: [32, 0, 228, 196],
+    facPopRef: 6.5e6,
+    buildArea: { core: 'laocheng', links: { jihongtan: ['hongdao'], jiaozhou: ['shangma'] } },
     regions: [
       // 机场与风景区（真实边界或多边形优先于行政区）
       { id: 'airport', name: '流亭机场（机场片区）', poly: poly([[36.2840, 120.3650], [36.2840, 120.3745], [36.2760, 120.3790], [36.2640, 120.3855], [36.2500, 120.3855], [36.2480, 120.3800], [36.2480, 120.3740], [36.2600, 120.3690]]), open: 2022, plan: 'mix', note: '1982 年起的青岛民用机场，2021 年 8 月胶东国际机场启用后关闭，旧址规划为新城区（史实）；机场运营期间范围内也可以地下设站与地下穿越' },
       { id: 'jdair', name: '胶东国际机场', poly: poly([[36.3880, 120.0880], [36.3880, 120.1020], [36.3500, 120.1140], [36.3330, 120.0880], [36.3330, 120.0700], [36.3700, 120.0620]]), open: null, hub: true, empty: true, lockNote: '民用机场用地，不开发', note: '2021 年 8 月 12 日启用的胶东国际机场（史实）；重要交通枢纽：范围内可以地下设站与地下穿越' },
-      { id: 'laoshan', name: '崂山风景名胜区', geo: { reserve: '崂山风景名胜区' }, scenic: true, relief: 1132, open: null, note: '崂山主峰巨峰海拔约 1132 m，道教名山（史实）：地面不能开发' },
+      { id: 'laoshan', name: '崂山风景名胜区', geo: { reserve: '崂山风景名胜区' }, poly: [[259, 120], [260, 120], [260, 121], [259, 121]], scenic: true, relief: 1132, open: null, note: '崂山主峰巨峰海拔约 1132 m，道教名山（史实）：地面不能开发' },
       { id: 'fushan', name: '浮山森林公园', geo: { reserve: '浮山森林公园' }, scenic: true, relief: 384, open: null, note: '市南、市北与崂山之间的浮山，城市绿心（史实）：地面不能开发' },
       { id: 'taipingshan', name: '太平山中央公园', geo: { reserve: '太平山中央公园' }, scenic: true, relief: 150, open: null, note: '太平山与中山公园一带，电视塔所在（史实）：地面不能开发' },
       // 港口与产业园（多边形）
@@ -192,13 +197,21 @@
       { id: 'huangdao_old', name: '黄岛老城与油港', streets: ['黄岛街道'], open: 2000, plan: 'resind', note: '黄岛轮渡、原油码头与炼化基地所在（史实）' },
       { id: 'xuejiadao', name: '薛家岛', streets: ['薛家岛街道'], open: 2003, plan: 'res', note: '凤凰岛旅游度假区与金沙滩（史实）' },
       { id: 'hongshiya', name: '红石崖', streets: ['红石崖街道'], open: 2005, plan: 'ind' },
-      { id: 'lingzhushan', name: '灵珠山', streets: ['灵珠山街道'], open: 2008, plan: 'res', note: '小珠山脚下的大学城（史实）' },
+      { id: 'lingzhushan', name: '灵珠山', streets: ['灵珠山街道'], poly: [[32, 192], [39, 192], [39, 196], [32, 196]], open: 2008, plan: 'res', note: '小珠山脚下的大学城（史实）' },
       { id: 'lingshanwei', name: '灵山卫', streets: ['灵山卫街道'], open: 2008, plan: 'res' },
       { id: 'wangtai', name: '王台', streets: ['王台街道'], open: 2008, plan: 'res' },
+      // 西海岸与胶州（第 2 版）
+      { id: 'tangdao', name: '唐岛湾国家湿地公园', geo: { reserve: '唐岛湾国家湿地公园' }, scenic: true, relief: 0, open: null },
+      { id: 'zhushan', name: '珠山国家森林公园', geo: { reserve: '珠山国家森林公园' }, scenic: true, relief: 724, open: null },
+      { id: 'jz_core', name: '胶州老城', streets: ['中云街道'], open: 2000, plan: 'mix' },
+      { id: 'jz_north', name: '胶北与胶西', streets: ['胶北街道', '胶西街道'], open: 2008, plan: 'resind' },
+      { id: 'yanghe', name: '洋河', streets: ['洋河镇'], open: 2008, plan: 'res' },
+      { id: 'jiaonan', name: '胶南城区与隐珠', streets: ['珠海街道', '隐珠街道'], open: 2005, plan: 'mix' },
+      { id: 'tieshan', name: '胶南北部与铁山', streets: ['胶南街道', '铁山街道', '宝山镇'], open: 2010, plan: 'resind' },
     ],
     defaultRegion: { id: 'outer', name: '胶州湾周边其他地方', open: 2008, plan: 'res', sim: true },
     plans: CM.DATA.plans,
-    // 2000 年人口与就业中心（估算，人/km²；r 约为影响半径 km）。地图范围约 330 万人
+    // 2000 年人口与就业中心（估算，人/km²；r 约为影响半径 km）。地图范围约 395 万人
     centers: [
       at(36.0680, 120.3170, { pop: 30000, jobs: 70000, r: 1.2 }),   // 中山路、老城
       at(36.0830, 120.3500, { pop: 32000, jobs: 40000, r: 1.3 }),   // 台东
@@ -220,14 +233,21 @@
       at(36.3900, 120.4500, { pop: 9000, jobs: 5000, r: 1.4 }),     // 即墨
       at(36.2800, 120.0500, { pop: 4000, jobs: 3000, r: 1.2 }),     // 胶州东部
       at(36.2100, 120.2600, { pop: 2000, jobs: 1000, r: 1.0 }),     // 红岛
+      at(36.2890, 119.9990, { pop: 9500, jobs: 18000, r: 1.75 }),   // 胶州老城
+      at(36.0720, 120.0030, { pop: 3000, jobs: 4500, r: 1.0 }),    // 王台
+      at(35.9539, 120.1820, { pop: 5000, jobs: 8500, r: 1.25 }),   // 长江路与井冈山路
+      at(35.9250, 120.1350, { pop: 3500, jobs: 4500, r: 1.2 }),    // 灵山卫
+      at(35.8910, 120.0310, { pop: 4500, jobs: 7000, r: 1.3 }),    // 隐珠
+      at(35.8820, 119.9960, { pop: 8000, jobs: 13000, r: 1.55 }),   // 胶南老城
     ],
-    rural: { pop: 300, jobs: 60 },
+    rural: { pop: 300, jobs: 60, out: { box: [32, 0, 228, 196], k: 0.55 } },
+    growOut: { box: [32, 0, 228, 196], pop: 0.8, jobs: 0.9 },
     // 道路通车年份（史实参考，部分为约数）：胶州湾大桥、海底隧道与大桥的接线 2011 年 6 月 30 日通车（青兰高速在图内的路段就是大桥及其接线）；胶东机场高速随新机场启用。
     // 「青岛胶州湾」「跨海大桥」为前缀，匹配隧道、大桥与高架接线的各个路段；北岸的济青高速（青银高速，1993 年）与绕湾的胶州湾高速（青新高速，1995 年）开局就在；没有写的道路随片区开放
     roadYears: { '胶州湾大桥': 2011.5, '青岛胶州湾': 2011.5, '跨海大桥': 2011.5, '青兰高速': 2011.5, '红岛连接线': 2011.5, '青岛新机场高速': 2021.55, '青银高速': 2000, '青新高速': 2000 },
     bridgeYears: {}, bridgeDefaultYear: 2000,
     // 铁路线开通年份（史实参考，部分为约数）：胶济客专 2008 年 12 月，青荣城际 2014 年 12 月，济青高铁与青连铁路 2018 年 12 月
-    railYears: { '胶济客专线': 2008.97, '青荣城际线': 2014.99, '胶荣联络线': 2014.99, '济青高速线': 2018.98, '青盐线': 2018.98, '红岛动走': 2018.98, '红岛发车线': 2018.98, '疃村联络线': 2018.98, '胶州北直通线': 2018.98, '胶州北联络线': 2018.98 },
+    railYears: { '胶新线': 2003.97, '胶新疏解线': 2003.97, '胶济客专线': 2008.97, '青荣城际线': 2014.99, '胶荣联络线': 2014.99, '济青高速线': 2018.98, '青盐线': 2018.98, '红岛动走': 2018.98, '红岛发车线': 2018.98, '疃村联络线': 2018.98, '胶州北直通线': 2018.98, '胶州北联络线': 2018.98 },
     simRoads: [],
     landmarks: [
       Object.assign(at(36.05996, 120.31487), { id: 'qd_zhanqiao', name: '栈桥与回澜阁', w: 40, d: 440, year: 1931, kind: 'pagoda', h: 14, shore: true }),   // 锚点为 OSM 栈桥中段，回澜阁在南端
@@ -243,7 +263,7 @@
       Object.assign(at(36.05277, 120.38937), { id: 'qd_aofan', name: '奥帆中心', w: 300, d: 200, year: 2008, kind: 'expo', h: 20, shore: true }),
       Object.assign(at(36.05649, 120.36456), { id: 'qd_haitian', name: '海天中心', w: 70, d: 70, year: 2021, kind: 'skyscraper', h: 369 }),
       Object.assign(at(36.07897, 120.34198), { id: 'qd_beer', name: '青岛啤酒博物馆（啤酒厂）', w: 140, d: 100, year: 1903, kind: 'colonial', h: 20 }),
-      Object.assign(at(36.06450, 120.30843), { id: 'qd_station', name: '青岛站', w: 160, d: 60, year: 1901, kind: 'rail', h: 30 }),
+      Object.assign(at(36.06310, 120.30745), { id: 'qd_station', name: '青岛站', w: 160, d: 60, year: 1901, kind: 'rail', h: 30 }),
       Object.assign(at(36.16924, 120.36806), { id: 'qd_north', name: '青岛北站', w: 400, d: 180, rot: 90, year: 2014, kind: 'rail', h: 40 }),
       Object.assign(at(36.08494, 120.31259), { id: 'qd_cruise', name: '青岛邮轮母港客运中心', w: 200, d: 80, year: 2015, kind: 'hall', h: 20, shore: true }),
       Object.assign(at(36.05805, 120.34330), { id: 'qd_tiantai', name: '天泰体育场', w: 190, d: 150, year: 1933, kind: 'stadium' }),
@@ -263,20 +283,20 @@
       // 火车站与邮轮码头（轮渡码头的客流由轮渡背景线承担）
       { id: 'qd_station_f', n: '青岛站', t: 'rail', lm: 'qd_station', pax: [[2000, 2.2], [2008.6, 2.6], [2014.9, 3.2], [2015, 2.6], [2019, 3], [2020.1, 3], [2020.25, 1], [2023, 3], [2030, 3.2]], note: '1901 年建成的胶济铁路起点站，2008 年奥运前改建（史实）；客流为估算。' },
       { id: 'qd_north_f', n: '青岛北站', t: 'rail', lm: 'qd_north', y0: [2014, 12], pax: [[2014.95, 1], [2019, 3.5], [2020.1, 3.5], [2020.25, 1.2], [2023, 4], [2030, 4.5]], note: '2014 年 12 月启用，青荣城际、济青高铁与青连铁路的主要车站（史实）；客流为估算。' },
-      { id: 'qd_hongdao_f', n: '红岛站', t: 'rail', at: stAt('红岛', 36.2459, 120.1865), y0: [2018, 12], pax: [[2019, 0.4], [2023, 0.6], [2030, 0.8]], note: '2018 年 12 月随济青高铁启用（史实）；客流为估算。' },
+      { id: 'qd_hongdao_f', n: '红岛站', t: 'rail', at: stAt('红岛', 36.24607, 120.18643), y0: [2018, 12], pax: [[2019, 0.4], [2023, 0.6], [2030, 0.8]], note: '2018 年 12 月随济青高铁启用（史实）；客流为估算。' },
       { id: 'qd_jimo_f', n: '即墨北站', t: 'rail', at: stAt('即墨北', 36.4040, 120.3890), y0: [2014, 12], pax: [[2015, 0.3], [2023, 0.5], [2030, 0.6]], note: '2014 年 12 月随青荣城际启用（史实）；客流为估算。' },
-      { id: 'qd_jzn_f', n: '胶州北站', t: 'rail', at: stAt('胶州北', 36.3960, 120.0505), y0: [2018, 12], pax: [[2019, 0.3], [2023, 0.5], [2030, 0.6]], note: '2018 年 12 月随济青高铁启用（史实，年份为近似）；客流为估算。' },
+      { id: 'qd_jzn_f', n: '胶州北站', t: 'rail', at: stAt('胶州北', 36.39597, 120.05044), y0: [2018, 12], pax: [[2019, 0.3], [2023, 0.5], [2030, 0.6]], note: '2018 年 12 月随济青高铁启用（史实，年份为近似）；客流为估算。' },
       { id: 'qd_cruise_f', n: '青岛邮轮母港', t: 'port', lm: 'qd_cruise', y0: [2015, 5], pax: [[2015.4, 0.05], [2019, 0.12], [2020.2, 0], [2023.5, 0.05], [2030, 0.12]], note: '2015 年 5 月在老港区 6 号码头开港（史实）；客流为估算。' },
       // 大学
       { id: 'qd_ouc_f', n: '中国海洋大学（鱼山校区）', t: 'uni', lm: 'qd_ouc', w: 0.02 },
-      { id: 'qd_ouc_ls', n: '中国海洋大学（崂山校区）', t: 'uni', at: ll(36.16454, 120.49124), y0: [2006, 9], w: 0.03, note: '约 2006 年起启用（史实，年份为近似）。' },
+      { id: 'qd_ouc_ls', n: '中国海洋大学（崂山校区）', t: 'uni', at: ll(36.16126, 120.49475), y0: [2006, 9], w: 0.03, note: '约 2006 年起启用（史实，年份为近似）。' },
       { id: 'qd_qdu', n: '青岛大学', t: 'uni', at: ll(36.07168, 120.41703), w: 0.03 },
       { id: 'qd_qust', n: '青岛科技大学（崂山校区）', t: 'uni', at: ll(36.12092, 120.47426), w: 0.025 },
       { id: 'qd_qut', n: '青岛理工大学（市北校区）', t: 'uni', at: ll(36.09986, 120.36575), w: 0.015 },
       { id: 'qd_sdust', n: '山东科技大学（青岛校区）', t: 'uni', at: ll(36.00153, 120.11545), y0: [2004, 9], w: 0.03, note: '约 2004 年起主校区迁到黄岛（史实，年份为近似）。' },
       // 医院
       { id: 'qd_central', n: '青岛市中心医院', t: 'hosp', at: ll(36.13953, 120.37182), w: 0.02 },
-      { id: 'qd_qdfy_e', n: '青岛大学附属医院（崂山院区）', t: 'hosp', at: ll(36.10109, 120.44901), w: 0.03 },
+      { id: 'qd_qdfy_e', n: '青岛大学附属医院（崂山院区）', t: 'hosp', at: ll(36.10109, 120.44920), w: 0.03 },
       { id: 'qd_qdfy_w', n: '青岛大学附属医院（西海岸院区）', t: 'hosp', at: ll(35.98723, 120.15130), w: 0.02 },
       // 商业与商务
       { id: 'qd_taidong', n: '台东商业步行街', t: 'shop', at: ll(36.08243, 120.35091), w: 0.03, note: '威海路步行街与台东夜市（史实）。' },
@@ -288,40 +308,51 @@
       { id: 'qd_jjl_cbd', n: '金家岭金融区', t: 'cbd', at: ll(36.11321, 120.44740), y0: [2014, 2], w: [[2014.1, 0.004], [2020, 0.015], [2030, 0.025]], note: '2014 年 2 月起建设的财富管理金融综合改革试验区核心区（史实）。' },
       // 景点
       { id: 'qd_zhanqiao_f', n: '栈桥', t: 'scenic', lm: 'qd_zhanqiao', tour: true, w: 0.016 },
-      { id: 'qd_badaguan', n: '八大关', t: 'scenic', at: ll(36.05379, 120.34565), tour: true, w: 0.012 },
-      { id: 'qd_beach1', n: '第一海水浴场', t: 'scenic', at: ll(36.05667, 120.33608), tour: true, w: 0.012 },
+      { id: 'qd_badaguan', n: '八大关', t: 'scenic', at: ll(36.05343, 120.34583), tour: true, w: 0.012 },
+      { id: 'qd_beach1', n: '第一海水浴场', t: 'scenic', at: ll(36.05688, 120.33611), tour: true, w: 0.012 },
       { id: 'qd_church_f', n: '天主教堂', t: 'scenic', lm: 'qd_church', tour: true, w: 0.006 },
       { id: 'qd_lighthouse_f', n: '小青岛', t: 'scenic', lm: 'qd_lighthouse', tour: true, w: 0.004 },
       { id: 'qd_beer_f', n: '青岛啤酒博物馆', t: 'scenic', lm: 'qd_beer', y0: [2003, 8], tour: true, w: 0.008, note: '2003 年 8 月在老啤酒厂开馆（史实）。' },
       { id: 'qd_maywind_f', n: '五四广场与五月的风', t: 'scenic', lm: 'qd_maywind', tour: true, w: 0.012 },
-      { id: 'qd_aofan_f', n: '奥帆中心', t: 'scenic', lm: 'qd_aofan', y0: [2008, 9], tour: true, w: 0.01 },
+      { id: 'qd_aofan_f', n: '奥帆中心', t: 'scenic', at: AOFAN, noModel: true, y0: [2008, 9], tour: true, w: 0.01 },
       { id: 'qd_polar_f', n: '青岛极地海洋公园', t: 'scenic', lm: 'qd_polar', y0: [2006, 7], tour: true, w: 0.01 },
       { id: 'qd_aquarium', n: '青岛海底世界', t: 'scenic', at: ll(36.05682, 120.33043), tour: true, w: 0.006 },
-      { id: 'qd_shilaoren', n: '石老人海水浴场', t: 'scenic', at: ll(36.09065, 120.46483), tour: true, w: 0.008 },
-      { id: 'qd_xinhao', n: '信号山与小鱼山', t: 'scenic', at: stAt('信号山', 36.06521, 120.32256), tour: true, w: 0.005 },
+      { id: 'qd_shilaoren', n: '石老人海水浴场', t: 'scenic', at: ll(36.09122, 120.46450), tour: true, w: 0.008 },
+      { id: 'qd_xinhao', n: '信号山公园', t: 'scenic', at: ll(36.06639, 120.32656), tour: true, w: 0.003 },
       { id: 'qd_tvtower_f', n: '青岛电视塔', t: 'scenic', lm: 'qd_tvtower', tour: true, w: 0.004 },
       { id: 'qd_tianhou_f', n: '天后宫', t: 'scenic', lm: 'qd_tianhou', tour: true, w: 0.003 },
-      { id: 'qd_beijiushui', n: '崂山北九水', t: 'scenic', at: stAt('北九水', 36.23842, 120.55410), tour: true, w: 0.005 },
+      { id: 'qd_beijiushui', n: '崂山北九水', t: 'scenic', at: ll(36.24028, 120.56880), tour: true, w: 0.005 },
       { id: 'qd_yangkou', n: '崂山仰口', t: 'scenic', at: ll(36.23800, 120.66195), tour: true, w: 0.004 },
       { id: 'qd_expo14_f', n: '青岛世界园艺博览园', t: 'scenic', lm: 'qd_expo14', y0: [2014, 4], tour: true, w: 0.005 },
       // 公园
-      { id: 'qd_zhongshan_p', n: '中山公园', t: 'park', at: stAt('中山公园', 36.05895, 120.34627), w: 0.008 },
-      { id: 'qd_licun_p', n: '李村公园', t: 'park', at: stAt('李村公园', 36.16749, 120.42090), w: 0.004 },
-      { id: 'qd_cy_p', n: '城阳世纪公园', t: 'park', at: ll(36.28497, 120.38961), w: 0.004 },
+      { id: 'qd_zhongshan_p', n: '中山公园', t: 'park', at: ll(36.06615, 120.34836), w: 0.008 },
+      { id: 'qd_licun_p', n: '李村公园', t: 'park', at: ll(36.16828, 120.41742), w: 0.004 },
+      { id: 'qd_cy_p', n: '城阳世纪公园', t: 'park', at: ll(36.28498, 120.38832), w: 0.004 },
       // 体育与会展
       { id: 'qd_tiantai_f', n: '天泰体育场', t: 'stadium', lm: 'qd_tiantai', w: 0.006 },
       { id: 'qd_sports_f', n: '青岛体育中心', t: 'stadium', lm: 'qd_sports', w: 0.006 },
       { id: 'qd_expoctr_f', n: '青岛国际会展中心', t: 'venue', lm: 'qd_expoctr', w: 0.01 },
       { id: 'qd_theatre_f', n: '青岛大剧院', t: 'venue', lm: 'qd_theatre', w: 0.004 },
-      // 中心城区外设施（位置取 OSM）
-      { id: 'qd_jimo', n: '即墨古城', t: 'scenic', at: ll(36.38849, 120.46297), y0: 2016, tour: true, w: 0.004, note: '按明清格局重建的古城，约 2016 年开放（史实，年份为近似）。' },
+      // v4.1 补充的中心城区外设施（位置取 OSM）
+      { id: 'qd_jimo', n: '即墨古城', t: 'scenic', at: ll(36.38817, 120.46291), y0: 2016, tour: true, w: 0.004, note: '按明清格局重建的古城，约 2016 年开放（史实，年份为近似）。' },
       { id: 'qd_fantawild', n: '方特梦幻王国', t: 'scenic', at: ll(36.20778, 120.27446), y0: 2014, tour: true, w: 0.006, note: '城阳红岛的主题乐园，约 2014 年开业（史实，年份为近似）。' },
+      // 西海岸、胶州与崂山东麓。金沙滩取浴场边界内靠陆地一侧，旧设施顺序保持不变
+      { id: 'qd_jz_f', n: '胶州站', t: 'rail', at: stAt('胶州', 36.2979, 119.9939), pax: [[2000, 0.25], [2010, 0.35], [2019, 0.25], [2030, 0.3]] },
+      { id: 'qd_west_f', n: '青岛西站', t: 'rail', at: stAt('青岛西', 35.90268, 119.94985), y0: [2018, 12], pax: [[2018.95, 0.3], [2020, 0.5], [2020.25, 0.2], [2023, 0.7], [2030, 1]] },
+      { id: 'qd_jz_p', n: '胶州公园', t: 'park', at: ll(36.29061, 120.01486), w: 0.004 },
+      { id: 'qd_jgs', n: '井冈山路商圈', t: 'shop', at: stAt('井冈山路', 35.9539, 120.1822), w: [[2000, 0.005], [2014, 0.015], [2020, 0.018]] },
+      { id: 'qd_upc', n: '中国石油大学（华东）唐岛湾校区', t: 'uni', at: ll(35.94276, 120.17081), y0: [2004, 8], w: 0.025 },
+      { id: 'qd_golden', n: '金沙滩海水浴场', t: 'scenic', at: ll(35.96347, 120.24824), tour: true, noModel: true, w: 0.012 },
+      { id: 'qd_movie', n: '东方影都', t: 'scenic', at: ll(35.91102, 120.10543), y0: 2018, tour: true, w: 0.008 },
+      { id: 'qd_xiaoyu', n: '小鱼山公园', t: 'scenic', at: ll(36.05872, 120.33132), tour: true, w: 0.002 },
+      { id: 'qd_taiqing', n: '太清宫', t: 'scenic', at: ll(36.14026, 120.67167), tour: true, w: 0.006 },
     ],
     // 场馆活动（v3.6 通用机制，facility.js 的 Fac.venueEvents）：活动月份场馆出现观众（枢纽方式，从全城前来），考验线路的运力
     venueEvents: [
       { id: 'sail08', n: '北京奥运会帆船比赛（奥帆中心）', at: AOFAN, from: 2008, to: 2008, m: 8, visit: 40000, note: '2008 年 8 月 9 日至 21 日奥运会帆船比赛、9 月残奥会帆船比赛在浮山湾举行（史实）；观众为估算' },
-      { id: 'beer-a', n: '{y} 年青岛国际啤酒节（崂山国际啤酒城）', at: BEER_LS, from: 2000, to: 2014, m: 8, visit: [[2000, 50000], [2010, 70000], [2014, 70000]], note: '每年 8 月举办，2000 年代的主会场在崂山区的国际啤酒城（史实）；观众为估算' },
-      { id: 'beer-b', n: '{y} 年青岛国际啤酒节（西海岸金沙滩啤酒城）', at: BEER_XHA, from: 2015, to: 2050, m: 8, visit: [[2015, 70000], [2019, 90000], [2020, 20000], [2021, 30000], [2022, 30000], [2023, 90000], [2050, 100000]], note: '约 2015 年起主会场移到西海岸的金沙滩啤酒城（史实，年份为近似；会场在地图南缘），2020—2022 年疫情期间规模缩小；观众为估算' },
+      { id: 'beer-a', n: '{y} 年青岛国际啤酒节（崂山国际啤酒城）', at: BEER_LS, from: 2000, to: 2011, m: 8, visit: [[2000, 50000], [2010, 70000], [2014, 70000]], note: '每年 8 月举办，2000 年代的主会场在崂山区的国际啤酒城（史实）；观众为估算' },
+      { id: 'beer-a', n: '{y} 年青岛国际啤酒节（崂山世纪广场）', at: BEER_SJ, from: 2012, to: 2014, m: 8, visit: 70000, note: '2012 年起在崂山世纪广场举办，观众人数为估算' },
+      { id: 'beer-b', n: '{y} 年青岛国际啤酒节（西海岸金沙滩啤酒城）', at: BEER_XHA, from: 2015, to: 2050, m: 8, visit: [[2015, 70000], [2019, 90000], [2020, 20000], [2021, 30000], [2022, 30000], [2023, 90000], [2050, 100000]], note: '约 2015 年起主会场移到西海岸的金沙滩啤酒城（史实，年份为近似），2020—2022 年疫情期间规模缩小；观众为估算' },
       { id: 'expo14', n: '2014 青岛世界园艺博览会', lm: 'qd_expo14', from: 2014, to: 2014, m: 5, months: 6, visit: 60000, note: '2014 年 4 月 25 日至 10 月 25 日在李沧百果山举办（史实）；观众为估算' },
     ],
     districtLabels: [],
@@ -336,7 +367,7 @@
     bgViz: { ferries: [{ name: '轮渡（青岛—黄岛）', piers: ['青岛轮渡站', '黄岛轮渡站'], n: 3, color: '#f4f1e8', pts: FERRY_PTS }] },
     // 纪事（只能在末尾追加：已发生记录按序号保存）
     events: [
-      { y: 2000, m: 1, tag: '史实', title: '2000 年的青岛', desc: '地图范围约 330 万人（估算）。城里还没有地铁，老城的中山路和台东是传统的商业中心，香港中路一带的东部新区正在长高；胶州湾西岸的黄岛开发区要坐轮渡或绕湾一个多小时才能到。' },
+      { y: 2000, m: 1, tag: '史实', title: '2000 年的青岛', desc: '地图范围约 395 万人（估算）。城里还没有地铁，老城的中山路和台东是传统的商业中心，香港中路一带的东部新区正在长高；胶州湾西岸的黄岛开发区要坐轮渡或绕湾一个多小时才能到。' },
       { y: 2003, m: 8, tag: '史实', title: '啤酒博物馆开馆', desc: '登州路的青岛啤酒老厂房改建为啤酒博物馆，成为外地游客必到的景点。' },
       { y: 2006, m: 8, tag: '史实', title: '奥帆赛测试赛', desc: '奥帆中心建成并举办第一次测试赛，浮山湾的帆船越来越多，五四广场一带成了城市的新名片。' },
       { y: 2007, m: 8, tag: '史实', title: '奥帆赛倒计时一年', desc: '2008 年 8 月奥运会帆船比赛将在浮山湾举行，奥帆中心与五四广场一带每天都会有几万名观众。',
@@ -344,7 +375,7 @@
       { y: 2008, m: 8, tag: '史实', title: '奥运会帆船比赛', desc: '8 月 9 日奥运会帆船比赛在浮山湾开赛，来自六十多个国家和地区的帆船运动员参赛。' },
       { y: 2008, m: 12, tag: '史实', title: '胶济客运专线通车', desc: '济南到青岛的胶济客运专线通车，动车两个多小时就到省城，青岛站的旅客越来越多。' },
       { y: 2009, m: 7, tag: '史实', title: '啤酒节的人潮', desc: '每年 8 月的国际啤酒节在崂山的国际啤酒城举办，十几天里有几百万人次入园，香港东路一到晚上就堵车。',
-        task: { id: 'qd-ev2', type: 'eventShare', fac: 'beer-a-2010', target: 0.15, rewardMonths: 1, venue: '国际啤酒城', title: '啤酒节的观众', desc: '2010 年 8 月国际啤酒节在崂山的国际啤酒城举办。啤酒节期间让一成五的观众坐地铁前往；会展中心一带设站、和东部新区连通都有帮助。' } },
+        task: { id: 'qd-ev2', type: 'eventShare', fac: 'beer-a-2010', target: 0.15, rewardMonths: 1, venue: '国际啤酒城', title: '啤酒节的观众', desc: '2010 年 8 月国际啤酒节在崂山的国际啤酒城举办。连接香港东路和海尔路交会处与东部新区，让一成五的观众坐地铁前往。' } },
       { y: 2011, m: 6, tag: '史实', title: '胶州湾大桥与海底隧道通车', desc: '6 月 30 日胶州湾大桥与胶州湾海底隧道同日通车，两岸的车程从一个多小时缩短到半小时左右，黄岛到东岸上班的人一下子多了起来，轮渡的乘客随之减少。' },
       { y: 2013, m: 4, tag: '史实', title: '世园会倒计时一年', desc: '2014 年 4 月至 10 月世界园艺博览会将在李沧的百果山举办，预计半年里有上千万人次参观。',
         task: { id: 'qd-ev3', type: 'eventShare', fac: 'expo14-2014', target: 0.25, rewardMonths: 2, venue: '世园会', title: '世园会的游客', desc: '2014 年 5 月至 10 月世园会每天有几万名游客。会期内让两成五的游客坐地铁前往；李村方向的线路要通到百果山一带。' } },
@@ -367,16 +398,18 @@
     histTasks: [
       { id: 'qd1', appear: [2000, 1], deadline: [2009, 12], type: 'connect', reward: 50000, title: '老城与东部新区', desc: '市政府东迁后，老城的中山路和东部新区的香港中路之间每天有大批上班族往返，沿海的公交天天挤满。连接青岛站、汇泉广场与五四广场。', anchors: [sa('青岛站'), sa('汇泉广场'), sa('五四广场')] },
       { id: 'qd2', appear: [2003, 1], deadline: [2012, 12], type: 'connect', reward: 50000, title: '台东到李村', desc: '台东和李村是东岸南北两头的商业中心，中间夹着四方的老厂区，重庆路一到上下班就堵。连接台东、海泊桥与李村。', anchors: [sa('台东'), sa('海泊桥'), sa('李村')] },
-      { id: 'qd3', appear: [2001, 7], deadline: [2008, 7], type: 'connect', reward: 50000, title: '奥帆中心', desc: '奥运会帆船比赛将在浮山湾举行，五四广场旁的奥帆中心要和城市连通。连接江西路、五四广场与奥帆中心。', anchors: [sa('江西路'), sa('五四广场'), anchor('奥帆中心', 36.05277, 120.38937)] },
+      { id: 'qd3', appear: [2001, 7], deadline: [2008, 7], type: 'connect', reward: 50000, title: '奥帆中心', desc: '奥运会帆船比赛将在浮山湾举行，五四广场旁的奥帆中心要和城市连通。连接江西路、五四广场与奥帆中心。', anchors: [sa('江西路'), sa('五四广场'), { name: '奥帆中心', x: AOFAN[0], y: AOFAN[1], r: 3 }] },
       { id: 'qd4', appear: [2005, 1], deadline: [2015, 12], type: 'connect', reward: 55000, title: '流亭机场', desc: '流亭机场的旅客越来越多，去市区只能坐大巴或打车。连接李村、永平路与流亭。', anchors: [sa('李村'), sa('永平路'), sa('流亭')] },
       { id: 'qd5', appear: [2008, 1], deadline: [2016, 12], type: 'connect', reward: 50000, title: '东部海岸', desc: '东部新区一路向东铺到崂山，麦岛和石老人一带的住宅和海水浴场挤满了人。连接五四广场、麦岛与石老人浴场。', anchors: [sa('五四广场'), sa('麦岛'), sa('石老人浴场')] },
-      { id: 'qd6', appear: [2010, 1], deadline: [2020, 12], type: 'coverage', target: 0.25, reward: 60000, title: '覆盖主要城区', desc: '步行 15 分钟可到达地铁站的人口不低于全图人口的 25%。' },
+      { id: 'qd6', appear: [2010, 1], deadline: [2020, 12], type: 'coverage', target: 0.21, reward: 60000, title: '覆盖主要城区', desc: '步行 15 分钟可到达地铁站的人口不低于全图人口的 21%。' },
       { id: 'qd7', appear: [2011, 7], deadline: [2021, 12], type: 'connect', reward: 70000, title: '跨海地铁', desc: '大桥和隧道通车后，两岸的往来越来越多，但隧道一到早晚就堵。用一条地铁从海底穿过湾口，把老城和薛家岛连起来。连接青岛站、团岛与凤凰岛。', anchors: [sa('青岛站'), sa('团岛'), sa('凤凰岛')] },
       { id: 'qd8', appear: [2010, 1], deadline: [2014, 3], type: 'connect', reward: 50000, title: '世园会', desc: '2014 年的世园会在李沧东部的百果山举办，半年里有上千万人次参观。连接李村、下王埠与世博园。', anchors: [sa('李村'), sa('下王埠'), sa('世博园')] },
       { id: 'qd9', appear: [2012, 1], deadline: [2020, 12], type: 'connect', reward: 60000, title: '红岛高新区', desc: '胶州湾北岸的红岛建起了高新区，从李沧绕城阳过去要一个小时。连接青岛北站、大洋与红岛科技馆。', anchors: [sa('青岛北站'), sa('大洋'), sa('红岛科技馆')] },
       { id: 'qd10', appear: [2014, 6], deadline: [2022, 12], type: 'connect', reward: 55000, title: '西海岸新区', desc: '西海岸新区获批后，黄岛开发区南北拉长，从前湾港到长江路的公交天天挤满。连接抓马山、港头与嘉陵江西路。', anchors: [sa('抓马山'), sa('港头'), sa('嘉陵江西路')] },
       { id: 'qd11', appear: [2016, 1], deadline: [2021, 7], type: 'connect', reward: 60000, title: '胶东机场', desc: '新机场建在胶州，离老市区四十公里，要一条站距大、速度快的线。连接青岛北站、红岛火车站与胶东机场。', anchors: [sa('青岛北站'), sa('红岛火车站'), sa('胶东机场')] },
       { id: 'qd12', appear: [2012, 10], deadline: [2020, 12], type: 'connect', reward: 55000, title: '蓝色硅谷', desc: '即墨鳌山卫的蓝色硅谷迁来了海洋科研机构和大学校区，从崂山过去只有一条山路。连接苗岭路、浦里与鳌山卫。', anchors: [sa('苗岭路'), sa('浦里'), sa('鳌山卫')] },
+      { id: 'qd13', appear: [2014, 6], deadline: [2024, 12], type: 'connect', reward: 65000, title: '沿灵山湾到胶南', desc: '沿海的新住区逐渐连成一片。连接井冈山路、灵山湾与双珠路，让胶南居民能坐地铁去黄岛开发区上班。', anchors: [sa('井冈山路'), sa('灵山湾'), sa('双珠路')] },
+      { id: 'qd14', appear: [2018, 12], deadline: [2026, 12], type: 'connect', reward: 45000, title: '青岛西站接驳', desc: '青连铁路通车，西海岸有了新的铁路枢纽。连接隐珠、凤凰山路与青岛西站。', anchors: [sa('隐珠'), sa('凤凰山路'), anchor('青岛西站', 35.90268, 119.94985)] },
     ].map(function (t) { if (t.anchors) t.anchors = t.anchors.filter(Boolean); return t; }),
     dynTasks: [
       { id: 'qdd1', from: [2003, 1], to: [2016, 12], type: 'connect', months: 36, reward: 35000, title: '城阳到李沧', desc: '城阳的新住区越盖越多，住户大多在李沧和市区上班，308 国道天天堵车。连接正阳中路、流亭与仙家寨。', anchors: [sa('正阳中路'), sa('流亭'), sa('仙家寨')] },
@@ -384,7 +417,7 @@
       { id: 'qdd3', from: [2010, 1], to: [2024, 12], type: 'connect', months: 36, reward: 40000, title: '金家岭与高校', desc: '金家岭的写字楼和崂山的大学之间每天有大批上班族和学生往返。连接海安路、苗岭路与青岛科大。', anchors: [sa('海安路'), sa('苗岭路'), sa('青岛科大')] },
       { id: 'qdd4', from: [2008, 1], to: [2022, 12], type: 'connect', months: 36, reward: 35000, title: '薛家岛', desc: '薛家岛的凤凰岛度假区和新住区越来越热闹，进黄岛开发区只能坐公交。连接凤凰岛、山里与南北屯。', anchors: [sa('凤凰岛'), sa('山里'), sa('南北屯')] },
     ].map(function (t) { t.anchors = t.anchors.filter(Boolean); return t; }),
-    taskNote: '历史主题任务参考青岛 2000 年起的发展需求（老城与东部新区、台东到李村、流亭机场、东部海岸、跨海地铁、红岛、西海岸新区、胶东机场与蓝色硅谷，以及奥帆赛、世园会和啤酒节的场馆接驳），不要求照搬真实线位；任务年份为大致的需求出现时间。',
+    taskNote: '历史主题任务参考青岛 2000 年起的发展需求（老城与东部新区、台东到李村、流亭机场、东部海岸、跨海地铁、红岛、西海岸新区、胶南、青岛西站、胶东机场与蓝色硅谷，以及奥帆赛、世园会和啤酒节的场馆接驳），不要求照搬真实线位；任务年份为大致的需求出现时间。',
     // 城市难题（可选挑战）
     scenarios: [
       { id: 'qd-sc1', theme: '青岛：跨海', title: '湾口两岸', type: 'budgetConnect', from: [2011, 7], to: [2026, 12], months: 72, rewardMonths: 3, budgetX: 1.3,
@@ -397,7 +430,7 @@
         tips: ['金融区南北约两公里半，一座车站不够', '东边紧挨着会展中心与大剧院，可以顺路连上', '和香港中路连接的线路站距可以大一些'] },
     ],
     dataNote: [
-      ['真实地理', 'hist', '胶州湾与海岸线、河流、道路与快速路、铁路、公园与风景区、区界与地名来自 OpenStreetMap（© OpenStreetMap 贡献者，ODbL；Geofabrik 中国提取包与 Overpass 海岸线，2026 年 11 月），为现代数据，按 250 m 网格投影；范围为胶州湾两岸的近似，西海岸新区的南部、崂山太清宫与金沙滩在图外。'],
+      ['真实地理', 'hist', '胶州湾与海岸线、河流、道路与快速路、铁路、公园与风景区、区界与地名来自 OpenStreetMap（© OpenStreetMap 贡献者，ODbL；Geofabrik 中国与山东提取包、Overpass 海岸线，2026 年），按 250 m 网格投影，涵盖胶州湾两岸、胶州城区、金沙滩、灵山湾、胶南城区与崂山太清宫。'],
       ['史实参考', 'hist', '胶州湾大桥与海底隧道、铁路与机场的开通年份，港口扩建、新区与产业项目，奥帆赛、世园会与啤酒节，历史事件。'],
       ['估算', 'est', '2000 年人口与就业分布、人口增长曲线、两岸的跨湾出行比例、旅游淡旺季、机场、车站与场馆活动的客流、出行率、时间价值、造价、拨款、票价、运营费用与地图范围 GDP。'],
       ['模拟', 'sim', '2026 年之后的发展、居民出行选择、道路拥堵、客流与财政结果。真实的青岛地铁不会自动出现；轮渡与城际铁路只模拟图内的出行。'],
@@ -413,8 +446,12 @@
   (CM.MAP_LIST = CM.MAP_LIST || []).push({
     id: 'qd', name: '青岛', title: '青岛 · 2000', sub: '真实地理 · 2000 年起 · 人民币',
     desc: '从 2000 年尚无地铁的青岛开始：胶州湾把城市分成两半，东西两岸只靠绕湾公路和轮渡联系。2011 年大桥和海底隧道通车，跨湾通勤随之增加；老城、东部新区、李村、金家岭、红岛与西海岸按年代兴起，港口从老港区扩到前湾、再转型为邮轮母港。夏天的海滨旺季、奥帆赛、世园会和啤酒节会一次次考验你的线网。',
-    facts: [['范围', '57 km × 49 km'], ['起始', '2000 年'], ['人口', '约 330 万'], ['货币', '人民币（元）'], ['模式', '经营挑战 / 自由建造']],
-    modes: ['challenge', 'free'], kind: 'real', mapVersion: 1,
+    facts: [['范围', '66 km × 61 km'], ['起始', '2000 年'], ['人口', '约 395 万'], ['货币', '人民币（元）'], ['模式', '经营挑战 / 自由建造']],
+    modes: ['challenge', 'free'], kind: 'real', mapVersion: 2,
+    extent: [{ from: 1, zone: 4, dx: 32, dy: 0, oldW: 228, oldH: 196, newW: 264, newH: 244, refreshVenues: true,
+      note: '地图扩至胶州城区、金沙滩、灵山湾、胶南城区和青岛西站，东侧纳入崂山太清宫',
+      oldRegionIds: ['airport', 'jdair', 'laoshan', 'fushan', 'taipingshan', 'dagang', 'qianwan', 'zhongde', 'jjl_fin', 'laocheng', 'badaguan', 'xianggang', 'taidong', 'shibei', 'sifang', 'licun', 'cangkou', 'shiyuan', 'jinjialing', 'zhonghan', 'laoshan_v', 'chengyang', 'liuting', 'jihongtan', 'hongdao', 'shangma', 'jimo', 'jimo_out', 'lanke', 'jiaozhou', 'huangdao_kfq', 'huangdao_old', 'xuejiadao', 'hongshiya', 'lingzhushan', 'lingshanwei', 'wangtai', 'outer'],
+      oldLandmarkIds: ['qd_zhanqiao', 'qd_church', 'qd_jiangsu', 'qd_governor', 'qd_huashilou', 'qd_lighthouse', 'qd_tianhou', 'qd_zhanshan', 'qd_tvtower', 'qd_maywind', 'qd_aofan', 'qd_haitian', 'qd_beer', 'qd_station', 'qd_north', 'qd_cruise', 'qd_tiantai', 'qd_sports', 'qd_expoctr', 'qd_theatre', 'qd_polar', 'qd_expo14', 'qd_ouc'] }],
     region: '中国内地', tagline: '一湾两岸，从轮渡到海底隧道', difficulty: 3, tags: ['无地铁开局', '跨海', '港口城市'],
     intro: '2000 年的青岛，城里还没有地铁。胶州湾把城市分成两半：东岸是德占时期的老城、1994 年市政府东迁后兴起的东部新区和沿胶济铁路的老工业区，西岸是黄岛开发区和正在扩建的前湾港，两岸之间只有绕湾的高速公路和轮渡，跨湾通勤很少。2011 年胶州湾大桥和海底隧道通车后，两岸的往来明显增加，但各自仍有自己的通勤圈。港口从老港区扩到前湾，再把老港区改成邮轮母港，带动黄岛的炼化、城阳的高速列车和红岛的高新区；夏天的海水浴场和 8 月的啤酒节让游客成倍增加，冬天又冷清下来。奥帆赛、世园会和啤酒节前要把场馆接进线网，2021 年流亭机场还要搬到胶州。',
     features: [['ferry', '跨湾通道', '2000 年两岸只靠绕湾公路和轮渡，2011 年大桥和海底隧道通车后跨湾通勤明显增加，两岸仍各有通勤圈'], ['factory', '港口与临港产业', '集装箱移到前湾、老港区改作邮轮母港，炼化、高速列车与高新区按真实年份兴起'], ['camera', '海滨旅游淡旺季', '7、8 月海水浴场和啤酒节最旺，冬天最淡，景点客流随月份起落'], ['stadium', '奥帆赛、世园会与啤酒节', '赛前发布场馆接驳任务，活动期间奥帆中心、百果山和啤酒城迎来观众']],
@@ -422,8 +459,8 @@
     geo: G, data: data,
     econ: { devOffset: -5, money: 1 },   // 出行选择参数：青岛 2000 年约对应广州样本 1995 年的发展阶段
     cfg: {
-      W: 228, H: 196, START: { y: 2000, m: 1, d: 1, minute: 360 },
-      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[2000, 3.3e6], [2005, 3.8e6], [2010, 4.5e6], [2015, 5.3e6], [2020, 6.2e6], [2023, 6.35e6], [2030, 6.7e6], [2050, 7.1e6], [2300, 7.3e6]], histEnd: 2026, jobsRatio: [[2000, 0.52], [2005, 0.53], [2010, 0.54], [2015, 0.55], [2020, 0.56], [2040, 0.57]] }),
+      W: 264, H: 244, ZONE: 4, START: { y: 2000, m: 1, d: 1, minute: 360 },
+      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[2000, 3.95e6], [2005, 4.5e6], [2010, 5.39e6], [2015, 6.37e6], [2020, 7.43e6], [2023, 7.62e6], [2030, 8.03e6], [2050, 8.5e6], [2300, 8.75e6]], histEnd: 2026, jobsRatio: [[2000, 0.531], [2005, 0.54], [2010, 0.544], [2015, 0.553], [2020, 0.562], [2040, 0.573]] }),
       money: { code: 'CNY', unit: '元', wan: '万元', yi: '亿元', sym: '¥' },
       econBase: 2000,
       // 造价（万元，2000 年价格；估算，参考地铁 3 号线约 25 km、总投资约 140 亿元的量级）：青岛地下多为花岗岩，钻爆与盾构并用；
@@ -438,10 +475,10 @@
       ops: Object.assign({}, CM.CFG.ops, { carKmCost: 0.0012, stationDaily: { S: 2, M: 3.4, L: 6 } }),
       fareDefault: { mode: 'flat', flat: 2 }, fareRange: { min: 0, max: 10, step: 0.1, scale: true },
       economy: Object.assign({}, CM.CFG.economy, { startFunds: 250000, grantBase: [[2000, 12000], [2005, 20000], [2010, 42000], [2013, 70000], [2016, 100000], [2020, 125000], [2025, 115000], [2030, 120000], [2050, 150000]], debtLimit: -180000, rewardScale: 1.1 }),
-      // 城市经济（macro.js）：2000 年地图范围 GDP 约 750 亿元（估算：青岛全市约 1150 亿元，地图覆盖市区与即墨、胶州的一部分）
+      // 城市经济（macro.js）：2000 年地图范围 GDP 约 870 亿元（估算：青岛全市约 1150 亿元，地图覆盖市区与即墨、胶州的一部分）
       macro: {
-        area: '地图范围（市内三区、李沧、崂山、城阳、黄岛与即墨、胶州的一部分）', region: '中国内地',
-        gdp0: 7500000, revRatio: [[2000, 0.11], [2010, 0.15], [2020, 0.16], [2040, 0.16]], revElastic: 1.5,
+        area: '地图范围（市南、市北、李沧、崂山、城阳与西海岸、即墨、胶州的部分区域）', region: '中国内地',
+        gdp0: 8700000, revRatio: [[2000, 0.11], [2010, 0.15], [2020, 0.16], [2040, 0.16]], revElastic: 1.5,
         prod: [[2000, 0.09], [2005, 0.1], [2010, 0.09], [2014, 0.075], [2018, 0.06], [2020, 0.04], [2030, 0.03], [2050, 0.015], [2080, 0.012]],
         infl: 'cn', longRun: { infl: 0.02 }, histEnd: 2026, ref: 'cn',
         struct: { trade: 0.55, fin: 0.35, ind: 0.6, tour: 0.65, prop: 0.6 },
@@ -459,6 +496,6 @@
         ],
       },
     },
-    cam: { cx: 110, cy: 120, zoom: 14 },
+    cam: { cx: 142, cy: 120, zoom: 14 },
   });
 })(window.CM);

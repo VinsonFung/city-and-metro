@@ -12,14 +12,16 @@ for(const [,src]of(await readFile(path.join(root,'index.html'),'utf8')).matchAll
 }
 const C=c.CM;
 assert.ok(C.CFG.RULES_REVISION>=4);
-const airports={hz:['hz_xsair'],wh:['wh_tianhe'],hk:['hk_cklair'],pa:['pa_cdg','pa_orly'],tk:['tk_haneda']};
+const airports={hz:['hz_xsair'],wh:['wh_tianhe'],hk:['hk_cklair'],pa:['pa_cdg','pa_orly'],tk:['tk_haneda'],tp:['tp_tpe'],sy:['sy_wsi']};
 for(const [map,ids]of Object.entries(airports)){
-  C.useMap(map);const city=new C.City();city.generate(12345,2024);
+  C.useMap(map);const city=new C.City();city.generate(12345,2027);
   for(const id of ids){
   const f=C.Fac.list(city).find(f=>f.id===id);
   assert.ok(f&&!f.ext&&f.rw,id+' must be an in-map airport');
   assert.ok(f.x>=0&&f.y>=0&&f.x<city.W&&f.y<city.H);
-  assert.ok(C.Fac.active(f,2024,city));
+  assert.ok(C.Fac.active(f,2027,city));
+  assert.equal(C.Fac.portal(f),null);
+  if(id==='sy_wsi') assert.ok(!C.Fac.active(f,2026,city));
   for(const p of f.rw)assert.ok(p[0]>=0&&p[1]>=0&&p[0]<city.W&&p[1]<city.H,id+' runway outside map');
   assert.equal(city.lockState().mask.length,city.N);
   console.log('PASS airport and construction mask',map,id);
@@ -75,7 +77,7 @@ C.useMap('hz');{
 console.log('PASS browser synchronization integration checks');
 // Outside-map airports retain demand at their city-side host node. A lone gate
 // station is insufficient: it must be served by an operating metro route.
-for (const [map,id,year] of [['cd','cd_tfu',2024],['tp','tp_tpe',2024],['sy','sy_wsi',2027]]) {
+for (const [map,id,year] of [['cd','cd_tfu',2024],['ld','ld_lgw',2024],['se','se_icn',2027]]) {
   C.useMap(map);const city=new C.City();city.generate(12345,year);
   const model=new C.Model(city,{deferDemand:true});model.setYear(year);model.buildZones();model.buildDemand();
   const f=model.fn.list.find(f=>f.id===id);assert.ok(f?.ext,map+' outside airport');

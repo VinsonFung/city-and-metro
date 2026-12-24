@@ -40,7 +40,7 @@ export async function runV33Checks({E,send,until,settle,close,tap}) {
   console.log('PASS Qingdao selection, seasonal demand, trains, airports and local curve limits');
   const built = await js(() => {
     const {game:g,Metro:M} = CM, c=g.city;
-    for (let y=117.5;y<c.H-4;y++) for (let x=71.5;x<c.W-6;x++) {
+    for (let y=117.5;y<c.H-4;y++) for (let x=103.5;x<c.W-6;x++) {
       const pts=[[x,y],[x+5,y]];
       if (!pts.every(([a,b])=>M.checkSite(c,a,b,'underground').ok)) continue;
       const result=g.edit(net=>{
@@ -88,8 +88,8 @@ export async function runV33Checks({E,send,until,settle,close,tap}) {
   assert.ok(await E('window.restoredTraffic && JSON.stringify(CM.game.model.daily)===window.storedTraffic'), 'Read back the same traffic without local cache');
   console.log('PASS Qingdao construction, offset-only edit, quarterly accounts and IndexedDB round-trip');
   await close();
-  await E('CM.R.cam.zoom=CM.R.cam.tz=32;CM.R.cam.cx=123;CM.R.cam.cy=151;CM.R.agentsOn=true;CM.game.setSpeed(4);true');
-  await settle();
+  await E('CM.R.flyTo(155,151,32);CM.R.agentsOn=true;CM.game.setSpeed(4);true');
+  await until('!CM.R.cam.fly && CM.R.z>=22',30000);
   const traffic=await js(()=>{
     const {game:g,agents:a,R}=CM;
     let cars=0,walkers=0;

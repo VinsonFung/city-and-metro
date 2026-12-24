@@ -1213,6 +1213,7 @@
     const id = M.newId(net, 's');
     if (opts && opts.virtual) { net.stations[id] = { id: id, name: '虚拟节点', x: x, y: y, size: 'S', type: opts.type || 'underground', v: 1 }; return id; }   // 虚拟节点（v3.0）
     net.stations[id] = { id: id, name: M.suggestName(net, x, y, city), x: x, y: y, size: opts.size || 'M', type: opts.type || 'underground' };
+    if (opts.intercity) net.stations[id].intercity = opts.intercity.slice();
     if (opts.pl && opts.pl !== M.defPl(net.stations[id].size) && M.PL_LIST.indexOf(opts.pl) >= 0) net.stations[id].pl = opts.pl;   // 站台长度（v3.7）：与站厅规模的默认长度相同时不记
     if (opts.pf && CFG.metro.platForm[opts.pf] && opts.pf !== M.defPf(net.stations[id].type)) net.stations[id].pf = opts.pf;
     // 站台走向（v3.9）：拖动建站定下的（第一条线接入时成为本线的站台方向），或点击建站时沿最近道路的默认走向（axAuto，只用于接线前画出站台，接线后由线路决定）
@@ -1795,7 +1796,7 @@
       if (!C.serviced[i]) return;
       const dir = C.lineDir && C.lineDir[i] ? Array.from(C.lineDir[i].entries()).map(function (e) { return e[0] + '=' + Math.round(Math.atan2(e[1][1], e[1][0]) * 100); }).join(',') : '';
       if (s.xp) out.push('xp:' + s.id + ':' + s.xp.join(','));
-      out.push(['s', s.id, s.x.toFixed(4), s.y.toFixed(4), s.type, r1(C.capG[i]), r1(C.capX[i]), r1(C.capP[i]), s.lv ? JSON.stringify(s.lv) : '', s.portal || '', dir, s.po ? JSON.stringify(s.po) : ''].join(':'));
+      out.push(['s', s.id, s.x.toFixed(4), s.y.toFixed(4), s.type, r1(C.capG[i]), r1(C.capX[i]), r1(C.capP[i]), s.lv ? JSON.stringify(s.lv) : '', s.portal || (s.intercity ? s.intercity.join(',') : ''), dir, s.po ? JSON.stringify(s.po) : ''].join(':'));
     });
     for (const L of C.links || []) if (C.serviced[L.a] && C.serviced[L.b]) out.push(['k', L.id, L.sa, L.sb, r1(L.t), L.cap].join(':'));
     return out.join('|');

@@ -384,6 +384,7 @@
     cache.set(feature, p); return p;
   };
   Renderer.prototype.clearImages = function () {
+    this.displayedLevel = this.requestedLevel = null;
     this.groundJob = null;
     for (const e of this.ground.values()) freeTile(e);
     this.ground.clear(); this.cachePx = 0;
@@ -391,7 +392,11 @@
   };
   // 主题切换等需要「一次画清」时：在 ms 毫秒内放宽每帧的绘制预算，画面内的块补齐即结束
   Renderer.prototype.warm = function (ms) { this.warmUntil = performance.now() + (ms || 1500); };
-  Renderer.prototype.sharpReady = function () { return this.frame > 0 && this.stats.pendingVisible === 0; };
+  Renderer.prototype.sharpReady = function () {
+    // 切换主题的快照也要等当前可见的三维地标，旧帧或平面视图不等待。
+    const building = this.p3 && this.v3?.modelsPending && this.frame - this.v3.modelsAt <= 1;
+    return this.frame > 0 && this.stats.pendingVisible === 0 && !building;
+  };
 
   // ---------------- 反馈特效（建站涟漪、建成绽放、轨道描绘、拆除烟尘、区域开放） ----------------
   const FX_DUR = { ripple: 0.9, burst: 1.5, dust: 1.1, trace: 1.3, region: 2.6 };
@@ -622,6 +627,7 @@
   // ---------------- 相机 ----------------
   // 平面地图使用正交投影，三维地图使用 WebGL 2 透视相机。
   Renderer.prototype.use3D = function () {
+    if (this.lostCanvas) return false;
     if (!this.v3 && window.THREE && CM.View3D) this.v3 = CM.View3D.create(this);
     return !!(this.v3 && this.v3.usable());
   };
@@ -637,7 +643,7 @@
       this.oy = this.h / 2 - c.cy * c.zoom;
       return;
     }
-    if (!this.use3D()) throw new Error('WebGL 2 unavailable');
+    if (!this.use3D()) { this.fallback2D(true); return; }
     this.tEase = U.easeInOut(c.t);
     this.v3.setupCamera(this, this.tEase);
   };
@@ -707,7 +713,7 @@
   // 切换投影，保留焦点、缩放、朝向、地下状态和绘线链。取消旧投影下的缩放锚点。
   Renderer.prototype.setMapView = function (mode) {
     const c = this.cam;
-    if (mode === '3d' && !this.use3D()) { this.suspendScene(); return; }
+    if (mode === '3d' && !this.use3D()) { this.fallback2D(true); return; }
     c.view = mode === '2d' ? 0 : 1;
     if (CM.Settings.reducedMotion() || !this.v3?.usable()) c.t = c.view;
     c.anchor = c.fly = null;
@@ -4026,24 +4032,59 @@
     ctx.restore();
   };
 
-  // 无矢量地面时复用位图分块。先画概览，再按与镜头的距离补齐可见区。
+  // 位图后备只需要平面正投影视口。圈外预绘与当前帧使用相同的分块边界。
+  function flatRange(v, lvl, margin = 0) {
+    const span = CHUNK_PX / lvl, dx = (v.x1 - v.x0) * margin, dy = (v.y1 - v.y0) * margin;
+    const left = Math.max(0, Math.floor((v.x0 - dx) / span)), top = Math.max(0, Math.floor((v.y0 - dy) / span));
+    const right = Math.ceil(Math.min(CFG.W, v.x1 + dx) / span), bottom = Math.ceil(Math.min(CFG.H, v.y1 + dy) / span);
+    return { left, top, right, bottom, span, count: Math.max(0, right - left) * Math.max(0, bottom - top) };
+  }
+  const TILE_PX = (CHUNK_PX + 2) ** 2;
   Renderer.prototype.drawFlatTiles = function (ctx, queue, eff) {
     if (this.overviewJob) queue.push({ kind: 'o', d: 1 });
     if (this.overview) ctx.drawImage(this.overview, 0, 0, CFG.W, CFG.H);
-    const lvl = LEVELS.find(level => level >= eff * 0.85) || LEVELS[LEVELS.length - 1];
-    const span = CHUNK_PX / lvl, pad = 1 / lvl, v = this.view;
-    const x1 = Math.min(Math.ceil(CFG.W / span), Math.ceil(v.x1 / span));
-    const y1 = Math.min(Math.ceil(CFG.H / span), Math.ceil(v.y1 / span));
-    for (let j = Math.max(0, Math.floor(v.y0 / span)); j < y1; j++) {
-      for (let i = Math.max(0, Math.floor(v.x0 / span)); i < x1; i++) {
+    const v = { x0: -this.ox / this.z, y0: -this.oy / this.z, x1: (this.w - this.ox) / this.z, y1: (this.h - this.oy) / this.z };
+    const need = eff * 0.85, prev = this.requestedLevel;
+    let target = LEVELS.find(lvl => lvl >= need) || LEVELS[LEVELS.length - 1];
+    // 缩放临界值附近留出回差，避免滚轮或双指轻微抖动时反复换档。
+    if (prev && (target > prev ? need <= prev * 1.12 : need >= prev * 0.44)) target = prev;
+    const cap = Math.floor(this.cacheLimit() / TILE_PX);
+    while (target > LEVELS[0] && flatRange(v, target).count > cap) target /= 2;
+    this.requestedLevel = target;
+    const old = this.displayedLevel;
+    const stage = old && old !== target && flatRange(v, old).count <= cap;
+    const visit = (lvl, draw, request, margin = 0, priority = 0) => {
+      const {left, right, top, bottom, span} = flatRange(v, lvl, margin), pad = 1 / lvl;
+      let ready = true;
+      for (let j = top; j < bottom; j++) for (let i = left; i < right; i++) {
         const key = lvl + ':' + i + ':' + j, tile = this.ground.get(key);
-        const x = i * span, y = j * span;
-        if (!tile || tile.stale) queue.push({kind:'g', key, lvl, ci:i, cj:j,
-          d:Math.hypot(x + span / 2 - this.cam.cx, y + span / 2 - this.cam.cy)});
-        if (!tile) continue;
-        tile.used = this.frame;
-        ctx.drawImage(tile.cv, x - pad, y - pad, span + 2 * pad, span + 2 * pad);
+        if (tile) {
+          tile.used = Math.max(tile.used, this.frame - (priority ? 1 : 0));
+          if (draw) ctx.drawImage(tile.cv, i * span - pad, j * span - pad, span + 2 * pad, span + 2 * pad);
+        }
+        if (tile && !tile.stale) continue;
+        ready = false;
+        if (!request) continue;
+        queue.push({kind:'g', key, lvl, ci:i, cj:j, ahead:!!priority,
+          d:priority + Math.hypot((i + .5) * span - this.cam.cx, (j + .5) * span - this.cam.cy)});
       }
+      return ready;
+    };
+    // 保护正在准备的块。新一档就绪前画上一档，不继续请求已过时的清晰度。
+    const ready = visit(target, !stage, true);
+    this.displayedLevel = stage && !ready ? old : target;
+    if (stage) visit(this.displayedLevel, true, false);
+    this.stats.rasterLevel = this.displayedLevel;
+    this.stats.lodPreparing = !ready;
+    if (!ready || this.interacting || this.cam.fly || this.game.pending || this.game.jumping || this.overviewJob) return;
+    // 放大一档的中心、平移的一圈、缩小一档的周边。只占用设备剩余缓存。
+    const at = LEVELS.indexOf(target), start = queue.length;
+    if (at + 1 < LEVELS.length) visit(LEVELS[at + 1], false, true, -.2, 100);
+    visit(target, false, true, .3, 200);
+    if (at > 0) visit(LEVELS[at - 1], false, true, .8, 300);
+    if (queue.length > start && this.cachePx > cap * TILE_PX * .75) {
+      this.evict(cap * TILE_PX * .6, this.frame - 1);
+      if (this.cachePx > cap * TILE_PX * .75) queue.length = start;
     }
   };
 
@@ -4100,6 +4141,7 @@
     // 仅在矢量地面不可用、需要位图纹理时启动分块线程，避免重复载入城市数据。
     const glGround = gl2d || (v3on && this.v3.useGL !== false && !!CM.GroundGL);
     const pool = !glGround && this.tiles && this.tiles.ready() ? this.tiles : null;
+    if (glGround && this.overviewJob) { this.overviewJob = null; this.overviewStale = true; }
     if (!glGround) {
       if (pool && !this.overview) this.renderOverviewBase();
       if (this.overviewStale && pool) {
@@ -4149,7 +4191,7 @@
     this.drawHeritage(ctx, under);
     this.drawDemolitions(ctx, under);
     this.drawMetro(ctx, ui);
-    if (CM.CityLink) CM.CityLink.draw(this, ctx, (1 - under) * (1 - this.layerFade));
+    if (CM.CityLink) CM.CityLink.draw(this, ctx, (CM.DATA.cityLink?.frontier && CM.tools?.tool === 'line' ? 1 : 1 - under) * (1 - this.layerFade));
     if (CM.Juris) CM.Juris.draw(this, ctx, (1 - under) * (1 - this.layerFade));   // 一图两城（v3.3）：两城的陆地边界
     this.drawPortals(ctx, (1 - under) * (1 - this.layerFade));
     if (agents) agents.drawTrains(ctx, this, ui);
@@ -4165,10 +4207,11 @@
     if (this.layer === 'dev' && this.layerFade > 0.5) this.drawDevLabels(ctx);
     if (this.hl) this.drawHighlight(ctx);
     if (ui && ui.drawOverlay) ui.drawOverlay(ctx, this);
+    if (this.follow && agents) CM.Follow.drawPointer(ctx);
     // ---- 三维：本帧的地面、建筑、模型与地面位图交给 WebGL 绘制（补块任务进入下面的统一队列） ----
     if (v3on) {
       try { this.v3.frame(this, queue, { under: under, bAlpha: (1 - under) * (1 - this.layerFade * (this.layer === 'cong' ? 0.7 : 1)) }); }   // 拥堵图层下楼宇保留约三成（半透明）
-      catch (err) { this.suspendScene(err); return; }
+      catch (err) { this.fail3D(err); return; }
     }
     // ---- 缓存渲染队列 ----
     // 优先补齐可见块；时间预算同时计入本帧模拟、动画和已完成的绘制，空闲时再预绘。
@@ -4180,11 +4223,13 @@
     else if (pending) budget = Math.max(2, Math.min(CFG.perf.sharpBudgetMs, 16 - (performance.now() - tStart)));
     else budget = 0;
     const ahead = !pending && queue.some(q => q.ahead);
-    budget = this.core.allowance(ahead ? Math.max(budget, 0.35) : budget, pending ? 1 : ahead ? 0.35 : 0);
+    // 位图预绘只使用本帧剩余时间，跟车时仍保留三维沿线预绘预算。
+    if (ahead && !v3on) budget = this.core.allowance(CFG.perf.prefetchMs, 0);
+    else budget = this.core.allowance(ahead ? Math.max(budget, 0.35) : budget, pending ? 1 : ahead ? 0.35 : 0);
     const gver = g.city.version + ':' + this.roadVer + ':' + this.styleEpoch + ':' + this.themeName + ':' + (this._facm && this._facm.airKey);
     if (this.groundJob) {
       const active = queue.find((q) => q.kind === 'g' && q.key === this.groundJob.key);
-      if (!active || this.groundJob.ver !== gver) this.groundJob = null;
+      if (!active || (active.ahead && pending) || this.groundJob.ver !== gver) this.groundJob = null;
       else active.d = Math.min(active.d, -0.7);
     }
     queue.sort(function (a, b) { return a.d - b.d; });
@@ -4192,7 +4237,11 @@
     let n = 0;
     if (pool && this.groundJob) this.groundJob = null;
     for (const q of queue) {
-      if (pool && q.kind === 'g' && pool.list) { if (!g.jumping) pool.request(q); continue; }
+      if (pool && q.kind === 'g' && pool.list) {
+        if (q.ahead && (pending || pool.pending.size >= pool.list.length)) continue;
+        if (!g.jumping) pool.request(q);
+        continue;
+      }
       if (n > 0 && performance.now() - queueStart >= budget) break;
       if (q.ahead && (n || pending || budget <= 0)) continue;
       const t1 = performance.now();
@@ -4205,7 +4254,7 @@
         do { const step = this.groundJob.gen.next(); if (step.done) { cv = step.value; break; } } while (performance.now() < deadline);
         if (!cv) { n++; break; }
         this.groundJob = null;
-        const old = this.ground.get(q.key); if (old) this.cachePx -= old.px;
+        const old = this.ground.get(q.key); if (old) { this.cachePx -= old.px; freeTile(old); }
         this.ground.set(q.key, { cv: cv, lvl: q.lvl, key: q.key, used: this.frame, px: cv.width * cv.height, stale: false });
         this.cachePx += cv.width * cv.height;
       } else if (q.kind === 'o') {
@@ -4417,7 +4466,7 @@
       const s = C.stations[i];
       if (s.x < v.x0 - 1 || s.x > v.x1 + 1 || s.y < v.y0 - 1 || s.y > v.y1 + 1) { out[i] = null; continue; }
       let hh = CFG.metro.height[s.type]; if (hh < 0) hh = hh * under * this.underDepth;
-      const o = objs[i]; o.labelX = o.labelY = null; this.P(s.x, s.y, hh, o);
+      const o = objs[i]; o.labelX = o.labelY = null; o.platforms = false; this.P(s.x, s.y, hh, o);
       if (p3 && (o.x < -40 || o.y < -40 || o.x > W + 40 || o.y > H + 40)) { out[i] = null; continue; }
       o.r = R0 * stationScale(s) * (rs.inter[i] ? 1.4 : 1); o.id = s.id;
       out[i] = o;
@@ -4529,7 +4578,7 @@
       else this.paintStationCore(ctx, C, i, s, p, h, r, lw, inter, lines, serviced);
       const todLv = g.net.stations[s.id] ? g.net.stations[s.id].tod || 0 : 0;
       if (todLv && serviced) this.drawTodMark(ctx, p.x, p.y, r, inter ? Math.max(2.2, r * 0.3) : Math.max(1.8, r * 0.36), todLv);
-      if (lvs && lvs.length > 1 && serviced) levelBadge(ctx, p.x + r * 0.85, p.y - r * 0.85, Math.max(12, r * 1.4), lvs, TH.stInter);
+      if (lvs && lvs.length > 1 && serviced) levelBadge(ctx, p.x + (todLv ? -r : r) * 0.85, p.y - r * 0.85, Math.max(12, r * 1.4), lvs, TH.stInter);
     }
     ctx.globalAlpha = 1;
   };
@@ -4561,7 +4610,7 @@
     if (Math.abs(k - 1) < 1e-6) ctx.drawImage(L.cv, Math.round((ox - L.ox - mx) * dpr) / dpr, Math.round((oy - L.oy - my) * dpr) / dpr, w + 2 * mx, h + 2 * my);
     else ctx.drawImage(L.cv, ox - k * (L.ox + mx), oy - k * (L.oy + my), k * (w + 2 * mx), k * (h + 2 * my));
   };
-  // 同站各线用实际站台描绘，不把站厅画成额外站点。动态标记独立于底图缓存。
+  // 普通地图按屏幕像素画换乘标识。只有正在调整的站点和三维实体近景需要真实站台位置。
   Renderer.prototype.drawInterchanges = function (ctx, C, ui, rs, under, dim) {
     const MT = CM.Metro, ix = this.metroOrder, sel = ui && ui.selection, tools = ui && ui.tools;
     const chosen = sel && sel.kind === 'station' ? sel.id : null;
@@ -4569,6 +4618,9 @@
     const editLinks = tools && (tools.tool === 'edit' || tools.tool === 'demolish' || (tools.tool === 'station' && tools.stationMode === 'link'));
     const z = this.z, v = this.view, mc = 1 / CFG.CELL_M;
     const models = !!this.p3 && CM.Settings.get('stationModels') !== false;
+    const page = ui?.stack?.at(-1);
+    const building = page?.kind === 'station' && !ui.right?.classList.contains('closed') &&
+      (ui._tab?.station === 'build' || !this.game.net.stations[page.id]) ? page.id : null;
     const volumes = this._hub3D || (this._hub3D = []);
     volumes.length = 0;
     const hits = this._platHits || (this._platHits = []);
@@ -4597,13 +4649,33 @@
       const { i, s } = hub;
       if (s.x < v.x0 - 2 || s.x > v.x1 + 2 || s.y < v.y0 - 2 || s.y > v.y1 + 2) continue;
       const hot = s.id === chosen || s.id === hover, center = this.stPx[i];
+      const lines = C.stationLines[i], levels = C.stLevels?.[i];
+      const editing = s.id === building || (s.id === chosen && tools?.tool === 'edit');
+      const physical = models && C.serviced[i] && z > 80 && this.tEase > .5 && !this.layerFade && under !== .5 &&
+        (under > .5 ? (levels ? levels.includes('underground') : s.type === 'underground')
+          : (levels ? levels.some(t => t !== 'underground') : s.type !== 'underground'));
+      if (lines.size > 1 && !editing && !physical) {
+        if (!center) continue;
+        const r = center.r = U.clamp(5 + z * .09, 6.5, 11);
+        const fade = ui?.highlightLine && !lines.has(ui.highlightLine) ? .35 : 1;
+        ctx.globalAlpha = fade * dim;
+        this.paintStationCore(ctx, C, i, s, center, 0, r, this.lineWidthPx(), true, lines, C.serviced[i]);
+        const tod = this.game.net.stations[s.id]?.tod;
+        if (tod && C.serviced[i]) this.drawTodMark(ctx, center.x, center.y, r, Math.max(2.2, r * .3), tod);
+        if (levels?.length > 1) levelBadge(ctx, center.x + (tod ? -r : r), center.y - r, 12, levels, TH.stInter);
+        continue;
+      }
+      if (center) center.platforms = true;
       if (!hub.bars) {
         hub.bars = Renderer.platformsOf(C.net, s, Array.from(C.stationLines[i]));
         if (s.xp) hub.bars.sort((a, b) => Number(!!a.mate) - Number(!!b.mate));
       }
       const bars = hub.bars;
+      // 近景只用当前层的实体站台计算点击范围与站名位置，编辑时仍展示各层。
+      const activeLayerOnly = physical && !editing && lines.size > 1;
       let cx = 0, cy = 0, count = 0;
       for (const bar of bars) {
+        if (activeLayerOnly && (bar.t === 'underground') !== (under > .5)) continue;
         const line = C.net.lines[bar.lid]; if (!line) continue;
         const ca = Math.cos(bar.a), sa = Math.sin(bar.a);
         const x = s.x + ca * bar.al - sa * bar.off, y = s.y + sa * bar.al + ca * bar.off;
@@ -4680,9 +4752,9 @@
         center.labelX = cx / count; center.labelY = cy / count;
         const tod = this.game.net.stations[s.id]?.tod;
         ctx.globalAlpha = dim;
-        if (tod) this.drawTodMark(ctx, center, center.r, 2.2, tod);
+        if (tod) this.drawTodMark(ctx, center.labelX, center.labelY, center.r, 2.2, tod);
         const levels = C.stLevels && C.stLevels[i];
-        if (levels && levels.length > 1) levelBadge(ctx, center.labelX + 10, center.labelY - 10, 12, levels, TH.stInter);
+        if (levels && levels.length > 1) levelBadge(ctx, center.labelX + (tod ? -10 : 10), center.labelY - 10, 12, levels, TH.stInter);
       }
     }
     ctx.restore();
@@ -4764,7 +4836,7 @@
       const stPx = this.stPx;
       for (let i = 0; i < C.stations.length; i++) {
         const s = C.stations[i], p = stPx[i]; if (!p) continue;
-        if (C.stationLines[i].size > 1 || (s.po && C.stationLines[i].size)) continue;
+        if (p.platforms) continue;
         if (draft && !g.net.stations[s.id]) {
           ctx.strokeStyle = 'rgba(30,136,229,0.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.lineDashOffset = -this.time * 10;
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 4, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
@@ -7143,7 +7215,7 @@
     if (!this.stPx) return null;
     let best = null, bd = 1e9;
     for (const p of this.stPx) {
-      if (!p) continue;
+      if (!p || (p.platforms && !centerOnly)) continue;
       const d = Math.hypot(p.x - sx, p.y - sy);
       if (d < p.r + 7 && d < bd) { bd = d; best = p.id; }
     }

@@ -25,7 +25,8 @@
   // v4.0（第 4 版）新增的三条条带（经纬度，四周略向图外放宽）：西（东经 116.16° 以西）、北（北纬 40.163° 以北）、南（北纬 39.7127° 以南）；边界正好是原图的边
   const E3 = { w: 116.16, n: 40.16304886286873, s: 40.16304886286873 - 200 / 444.1 };
   const WEST4 = poly([[40.30, 115.90], [40.30, E3.w], [39.40, E3.w], [39.40, 115.90]]);
-  const NORTH4 = poly([[40.30, E3.w], [40.30, 116.90], [E3.n, 116.90], [E3.n, E3.w]]);
+  const NORTH5 = [[0, 0], [276, 0], [276, 48], [0, 48]];
+  const NORTH4 = poly([[40.24411, E3.w], [40.24411, 116.90], [E3.n, 116.90], [E3.n, E3.w]]);
   const SOUTH4 = poly([[E3.s, E3.w], [E3.s, 116.90], [39.40, 116.90], [39.40, E3.w]]);
 
   const data = {
@@ -49,7 +50,8 @@
       { use: 'newDistrict', label: '大兴国际机场', why: '大兴国际机场 2019 年 9 月通航，位于大兴区南部与河北廊坊交界处；此前大兴新城、亦庄与房山良乡、长阳先后成为南部新城（史实）。' },
       { use: 'finance', flavor: 'cn' },
     ],
-    city: '北京', festivals: ['spring', 'lantern', 'midautumn', 'guoqing'], terrainRevision: 1, riverName: '永定河', hsrYear: 2008,
+    city: '北京', festivals: ['spring', 'lantern', 'midautumn', 'guoqing'],   // 节日装饰（v3.4，只是画面，见 festivals.js）
+     terrainRevision: 1, riverName: '永定河', hsrYear: 2008,
     stages: [[1999, '亚运时代'], [2004, '扩张与申奥'], [2009, '奥运建设期'], [2017, '网络化时期']], stageLast: '疏解与副中心时期',
     eras: [
       { id: 'bj-e1', from: 1990, name: '亚运时代', tag: '史实',
@@ -116,6 +118,7 @@
           st('安定门', 39.9495, 116.4083, 'M', 1984), st('鼓楼大街', 39.9494, 116.3939, 'M', 1984), st('积水潭', 39.9488, 116.3725, 'M', 1984)] },
       ],
     },
+    buildArea: { core: 'jiucheng', links: { haidian: ['shangdi'], chaoyang: ['wangjing'], changping: ['changping_xc'] } },
     regions: [
       { id: 'gugong', name: '故宫', poly: gugong, scenic: true, relief: 0, open: null, lockNote: '世界文化遗产，不可开发，地下也不能设站' },
       { id: 'yiheyuan', name: '颐和园', geo: { park: '颐和园' }, scenic: true, open: null },
@@ -154,10 +157,14 @@
       { id: 'fangshan', name: '房山（良乡·城关·窦店）', district: ['房山区'], within: [WEST4, SOUTH4], open: 2010, plan: 'res', pop: 11.6e6, note: '2000 年代良乡大学城一带成为南部新城，房山线 2010 年 12 月通车（史实）；长阳、拱辰跨原图边缘，随原范围的外围地区同年开放' },
       { id: 'daxing_s', name: '大兴南部（庞各庄·魏善庄·采育）', district: ['大兴区'], within: SOUTH4, open: 2010, plan: 'res', pop: 12.0e6, note: '大兴新城以南的庞各庄、魏善庄、安定、采育等镇；4 号线大兴段 2010 年通车到天宫院，大兴国际机场 2019 年 9 月通航（史实）' },
       { id: 'changping_xc', name: '昌平新城（城北·城南·南口）', district: ['昌平区'], within: [NORTH4, WEST4], open: 2005, plan: 'res', pop: 10.0e6, note: '昌平老县城一带是北部新城，昌平线 2010 年通车到南邵（史实）' },
-      { id: 'zhuozhou', name: '河北涿州（市外）', district: ['涿州市'], open: null, empty: true, passOnly: true, lockNote: '河北省涿州市，不属于北京的建设范围：线路可以穿过，不能设站' },
+      { id: 'zhuozhou', name: '河北涿州（市外）', district: ['涿州市'], late: true, poly: [[0,390],[55,390],[55,396],[0,396]], open: null, empty: true, passOnly: true, lockNote: '河北省涿州市，不属于北京的建设范围：线路可以穿过，不能设站' },
       { id: 'guan', name: '河北固安（市外）', district: ['固安县'], open: null, empty: true, passOnly: true, lockNote: '河北省固安县，不属于北京的建设范围：线路可以穿过，不能设站' },
-      { id: 'langfang', name: '河北廊坊（市外）', district: ['广阳区', '安次区', '永清县'], open: null, empty: true, passOnly: true, lockNote: '河北省廊坊市，不属于北京的建设范围：线路可以穿过，不能设站' },
+      { id: 'langfang', name: '河北廊坊（市外）', district: ['广阳区', '安次区', '永清县'], late: true, poly: [[265,390],[276,390],[276,396],[265,396]], open: null, empty: true, passOnly: true, lockNote: '河北省廊坊市，不属于北京的建设范围：线路可以穿过，不能设站' },
       { id: 'wuqing', name: '天津武清（市外）', district: ['武清区'], open: null, empty: true, passOnly: true, lockNote: '天津市武清区，不属于北京的建设范围：线路可以穿过，不能设站' },
+      { id: 'huairou', name: '怀柔城区与科学城南部', district: ['怀柔区'], within: NORTH5, open: 2005, plan: 'resind', sim: true },
+      { id: 'changping_hills', name: '昌平北部（十三陵·兴寿）', district: ['昌平区'], within: NORTH5, open: 2005, plan: 'res', sim: true },
+      { id: 'shunyi_n', name: '顺义北部（北石槽·赵全营）', district: ['顺义区'], within: NORTH5, open: 2005, plan: 'res', sim: true },
+      { id: 'north_edge', name: '延庆·密云（图边）', district: ['延庆区', '密云区'], within: NORTH5, open: null, empty: true, passOnly: true, lockNote: '延庆、密云位于建设范围外，线路可以穿过，不能设站' },
     ],
     defaultRegion: { id: 'outer', name: '外围地区', open: 2010, plan: 'res', pop: 13.24e6 },
     plans: CM.DATA.plans,
@@ -204,15 +211,21 @@
       atW(39.6323, 116.4111, { pop: 1200, jobs: 500, r: 0.6 }),    // 魏善庄
       atW(39.5100, 116.3097, { pop: 1500, jobs: 600, r: 0.7 }),    // 榆垡
       atW(39.6506, 116.6615, { pop: 1500, jobs: 700, r: 0.7 }),    // 采育
+      atW(40.315, 116.636, { pop: 4700, jobs: 1970, r: 2.4 }),   // 怀柔
+      atW(40.295, 116.679, { pop: 1700, jobs: 640, r: 1.25 }),   // 杨宋
+      atW(40.283, 116.612, { pop: 1640, jobs: 680, r: 1.3 }),   // 庙城
+      atW(40.302, 116.574, { pop: 1130, jobs: 370, r: 1.15 }),   // 桥梓
+      atW(40.259, 116.406, { pop: 880, jobs: 320, r: 1.15 }),   // 兴寿
+      atW(40.254, 116.533, { pop: 1000, jobs: 350, r: 1.15 }),   // 北石槽
     ],
     // 新增范围（原范围以外）的乡村底数略低：原值按近郊校准，放到顺义、昌平北部与通州东部的农田偏高（v3.5）；
     // box 为第 2 版的范围（v4.0 起格坐标随原点西移 56 格、北移 36 格），v4.0 新增的门头沟山区与大兴南部农田同样按 0.65
-    rural: { pop: 500, jobs: 120, out: { box: [56, 64, 204, 172], k: 0.65 } },
+    rural: { pop: 500, jobs: 120, out: { box: [56, 112, 204, 172], k: 0.65 } },
     // 新增范围的增长倍率（v3.5）：顺义新城随首都机场扩建、沙河与北七家随北部大社区和高教园在 2000 年代快速成长（史实）；倍率为估算，按新增范围
     // 2020 年约 160 万人（顺义新城与临空经济区约 90 万、沙河与北七家约 55 万）校准；顺义新城另在奥运与 T3 航站楼建设期按阶段加快
     // 扩图接缝（v4.0，见 city.js seamRegions）：第 3 版的范围；跨接缝的镇街在新增范围里的部分随原范围的片区，锁区沿镇街界线
-    seam: [56, 36, 220, 200],
-    growOut: { box: [56, 64, 204, 172], pop: [[1995, 1], [2002, 1.5], [2018, 1.5], [2030, 1.2]], jobs: [[1995, 1], [2002, 1.4], [2018, 1.4], [2030, 1.2]] },
+    seam: [0, 48, 276, 342], keepGrid: true, regionSeam: [56, 84, 220, 200],
+    growOut: { box: [56, 112, 204, 172], pop: [[1995, 1], [2002, 1.5], [2018, 1.5], [2030, 1.2]], jobs: [[1995, 1], [2002, 1.4], [2018, 1.4], [2030, 1.2]] },
     // 环路与快速路通车年份（名称前缀匹配；1990 年已有的道路按所在区域开放年份出现）。环路按全线贯通的年份（近似），部分快速路为近似年份
     // 铁路通车年份（线路名或前缀 → 年份，或 [通车, 停运]）：开局后才通车或停运的线路，按公开通车时间整理
     railYears: { '京津城际线': 2008, '京广高速线': 2012, '京港高速线': 2012, '京广高速京西联络线': 2012, '京沪高铁': 2011, '京哈高速线': 2021, '京包客专线': 2019, '京雄城际线': 2020, '京唐城际线': 2022, '北京直通线': 2015, '京南至动车段': 2008, '京西至动车段走行线': 2012, '北京朝阳动车走行': 2021, '京九线': 1996 },
@@ -256,7 +269,7 @@
       Object.assign(atW(39.9070, 116.3170), { id: 'bj_csmt', name: '中华世纪坛', w: 120, d: 120, year: 2000, kind: 'memorial' }),
       Object.assign(atW(39.99560, 116.47482), { id: 'bj_wjsoho', name: '望京SOHO', w: 80, d: 80, year: 2014, kind: 'skyscraper', h: 200 }),
       Object.assign(atW(39.85484, 116.67779), { id: 'bj_universal', name: '北京环球度假区', w: 900, d: 700, year: 2021, kind: 'themepark', style: 'castle' }),
-      Object.assign(atW(39.8669, 116.4881), { id: 'bj_happy', name: '北京欢乐谷', w: 500, d: 400, year: 2006, kind: 'themepark' }),
+      Object.assign(atW(39.86685, 116.48787), { id: 'bj_happy', name: '北京欢乐谷', w: 500, d: 400, year: 2006, kind: 'themepark' }),
     ],
     // 重要设施（见 facility.js）：位置与启用年份为史实参考（位置近似），规模为估算。
     // 首都机场位于图内东北角（航站区设枢纽）；大兴国际机场 2019 年 9 月通航，在地图南缘以南约 31 km，设接驳口
@@ -304,15 +317,15 @@
       { id: 'bj_tiantan', n: '天坛', t: 'scenic', at: llW(39.87991, 116.40287), r: 1.5, w: 0.025 },
       { id: 'bj_yhy', n: '颐和园', t: 'scenic', at: llW(39.99777, 116.26895), r: 2, w: 0.03 },
       { id: 'bj_ymy', n: '圆明园', t: 'scenic', at: llW(40.0080, 116.2980), r: 1.8, w: 0.015 },
-      { id: 'bj_bh', n: '北海与什刹海', t: 'scenic', at: llW(39.93050, 116.38450), w: 0.025 },
+      { id: 'bj_bh', n: '北海与什刹海', t: 'scenic', at: llW(39.93051, 116.38549), w: 0.025 },
       { id: 'bj_nlgx', n: '南锣鼓巷', t: 'scenic', at: llW(39.9370, 116.4030), y0: 2006, w: 0.015 },
       { id: 'bj_yonghe', n: '雍和宫', t: 'scenic', lm: 'bj_yonghe', w: 0.01 },
       { id: 'bj_olypark', n: '奥林匹克公园', t: 'scenic', at: llW(39.9970, 116.3920), y0: 2008, w: [[2008, 0.03], [2012, 0.02]] },
       { id: 'bj_universal', n: '北京环球度假区', t: 'scenic', lm: 'bj_universal', w: 0.03 },
       { id: 'bj_happy', n: '北京欢乐谷', t: 'scenic', lm: 'bj_happy', w: 0.012 },
       { id: 'bj_cyp', n: '朝阳公园', t: 'park', at: llW(39.9420, 116.4800), w: 0.01 },
-      { id: 'bj_yyt', n: '玉渊潭公园', t: 'park', at: llW(39.91581, 116.31403), w: 0.01 },
-      { id: 'bj_trt', n: '陶然亭公园', t: 'park', at: llW(39.8736, 116.3751), w: 0.008 },
+      { id: 'bj_yyt', n: '玉渊潭公园', t: 'park', at: llW(39.91515, 116.31380), w: 0.01 },
+      { id: 'bj_trt', n: '陶然亭公园', t: 'park', at: llW(39.87257, 116.37509), w: 0.008 },
       { id: 'bj_olyf', n: '奥林匹克森林公园', t: 'park', at: llW(40.0208, 116.3855), y0: 2008, w: 0.012 },
       { id: 'bj_nest', n: '国家体育场', t: 'stadium', lm: 'bj_nest', w: [[2008, 0.012], [2008.6, 0.04], [2008.7, 0.012]], note: '2008 年 8 月奥运会开闭幕式在此举行。' },
       { id: 'bj_gti', n: '北京工人体育场', t: 'stadium', lm: 'bj_gti', w: 0.01 },
@@ -327,11 +340,15 @@
       { id: 'bj_fsc', n: '未来科学城', t: 'cbd', at: llW(40.1181, 116.4678), y0: 2012, w: [[2012, 0.003], [2020, 0.012]], note: '央企研发中心与能源、材料企业总部在温榆河北岸聚集（史实）；规模为估算。' },
       { id: 'bj_shahe_u', n: '沙河高教园', t: 'uni', at: llW(40.1560, 116.2650), y0: 2008, w: [[2008, 0.008], [2015, 0.02]], note: '北航、北邮、中央财经大学、外交学院等高校的沙河校区（史实）；规模为估算。' },
       { id: 'bj_sy', n: '顺义新城商圈', t: 'shop', at: llW(40.1293, 116.6520), w: [[1990, 0.004], [2010, 0.012]] },
-      // 中心城区外设施（位置取 OSM）
+      // v4.1 补充的中心城区外设施（位置取 OSM）
       { id: 'bj_798', n: '798 艺术区', t: 'scenic', at: llW(39.98294, 116.48978), y0: 2002, w: 0.006, note: '老厂房约 2002 年起聚集艺术机构（史实，年份为近似）。' },
       { id: 'bj_canalpark', n: '大运河森林公园', t: 'park', at: llW(39.87001, 116.73360), y0: 2010, w: 0.004, note: '通州运河两岸的森林公园，约 2010 年建成开放（史实，年份为近似）。' },
       { id: 'bj_nanhaizi', n: '南海子公园', t: 'park', at: llW(39.77588, 116.45847), y0: 2010, w: 0.003, note: '大兴南苑旧址上的郊野公园，约 2010 年一期开放（史实，年份为近似）。' },
       { id: 'bj_wildzoo', n: '北京野生动物园', t: 'scenic', at: llW(39.49476, 116.32832), y0: 1997, w: 0.004, note: '大兴南部的野生动物园，约 1997 年开放（史实，年份为近似）。' },
+      { id: 'bj_huairou', n: '怀柔站', t: 'rail', at: llW(40.31602, 116.64313), pax: [[1990, 0.07], [2020, 0.13]] },
+      { id: 'bj_huairounan', n: '怀柔南站', t: 'rail', at: llW(40.27719, 116.69887), y0: [2021, 1], pax: [[2021, 0.14], [2035, 0.45]] },
+      { id: 'bj_science', n: '怀柔科学城南区', t: 'uni', at: llW(40.33082, 116.6803), y0: 2017, w: [[2017, 0.0004], [2030, 0.003]] },
+      { id: 'bj_juyongguan', n: '居庸关长城', t: 'scenic', at: llW(40.2898, 116.068), w: [[1994, 0.0006], [2020, 0.0016]] },
     ],
     districtLabels: [['东城', ['东城区']], ['西城', ['西城区']], ['朝阳', ['朝阳区']], ['海淀', ['海淀区']], ['丰台', ['丰台区']], ['石景山', ['石景山区']], ['通州', ['通州区']], ['大兴', ['大兴区']], ['昌平', ['昌平区']], ['顺义', ['顺义区']]],
     // 纪事（只能在末尾追加：已发生记录按序号保存）
@@ -369,8 +386,8 @@
       { id: 'bj5', appear: [2004, 1], deadline: [2008, 7], type: 'connect', reward: 55000, title: '奥运场馆', desc: '奥运会开幕前，连接奥林匹克公园、北土城与鼓楼大街。', anchors: [anchor('奥林匹克公园', 39.9990, 116.3920, 3), anchor('北土城', 39.9770, 116.3940, 3), anchor('鼓楼大街', 39.9494, 116.3939, 3)] },
       { id: 'bj6', appear: [2004, 1], deadline: [2008, 7], type: 'connect', reward: 55000, title: '机场轨道交通', desc: '奥运会开幕前，连接东直门、三元桥与首都机场航站区。', anchors: [anchor('东直门', 39.9410, 116.4338, 3), anchor('三元桥', 39.9610, 116.4560, 3), anchor('首都机场', 40.0790, 116.6030, 4)] },
       { id: 'bj7', appear: [2006, 1], deadline: [2012, 12], type: 'connect', reward: 50000, title: '北京南站接驳', desc: '京津城际铁路开通后，北京南站的旅客需要进城。连接北京南站、宣武门与西单。', anchors: [anchor('北京南站', 39.8652, 116.3786, 3), anchor('宣武门', 39.8993, 116.3747, 3), anchor('西单', 39.9070, 116.3740, 3)] },
-      { id: 'bj8', appear: [2008, 1], deadline: [2013, 12], type: 'coverage', target: 0.25, reward: 70000, title: '地铁覆盖四分之一人口', desc: '2013 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 25%。' },   // v3.5 地图扩大后按人口比例由 33% 换算，v4.0 再按约 18% 的新增人口由 30% 换算，难度不变
-      { id: 'bj9', appear: [2014, 1], deadline: [2020, 12], type: 'coverage', target: 0.38, reward: 80000, title: '地铁覆盖近四成人口', desc: '2020 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 38%。' },   // v3.5 地图扩大后按人口比例由 52% 换算，v4.0 再按约 18.6% 的新增人口由 47% 换算，难度不变
+      { id: 'bj8', appear: [2008, 1], deadline: [2013, 12], type: 'coverage', target: 0.23, reward: 70000, title: '2013 年：地铁覆盖 23% 人口', desc: '2013 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 23%。' },   // 按扩图前覆盖人数折算
+      { id: 'bj9', appear: [2014, 1], deadline: [2020, 12], type: 'coverage', target: 0.35, reward: 80000, title: '2020 年：地铁覆盖 35% 人口', desc: '2020 年底前，步行 15 分钟可到达地铁站的人口不低于全市人口的 35%。' },   // 按扩图前覆盖人数折算
       // v2.9 扩图新增范围的史实任务
       { id: 'bj10', appear: [2005, 1], deadline: [2011, 12], type: 'connect', reward: 70000, title: '地铁到大兴新城', desc: '大兴黄村是南部的新城，4 号线大兴段 2010 年通车（史实）。连接北京南站、旧宫一带与黄村。', anchors: [anchor('北京南站', 39.8650, 116.3790, 3), anchor('旧宫', 39.8070, 116.4510, 3), anchor('黄村', 39.7265, 116.3390, 3)] },
       // v3.5 扩图新增范围的史实任务
@@ -378,6 +395,8 @@
       { id: 'bj12', appear: [2006, 1], deadline: [2011, 12], type: 'connect', reward: 55000, title: '昌平线到沙河', desc: '沙河高教园的新校区陆续启用，上地、西二旗的科技企业也在向北延伸。连接西二旗、朱辛庄与沙河，昌平线 2010 年通车（史实）。', anchors: [anchor('西二旗', 40.0530, 116.3060, 3), anchor('朱辛庄', 40.1023, 116.3064, 3), anchor('沙河', 40.1478, 116.2884, 3)] },
       // v4.0 扩图新增范围的史实任务
       { id: 'bj13', appear: [2005, 1], deadline: [2011, 12], type: 'connect', reward: 60000, title: '房山线到良乡', desc: '良乡大学城与长阳的新社区要进城。连接郭公庄、长阳与良乡大学城，房山线 2010 年 12 月通车（史实）。长阳与良乡预计 2010 年开放建设。', anchors: [anchor('郭公庄', 39.8135, 116.3010, 3), anchor('长阳', 39.7646, 116.2110, 3), anchor('良乡大学城', 39.7290, 116.1650, 3)] },
+      { id: 'bj14', appear: [2005, 1], deadline: [2028, 12], type: 'connect', reward: 65000, title: '走进怀柔', desc: '从顺义新城向北，经杨宋镇接入怀柔站，改善京郊通勤。', anchors: [anchor('顺义', 40.1302, 116.6505, 3), anchor('杨宋镇', 40.29482, 116.67897, 3), anchor('怀柔站', 40.31602, 116.64313, 3)] },
+      { id: 'bj15', appear: [2021, 1], deadline: [2035, 12], type: 'connect', reward: 58000, title: '科学城接驳', desc: '连接怀柔南站、怀柔城区和怀柔科学城南区，衔接高铁与科研园区。', anchors: [anchor('怀柔南站', 40.27719, 116.69887, 3), anchor('怀柔城区', 40.31605, 116.62576, 3), anchor('怀柔科学城南区', 40.33082, 116.6803, 3)] },
     ],
     dynTasks: [
       { id: 'bjd1', from: [2003, 1], to: [2015, 12], type: 'connect', months: 36, reward: 40000, title: '天通苑的早高峰', desc: '天通苑是亚洲最大的居住区之一，早高峰进城极其拥挤。连接天通苑与立水桥、惠新西街南口。', anchors: [anchor('天通苑', 40.0750, 116.4130, 3), anchor('立水桥', 40.0520, 116.4110, 3), anchor('惠新西街南口', 39.9760, 116.4170, 3)] },
@@ -412,16 +431,16 @@
   for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) rg.pop = Math.round(rg.pop * 1.07 / 1e4) * 1e4;
   // v4.0 第 4 版迁移用的旧片区、地标 id 表：第 3 版的片区（新片区追加在末尾），地标未增减
   const NEW4 = ['pkx', 'fangshan', 'daxing_s', 'changping_xc', 'zhuozhou', 'guan', 'langfang', 'wuqing'];
-  const V3_REGIONS = data.regions.map(function (r) { return r.id; }).filter(function (id) { return NEW4.indexOf(id) < 0; });
+  const V3_REGIONS = data.regions.slice(0, 34).map(function (r) { return r.id; }).filter(function (id) { return NEW4.indexOf(id) < 0; });
   const V3_LANDMARKS = data.landmarks.map(function (l) { return l.id; });
   // v4.0 扩图（第 4 版）：全图人口曲线为扩图前曲线（PRE4）÷（1 − 新增范围的人口份额），岗位比例按人口与岗位份额同样换算，原有范围的人口与岗位与扩图前一致。
   // 份额按自由建造开局实测（跨原图边缘的镇街随原片区之后，见 seam）：人口 1990 年 23.1%、2000 年 18.9%、2010 年 18.0%、2015 年 18.5%、2020 年 18.6%、2030 年 18.7%（之后按 2030 年），
   // 岗位 10.5%、8.5%、8.6%、9.6%、9.8%、10.4%；新增范围 2020 年约 372 万人（大兴南部、房山平原、门头沟城区、昌平新城与顺义北部，河北、天津的部分不计人口）。片区提前开放的人口门槛按同一时刻的比例放大，开放时机不变
   const PRE4 = [[1990, 7.157e6], [1995, 7.838e6], [2000, 9.506e6], [2005, 11.894e6], [2010, 15.33e6], [2015, 16.424e6], [2020, 16.323e6], [2030, 16.797e6], [2050, 17.15e6], [2300, 17.381e6]];
-  const POP4 = [[1990, 9.311e6], [1995, 9.923e6], [2000, 11.726e6], [2005, 14.583e6], [2010, 18.684e6], [2015, 20.147e6], [2020, 20.045e6], [2030, 20.671e6], [2050, 21.105e6], [2300, 21.389e6]];
+  const POP5 = [[1990, 10.04377e6], [1995, 10.72704e6], [2000, 12.70356e6], [2005, 15.8412e6], [2010, 20.35074e6], [2015, 21.96095e6], [2020, 21.86641e6], [2030, 22.54644e6], [2050, 23.01544e6], [2300, 23.32515e6]];
   (function () {
     const yearAt = function (c, v) { if (v <= c[0][1]) return c[0][0]; for (let i = 1; i < c.length; i++) if (c[i][1] >= v) { const a = c[i - 1], b = c[i]; return a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]); } return c[c.length - 1][0]; };
-    for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) { const y = yearAt(PRE4, rg.pop); rg.pop = Math.round(rg.pop * CM.U.interp(POP4, y) / CM.U.interp(PRE4, y) / 1e4) * 1e4; }
+    for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) { const y = yearAt(PRE4, rg.pop); rg.pop = Math.round(rg.pop * CM.U.interp(POP5, y) / CM.U.interp(PRE4, y) / 1e4) * 1e4; }
   })();
   // 位置校正：与 OSM 地铁站同名的设施与任务锚点，改用车站位置（相距 3 km 以内时；手填坐标的误差可达数百米）
   const nearSt = function (name, x, y) { const p = ST[name.replace(/（.*?）/g, '')]; return p && Math.hypot(p[1] - x, p[2] - y) < 12 ? p : null; };
@@ -432,12 +451,17 @@
   (CM.MAP_LIST = CM.MAP_LIST || []).push({
     id: 'bj', name: '北京', title: '北京 · 1990', sub: '真实地理 · 1990 年起 · 人民币 · 已有 1 号线与环线',
     desc: '从 1990 年只有两条地铁的北京开始：你接管 1 号线与环线，城市即将沿着一圈圈环路向外扩张。中关村、CBD、奥运会与城市副中心将陆续到来。',
-    facts: [['范围', '69 km × 85.5 km'], ['起始', '1990 年'], ['人口', '约 931 万'], ['货币', '人民币（元）'], ['既有地铁', '1 号线与环线 29 站'], ['模式', '经营挑战 / 自由建造']],
+    facts: [['范围', '69 km × 99 km'], ['起始', '1990 年'], ['人口', '约 1004 万'], ['货币', '人民币（元）'], ['既有地铁', '1 号线与环线 29 站'], ['模式', '经营挑战 / 自由建造']],
     // 第 3 版（v3.5）：向北扩大 28 格到顺义新城、沙河与未来科学城，向东扩大 16 格到潞城与宋庄东部；旧存档依次迁移（见 maps.js extentMigration）；
     // 第 4 版（v4.0）：向西扩大 56 格、向北 36 格、向南 106 格，交通小区由 4 格改为 6 格（1.5 km），同一步迁移（zone、oldZone）；第 1–3 版的扩展按 4 格小区
-    modes: ['challenge', 'free'], kind: 'real', mapVersion: 4, extent: [{ from: 1, zone: 4, dx: 0, dy: 0, oldW: 204, oldH: 156, newW: 204, newH: 172, note: '地图向南扩大到大兴黄村与亦庄南部，大兴机场接驳点移到新的南缘，旧存档接到原接驳点的线路需要再向南延伸', oldRegionIds: ['gugong', 'yiheyuan', 'yuanmingyuan', 'tiantan', 'shoudu', 'cbd', 'zgc', 'shangdi', 'aoyun', 'yayun', 'wangjing', 'jiucheng', 'haidian', 'chaoyang', 'fengtai', 'shijingshan', 'changping', 'tongzhou', 'daxing', 'shunyi', 'mentougou', 'outer'], oldLandmarkIds: ['bj_tam', 'bj_gugong', 'bj_qnd', 'bj_yonghe', 'bj_gulou', 'bj_baita', 'bj_fxg', 'bj_museum', 'bj_bjz', 'bj_west', 'bj_south', 'bj_north', 'bj_pku', 'bj_thu', 'bj_tvtower', 'bj_jg', 'bj_wtc3', 'bj_cctv', 'bj_citic', 'bj_nest', 'bj_cube', 'bj_ncpa', 'bj_gti', 'bj_cnc', 'bj_expo', 'bj_csmt', 'bj_wjsoho', 'bj_universal', 'bj_happy'] },
+    // 第 5 版：地图向北扩至怀柔城区和科学城南部，向南补齐大兴机场以南。旧图小区边长不变，原范围人口与岗位按扩图前曲线校准。
+    modes: ['challenge', 'free'], kind: 'real', mapVersion: 5, extent: [{ from: 1, zone: 4, dx: 0, dy: 0, oldW: 204, oldH: 156, newW: 204, newH: 172, note: '地图向南扩大到大兴黄村与亦庄南部，大兴机场接驳点移到新的南缘，旧存档接到原接驳点的线路需要再向南延伸', oldRegionIds: ['gugong', 'yiheyuan', 'yuanmingyuan', 'tiantan', 'shoudu', 'cbd', 'zgc', 'shangdi', 'aoyun', 'yayun', 'wangjing', 'jiucheng', 'haidian', 'chaoyang', 'fengtai', 'shijingshan', 'changping', 'tongzhou', 'daxing', 'shunyi', 'mentougou', 'outer'], oldLandmarkIds: ['bj_tam', 'bj_gugong', 'bj_qnd', 'bj_yonghe', 'bj_gulou', 'bj_baita', 'bj_fxg', 'bj_museum', 'bj_bjz', 'bj_west', 'bj_south', 'bj_north', 'bj_pku', 'bj_thu', 'bj_tvtower', 'bj_jg', 'bj_wtc3', 'bj_cctv', 'bj_citic', 'bj_nest', 'bj_cube', 'bj_ncpa', 'bj_gti', 'bj_cnc', 'bj_expo', 'bj_csmt', 'bj_wjsoho', 'bj_universal', 'bj_happy'] },
       { from: 2, zone: 4, dx: 0, dy: 28, oldW: 204, oldH: 172, newW: 220, newH: 200, note: '地图向北扩大到顺义新城、沙河与未来科学城，向东扩大到潞城与宋庄东部', oldRegionIds: ['gugong', 'yiheyuan', 'yuanmingyuan', 'tiantan', 'shoudu', 'cbd', 'zgc', 'shangdi', 'aoyun', 'yayun', 'wangjing', 'jiucheng', 'haidian', 'chaoyang', 'fengtai', 'shijingshan', 'changping', 'tongzhou', 'daxing', 'shunyi', 'mentougou', 'outer'], oldLandmarkIds: ['bj_tam', 'bj_gugong', 'bj_qnd', 'bj_yonghe', 'bj_gulou', 'bj_baita', 'bj_fxg', 'bj_museum', 'bj_bjz', 'bj_west', 'bj_south', 'bj_north', 'bj_pku', 'bj_thu', 'bj_tvtower', 'bj_jg', 'bj_wtc3', 'bj_cctv', 'bj_citic', 'bj_nest', 'bj_cube', 'bj_ncpa', 'bj_gti', 'bj_cnc', 'bj_expo', 'bj_csmt', 'bj_wjsoho', 'bj_universal', 'bj_happy'] },
-      { from: 3, zone: 6, oldZone: 4, dx: 56, dy: 36, oldW: 220, oldH: 200, newW: 276, newH: 342, note: '地图向西扩大到门头沟城区与房山良乡、长阳，向北扩大到昌平新城，向南扩大到大兴新城南部与大兴国际机场；交通小区改为 1.5 km', oldRegionIds: V3_REGIONS, oldLandmarkIds: V3_LANDMARKS }], scenario: 'bj-1990',
+      { from: 3, zone: 6, oldZone: 4, dx: 56, dy: 36, oldW: 220, oldH: 200, newW: 276, newH: 342, note: '地图向西扩大到门头沟城区与房山良乡、长阳，向北扩大到昌平新城，向南扩大到大兴新城南部与大兴国际机场；交通小区改为 1.5 km', oldRegionIds: V3_REGIONS, oldLandmarkIds: V3_LANDMARKS },
+      { from: 4, zone: 6, dx: 0, dy: 48, oldW: 276, oldH: 342, newW: 276, newH: 396,
+        note: '地图向北扩至怀柔城区和科学城南部，向南补齐大兴机场以南。',
+        oldRegionIds: ['gugong', 'yiheyuan', 'yuanmingyuan', 'tiantan', 'shoudu', 'cbd', 'zgc', 'shangdi', 'aoyun', 'yayun', 'wangjing', 'jiucheng', 'haidian', 'chaoyang', 'fengtai', 'shijingshan', 'changping', 'tongzhou', 'daxing', 'shunyi', 'mentougou', 'shunyixc', 'shahe_u', 'fsc', 'changping_n', 'sanhe', 'pkx', 'fangshan', 'daxing_s', 'changping_xc', 'zhuozhou', 'guan', 'langfang', 'wuqing', 'outer'],
+        oldLandmarkIds: ['bj_tam', 'bj_gugong', 'bj_qnd', 'bj_yonghe', 'bj_gulou', 'bj_baita', 'bj_fxg', 'bj_museum', 'bj_bjz', 'bj_west', 'bj_south', 'bj_north', 'bj_pku', 'bj_thu', 'bj_tvtower', 'bj_jg', 'bj_wtc3', 'bj_cctv', 'bj_citic', 'bj_nest', 'bj_cube', 'bj_ncpa', 'bj_gti', 'bj_cnc', 'bj_expo', 'bj_csmt', 'bj_wjsoho', 'bj_universal', 'bj_happy'] }], scenario: 'bj-1990',
     region: '中国内地', tagline: '一环套一环，接管两条线的首都', difficulty: 3, tags: ['已有地铁', '环路', '奥运'],
     intro: '1990 年的北京，地铁只有两条：1 号线从苹果园开到复兴门，环线沿着旧城墙的位置绕城一圈。亚运会就要开幕，自行车流填满长安街。接下来是二环到五环一圈圈向外，中关村、CBD、北部大社区与城市副中心一个接一个出现。你要在一座摊大饼的城市里织出一张网。',
     features: [['train', '开局接管 1 号线与环线', '29 站、约 39 km，复兴门换乘，票款与运营费照常结算']],
@@ -446,10 +470,10 @@
     econ: { devOffset: 1, money: 1 },   // 出行选择参数：北京 1990 年约对应广州样本 1991 年的发展阶段
     carAccess: 6,   // v4.0 交通小区 1.5 km：开车停车、取车的附加分钟由 4 提高到 6（与广州—佛山相同，补回大小区少算的接驳路程）
     cfg: {
-      W: 276, H: 342, ZONE: 6, START: { y: 1990, m: 1, d: 1, minute: 360 },   // v4.0 第 4 版：交通小区 6 格（1.5 km）
+      W: 276, H: 396, ZONE: 6, START: { y: 1990, m: 1, d: 1, minute: 360 },   // v4.0 第 4 版：交通小区 6 格（1.5 km）
       // v3.5 地图向北扩大到顺义新城与沙河、向东扩大到潞城：曲线为扩图前曲线 ÷（1 − 新增范围的人口份额），份额按开局生成与增长模型实测（1990 年约 7%，2000 年约 5%，2020 年约 9%），
       // 原有范围的人口与扩图前一致；岗位比例按人口与岗位份额同样换算，原有范围的岗位与扩图前一致
-      growth: Object.assign({}, CM.CFG.growth, { popCurve: POP4, histEnd: 2026, jobsRatio: [[1990, 0.462], [1995, 0.474], [2000, 0.485], [2005, 0.499], [2010, 0.51], [2015, 0.52], [2020, 0.53]] }),
+      growth: Object.assign({}, CM.CFG.growth, { popCurve: POP5, histEnd: 2026, jobsRatio: [[1990, 0.44427], [1995, 0.45483], [2000, 0.46438], [2005, 0.47651], [2010, 0.48572], [2015, 0.49487], [2020, 0.50401]] }),
       money: { code: 'CNY', unit: '元', wan: '万元', yi: '亿元', sym: '¥' },
       econBase: 1990,
       // 造价（万元，1990 年价格；估算，参考复八线约 13.5 km、总投资约 56 亿元的量级）：旧城地下管线与文物多，地下造价较高
@@ -463,9 +487,9 @@
       // 城市经济（macro.js）：1990 年地图范围 GDP 约 430 亿元（估算：北京全市约 500 亿元，地图覆盖中心城区与近郊主要开发区）；
       // 首都功能与科技、金融服务业比重高，2008 年奥运建设与 2015 年后的疏解体现在生产率趋势与事件中
       macro: {
-        area: '地图范围（中心城区、近郊与亦庄、通州、大兴、顺义新城、昌平沙河与昌平新城、门头沟城区、房山良乡）', region: '中国内地',
+        area: '地图范围（中心城区、近郊与亦庄、通州、大兴、顺义新城、昌平沙河与昌平新城、门头沟城区、房山良乡与怀柔城区）', region: '中国内地',
         // gdp0：v3.5 地图扩大后按全图岗位增加的比例（约 3%）上调，v4.0 再按新增范围的岗位（1990 年约 12%）上调，人均产出不变（估算）
-        gdp0: 5070000, revRatio: [[1990, 0.2], [1994, 0.13], [2003, 0.16], [2010, 0.18], [2020, 0.18], [2040, 0.17]], revElastic: 1.5,
+        gdp0: 5259000, revRatio: [[1990, 0.2], [1994, 0.13], [2003, 0.16], [2010, 0.18], [2020, 0.18], [2040, 0.17]], revElastic: 1.5,
         prod: [[1990, 0.04], [1992, 0.09], [1995, 0.09], [2000, 0.09], [2005, 0.09], [2008, 0.07], [2011, 0.065], [2015, 0.055], [2019, 0.045], [2025, 0.032], [2035, 0.02], [2050, 0.014], [2080, 0.012]],
         infl: 'cn', longRun: { infl: 0.02 }, histEnd: 2026, ref: 'cn',
         struct: { trade: 0.55, fin: 0.7, ind: 0.45, tour: 0.6, prop: 0.65 },
@@ -488,6 +512,6 @@
         ],
       },
     },
-    cam: { cx: 138, cy: 142, zoom: 16 },   // 第 4 版向西扩 56 格、向北扩 36 格，初始镜头跟随旧城坐标
+    cam: { cx: 138, cy: 190, zoom: 16 },
   });
 })(window.CM);

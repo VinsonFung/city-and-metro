@@ -449,7 +449,7 @@
     'zDest', 'zDestM', 'fIn', 'fInM', 'fOut', 'fOutM', 'fP', 'fPM', 'DS', 'choices', 'chW', 'zBgR', 'zBgF', 'bgDS', 'bgS'];
   const OD_FIXED = ['Z', 'NZ', 'B', 'odStart', 'odDest', 't0', 't1', 't2', 't3', 't4', 't5', 'hostZ', 'nx', 'ny', 'kmPerCell', 'blocks', 'pkO', 'pkR', 'ckR'];
   const OD_MOVE = { gtS: 1, tmS: 1, kmS: 1 };
-  const OD_INPUT = ['N', 'co', 'cr', 'facW', 'facWe', 'odOk', 'skT', 'skK', 'zJ', 'cpk', 'park', 'vot', 'carAccess',
+  const OD_INPUT = ['N', 'co', 'cr', 'facW', 'facWe', 'borderStart', 'borderO', 'borderR', 'odOk', 'skT', 'skK', 'zJ', 'cpk', 'park', 'vot', 'carAccess',
     'walkW', 'occ', 'theta', 'fareFlat', 'fareKm0', 'fareStep', 'fareInc', 'fareCap', 'fareTab', 'bgShare', 'bgSpeed', 'bgWait', 'bgFare', 'roadKeep', 'bgRoad', 'bgSlow', 'accOk', 'gtS', 'tmS', 'kmS', 'perMin', 'capSh', 'capLz', 'habit', 'habAsc', 'mAsc', 'service', 'feeder', 'habLite', 'hubAsc', 'hubFeed', 'hubEligible',
     'bgNB', 'bgG', 'bgA', 'bgF', 'bgKM', 'bgZs', 'bgZg', 'bgZt', 'bgMax', 'stTheta', 'stGap'];
   function odWorkerMain() {
@@ -734,7 +734,7 @@
       v = t2[k]; if (v) { const a = v * co[2] * fw, b = v * cr[2] * fw; cO[2] = a; cR[2] = b; F1 += a; F2 += b; } else { cO[2] = 0; cR[2] = 0; }
       v = t3[k]; if (v) { const a = v * co[3] * fw, b = v * cr[3] * fw; cO[3] = a; cR[3] = b; F1 += a; F2 += b; } else { cO[3] = 0; cR[3] = 0; }
       v = t4[k]; if (v) { const a = v * co[4] * fw, b = v * cr[4] * fw; cO[4] = a; cR[4] = b; F1 += a; F2 += b; } else { cO[4] = 0; cR[4] = 0; }
-      v = t5[k]; if (v) { const a = v * co[5] * fw, b = v * cr[5] * fw; cO[5] = a; cR[5] = b; F1 += a; F2 += b; } else { cO[5] = 0; cR[5] = 0; }
+      v = t5[k]; if (v) { const cross = j >= K.borderStart, a = v * (cross ? K.borderO : co[5]) * fw, b = v * (cross ? K.borderR : cr[5]) * fw; cO[5] = a; cR[5] = b; F1 += a; F2 += b; } else { cO[5] = 0; cR[5] = 0; }
       for (let dir = 0; dir < 2; dir++) {
         const isOut = dir === 0, o = isOut ? i : j, d = isOut ? j : i, F0 = isOut ? F1 : F2, comp = isOut ? cO : cR;
         if (F0 <= 0) continue;
@@ -1416,10 +1416,11 @@
 
   // ---------------- 重要设施节点 ----------------
   // 运营中的重要设施作为独立的目的地节点（编号 Z + k）：位置、场地格与步行接驳单独计算；道路行程按所在小区计算
-  Model.prototype.buildFacNodes = function () {
+  Model.prototype.buildFacNodes = function (C) {
     const city = this.city, Z = this.Z, Fac = CM.Fac;
     const all = Fac ? Fac.list(city) : [];
     const list = all.filter(function (f) { return Fac.active(f, this.year, city); }, this);
+    if (CM.DATA.cityLink?.frontier) list.push(...CM.CityLink.nodes(city, C || this.net?.C, this.year));
     const F = list.length, NZ = Z + F;
     const hostZ = new Int32Array(NZ), nx = new Float32Array(NZ), ny = new Float32Array(NZ), reach = new Float32Array(F);
     for (let z = 0; z < Z; z++) hostZ[z] = z;
@@ -1471,9 +1472,9 @@
   // ---------------- 小区与需求 ----------------
   // 小区汇总：人口、岗位；普通设施的分目的吸引量（上学、购物、医疗、休闲，按用地与人口估算）；枢纽接驳的城市端权重。
   // 地标类重要设施的场地格不计入小区吸引（由设施节点单独吸引），避免重复计算
-  Model.prototype.buildZones = function () {
+  Model.prototype.buildZones = function (C) {
     const city = this.city, LU = CM.LU, Z = this.Z;
-    const fn = this.buildFacNodes(), excl = fn.excl;
+    const fn = this.buildFacNodes(C), excl = fn.excl;
     const A = this.zA, hub = this.zHub;
     // 空置用地只在开放前排除。机场等设施自己的客流由设施节点计算。
     const vacant = city.regions.map((region, k) => region.empty && !city.regionOpen[k]);
@@ -1569,13 +1570,27 @@
     }
     // 枢纽接驳：城市一端按人口与岗位（含商务、酒店）分布，距离衰减较弱
     const side = CM.Juris?.list().length ? this.zReg.map(r => CM.Juris.regionOf(this.city.regions[r])) : null;
+    // 城际出行按两端通勤方向分配。全部跨城站共享一份需求，站点越靠近人口、就业与景点，分到的份额越大。
+    const border = CM.DATA.cityLink?.frontier, links = hubs.filter(k => fn.list[k].intercity);
+    const weight = (z) => (border.outbound ? this.zPop[z] : this.zJobs[z]) + 0.25 * this.zHub[z] + 0.2 * this.zA[3 * Z + z];
+    let catchment = 0;
+    for (const k of links) {
+      const f = fn.list[k]; let v = 10000;
+      for (let z = 0; z < Z; z++) {
+        const d = U.dist(f.x, f.y, this.zCx[z], this.zCy[z]) * kmPerCell;
+        if (d < 8) v += weight(z) * (1 - d / 8);
+      }
+      f.weight = Math.sqrt(v); catchment += f.weight;
+    }
+    const budget = links.length ? border.factor * U.interp(border.cap, Math.max(y, border.from)) * Math.min(1, ED ? ED.hub : 1) : 0;
+    for (const k of links) { const f = fn.list[k]; f.daily = budget * f.weight / catchment; }
     const Lh = L1 * T.decay.hub, hubCross = side ? CM.Juris.hubCross(y) : 1, hubTours = hubs.map(function (k) {
-      const f = fn.list[k], out = new Float64Array(Z), tot = Fac.pax(f, y) / 2 * (ED ? ED.hub : 1);
+      const f = fn.list[k], out = new Float64Array(Z), tot = f.intercity ? f.daily / 2 : Fac.pax(f, y) / 2 * (ED ? ED.hub : 1);
       let s = 0;
       for (let z = 0; z < Z; z++) {
         if (this.zHub[z] <= 0 || z === fn.hostZ[Z + k]) continue;
         const d = U.dist(f.x, f.y, this.zCx[z], this.zCy[z]) * kmPerCell;
-        out[z] = this.zHub[z] * Math.exp(-d / Lh) * (side && side[z] !== side[fn.hostZ[Z + k]] ? hubCross : 1); s += out[z];
+        out[z] = (f.intercity ? weight(z) : this.zHub[z]) * Math.exp(-d / Lh) * (side && side[z] !== side[fn.hostZ[Z + k]] ? hubCross : 1); s += out[z];
       }
       if (s > 0) for (let z = 0; z < Z; z++) out[z] *= tot / s;
       return out;
@@ -1647,7 +1662,7 @@
     this.refreshing = true;
     this.cancelPredict();
     try {
-      this.buildZones();
+      this.buildZones(C);
       yield* this.buildDemandGen(sync);
       if (this.city.roadVersion !== this.roadVer) { this.syncRoad(); yield; }
       if (this.net || C) { const NC = C || this.net.C, acc = yield* this.computeAccessGen(NC); this.setNetwork(NC, true, acc); } // 步行网络与覆盖随城市变化重算
@@ -2222,6 +2237,13 @@
   };
   // 设置正式运营网络
   Model.prototype.setNetwork = function (C, keepState, acc0) {
+    // 只在运营接驳站增减或迁址时更新需求，避免重命名、调整班次引起全城重算。
+    if (CM.DATA.cityLink?.frontier) {
+      const prev = this.fn?.list.filter(f => f.intercity) || [], next = CM.CityLink.nodes(this.city, C, this.year);
+      if (prev.length !== next.length || next.some((f,i) => f.id !== prev[i].id)) {
+        this.cancelPredict(); this.buildZones(C); this.buildDemand(); acc0 = null;
+      }
+    }
     this.wake(keepState ? 1 : 4);
     const oldNet = this.net;
     const net = this.buildMetro(C, acc0);
@@ -2648,6 +2670,10 @@
     const co = new Float64Array(NPK), cr = new Float64Array(NPK), WM = dt === 'we' ? this.weekendMult(this.year) : null;
     for (let q = 0; q < NPK; q++) { const m = WM ? WM[q] : 1; co[q] = m * SPL[PK[q]].o[p] / hrs; cr[q] = m * SPL[PK[q]].r[p] / hrs; }
     const facW = dt === 'we';
+    const border = CM.DATA.cityLink?.frontier, firstLink = border ? fn.list.findIndex(f => f.intercity) : -1;
+    const rush = border && !facW ? 0.64 : 0;
+    const borderO = (1 - rush) * co[5] + rush * (border?.outbound ? SPL.hw.o[p] : SPL.hw.r[p]) / hrs;
+    const borderR = (1 - rush) * cr[5] + rush * (border?.outbound ? SPL.hw.r[p] : SPL.hw.o[p]) / hrs;
     const IND = T.induced;
     this.allocStatArrays(P);
     // 自动存档可能落在一次后台迭代中途，保留该步开始前的数据。
@@ -2690,7 +2716,7 @@
     // 方式选择的输入与统计数组（每次迭代一次性组装，见 odOrigin）
     const S = new Float64Array(13), fp = Model.fareParams(this.fare), bg = CM.Eras ? CM.Eras.bg(this.year) : null;
     const K = { Z: Z, NZ: NZ, N: N, B: this.B, odStart: od.start, odDest: od.dest, t0: t[0], t1: t[1], t2: t[2], t3: t[3], t4: t[4], t5: t[5],
-      co: co, cr: cr, cO: new Float64Array(NPK), cR: new Float64Array(NPK), facW: facW, facWe: facWe, odOk: od.F === F && od.key === fn.key,
+      co: co, cr: cr, cO: new Float64Array(NPK), cR: new Float64Array(NPK), facW: facW, facWe: facWe, borderStart: firstLink < 0 ? Z + F : Z + firstLink, borderO, borderR, odOk: od.F === F && od.key === fn.key,
       hostZ: hostZ, nx: nx, ny: ny, skT: skT, skK: skK, kmPerCell: kmPerCell, pkO: lay.pkO, pkR: lay.pkR, ckR: lay.ckR,
       cpk: prm.cpk, park: prm.park, vot: prm.vot, carAccess: prm.carAccess, walkW: prm.walkW, occ: prm.occ, theta: prm.theta, fareFlat: this.fareFor(0),
       fareKm0: fp.km0, fareStep: fp.step, fareInc: fp.inc, fareCap: fp.cap, fareTab: Model.fareTab(this.fare, this.year, prm.vot),

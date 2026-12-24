@@ -375,20 +375,23 @@
     px('--mobile-hud-bottom', hud.bottom + 6);
     // 两组底栏放得下时并排；窄屏或界面放大时将 App 入口放到建设工具上方。
     // 全部使用实际像素测量，再由 CSS 抵消 zoom，避免固定偏移随语言和缩放失效。
+    let controlsTop = toolbar.top;
     if (this.compact()) {
       const apps = this.brDock.getBoundingClientRect();
       const inline = toolbar.left - (v.left + 8 + apps.width) >= 8;
       const dockWidth = toolbar.left - v.left - apps.width - 24;
       root.classList.toggle('mobile-dock-inline', dockWidth >= 48 * CM.Settings.scale() && !!(visible(this.toolopts) || visible(this.draftbar)));
       px('--mobile-dock-width', Math.max(0, dockWidth));
-      px('--mobile-app-bottom', inline ? innerHeight - v.bottom + 10 : innerHeight - toolbar.top + 8);
-      const footerTop = Math.min(toolbar.top, visible(this.brDock) && apps.height ? this.brDock.getBoundingClientRect().top : toolbar.top);
-      px('--mobile-build-bottom', innerHeight - footerTop + 8);
-      const detailBottom = visible(this.bstack) && visible(this.draftbar) ? Math.min(footerTop, this.draftbar.getBoundingClientRect().top) : footerTop;
+      // 同一轮排版直接用目标位置。旋屏或调节缩放时，读回的 top 可能仍是上一帧的值，
+      // 导致图层按钮在按下前又移动一行，触摸穿到地图上。
+      const appBottom = inline ? v.bottom - 10 : toolbar.top - 8;
+      px('--mobile-app-bottom', innerHeight - appBottom);
+      if (visible(this.brDock) && apps.height) controlsTop = Math.min(controlsTop, appBottom - apps.height);
+      px('--mobile-build-bottom', innerHeight - controlsTop + 8);
+      const detailBottom = visible(this.bstack) && visible(this.draftbar) ? Math.min(controlsTop, this.draftbar.getBoundingClientRect().top) : controlsTop;
       px('--mobile-detail-bottom', innerHeight - detailBottom + 8);
       if (v.w > v.h) px('--mobile-time-bottom', this.top.firstElementChild.getBoundingClientRect().bottom + 6);
-    }
-    let controlsTop = toolbar.top;
+    } else if (visible(this.brDock)) controlsTop = Math.min(controlsTop, this.brDock.getBoundingClientRect().top);
     const follow = document.getElementById('followCard');
     if (document.body.classList.contains('following') && follow) {
       const top = follow.getBoundingClientRect().top;
@@ -397,7 +400,6 @@
       CM.Follow.layout(follow.clientWidth, Math.min(innerHeight / 2, (above + top) / 2));
     }
     if (!document.body.classList.contains('following') && visible(this.bstack) && (visible(this.draftbar) || visible(this.toolopts))) controlsTop = Math.min(controlsTop, this.bstack.getBoundingClientRect().top);
-    if (visible(this.brDock) && this.brDock.getBoundingClientRect().height) controlsTop = Math.min(controlsTop, this.brDock.getBoundingClientRect().top);
     px('--mobile-controls-top', controlsTop);
     px('--mobile-panel-bottom', Math.max(0, innerHeight - controlsTop + 8));
     // 底部抽屉出现后，图层图例与教程只使用上方剩余空间。
@@ -414,7 +416,7 @@
       px('--mobile-scale-right', sidePanel ? innerWidth - sidePanel.left + 8 : innerWidth - v.right + 8);
       px('--mobile-scale-width', scaleWidth);
       this._scaleMaxPx = scaleWidth;
-      if (!scaleTight && visible(this.scaleBar)) sideBottom = Math.min(sideBottom, this.scaleBar.getBoundingClientRect().top - 8);
+      if (!scaleTight && visible(this.scaleBar)) sideBottom = scaleEdge - 16 - this.scaleBar.getBoundingClientRect().height;
     } else this._scaleMaxPx = null;
     px('--mobile-side-bottom', sideBottom);
     px('--mobile-left-width', sidePanel ? Math.max(0, sidePanel.left - v.left - 68 * (CM.Settings.scale())) : v.right - v.left);
@@ -1118,11 +1120,12 @@
     }
     const queue = this._toastQ || (this._toastQ = []);
     // 操作结果和错误立即可见，进入记录的提示仍可在待办查阅。
-    if ((act || kind === 'bad') && !this._celebrationActive) {
-      this._activeToast?.close(false);
+    const urgent = act || kind === 'bad' || performance.now() - (this.lastActionAt ?? -Infinity) < 800;
+    if (urgent) {
+      if (!this._celebrationActive) this._activeToast?.close(false);
       queue.unshift(item);
     } else queue.push(item);
-    if (queue.length > 3) { queue.splice(act || kind === 'bad' ? 1 : 0, 1); this._toastDropped = (this._toastDropped || 0) + 1; }
+    if (queue.length > 3) { queue.splice(urgent ? 1 : 0, 1); this._toastDropped = (this._toastDropped || 0) + 1; }
     this.pumpToasts();
   };
   UI.prototype.pumpToasts = function () {
@@ -1130,7 +1133,7 @@
     const queue = this._toastQ;
     if (!this._activeToast && queue?.length) {
       const { text, kind, act } = queue.shift(), k = TOAST[kind] || TOAST.info, self = this;
-      const life = act ? 6500 : kind === 'bad' ? 4500 : 3400;
+      const life = act ? 6500 : kind === 'bad' ? 4500 : queue.length ? 2600 : 3400;
       const close = function (next = true) {
         if (self._activeToast?.node !== node) return;
         clearTimeout(self._activeToast.timer);
@@ -1298,7 +1301,7 @@
     const on = !CM.Settings.get('peakSlow');
     CM.Settings.set('peakSlow', on); snd('toggle');
     this.renderToolbar();
-    this.toast(on ? '已开启高峰慢放：工作日 7–9 时与 17–19 时自动按 1× 运行，便于观察高峰运营；高峰结束后恢复所选速度' : '已关闭高峰慢放：全天按所选速度运行', 'info');
+    this.toast(on ? '已开启高峰慢放：工作日高峰自动按 1× 运行' : '已关闭高峰慢放：全天按所选速度运行', 'info');
   };
   UI.prototype.resetView = function () { if (this.R.is3D()) this.R.resetView3D(); this.R.fitAllSmooth(); snd('swoosh'); };
   // 按钮写明点击后进入的视角，设置面板显示本机所选视角。
@@ -1512,11 +1515,11 @@
         el.append(modeCtl, hint('link', from ? '已选「' + from.name + '」· 再点另一座车站 · 点空地取消' : '先点一座车站，再点另一座车站'),
           grp('通道', segc(T.linkWidth || 'std', [['std', '标准', '标准通道：每小时约 ' + U.fmtInt(LK.cap.std) + ' 人次'], ['wide', '加宽', '加宽并加装自动步道：走得更快，每小时约 ' + U.fmtInt(LK.cap.wide) + ' 人次，造价约 ' + LK.wideK + ' 倍']], function (v) { T.linkWidth = v; })));
       } else {
-        el.append(modeCtl, hint('station', '点击空地建站 · 按住再拖动定站台 · 点击轨道插站'), typeCtl, sizeCtl('站厅'), platCtl(), formCtl());
+        el.append(modeCtl, hint('station', '点空地建站 · 长按拖动定站台方向和长度 · 点轨道插站'), typeCtl, sizeCtl('站厅'), platCtl(), formCtl());
         el.append.apply(el, snapCtl());
       }
     } else if (T.tool === 'edit') {
-      el.appendChild(hint('pencil', '拖动菱形加转弯点 · 双击删除 · Ctrl+点击多选 · 选中车站后拖动圆形手柄旋转站台、方块调长度、彩色菱形移动站台', '双击删除转弯点。选中车站后拖圆形手柄旋转，拖方块调长度，拖彩色菱形移动站台。'));
+      el.appendChild(hint('pencil', '拖菱形加转弯点 · 双击删除 · Ctrl+点击多选 · 选中车站调整站台', '双击删除转弯点。选中车站后拖圆形手柄旋转，拖方块调长度，拖彩色菱形移动站台。'));
       el.append.apply(el, snapCtl());
     } else if (T.tool === 'measure') {
       el.append(hint('ruler', '依次点击量距离 · 靠近车站时吸附 · 右键结束', '依次点选测距，靠近车站时自动吸附'), typeCtl);
@@ -1947,10 +1950,10 @@
           if (ref) {
             li(DC[0], '明显缓解', 'line'); li(DC[1], '有所缓解', 'line'); li(DC[2], '基本不变', 'line'); li(DC[3], '有所加重', 'line'); li(DC[4], '明显加重', 'line');
             box.appendChild(h('div', { class: 'tiny muted', style: { margin: '6px 0 2px' } }, '对比：' + Math.floor(ref.ym / 12) + ' 年 ' + (ref.ym % 12 + 1) + ' 月' + (v === 'build' && ref.label ? '（' + ref.label + (ref.label === '手动设定' ? '' : ' 建设前') + '）' : '')));
-          } else box.appendChild(h('div', { class: 'tiny muted', style: { margin: '2px 0 6px' } }, v === 'build' ? '还没有对比基准：确认一次新增车站的建设后开始记录。地图暂按早高峰拥堵程度显示。' : '年度基准在交通计算完成后记录，每年 1 月更新。地图暂按早高峰拥堵程度显示。'));
+          } else box.appendChild(h('div', { class: 'tiny muted', style: { margin: '2px 0 6px' } }, v === 'build' ? '确认一次新增车站的建设后开始对比。' : '年度基准每年 1 月更新。'));
           if (g && g.compiled.routes.length) { const hm = g.model.habitMean(); box.appendChild(h('div', { class: 'lg-habit', 'data-tip': '按人口平均：车站开通后约 4 年，周边居民的出行习惯逐步转向地铁' }, h('span', null, '车站周边出行习惯'), h('i', null, h('em', { style: { width: Math.round(hm * 100) + '%' } })), h('b', null, U.fmtPct(hm, 0)))); }
           if (g) box.appendChild(h('button', { class: 'btn sm ghost', style: { marginTop: '6px' }, onclick: function () { const sn = g.congSnapshot(); if (!sn) { self.toast('交通数据正在更新，稍后再试', 'info'); return; } sn.label = '手动设定'; (g.congRef || (g.congRef = {})).build = sn; R.layerOpt.cong = 'build'; self.markUnsaved(); self.renderDock(); self.toast('已把现在设为拥堵变化的对比基准', 'good'); } }, ic('flag', 13), '从现在开始对比'));
-          note = '比较工作日早高峰各主要道路的拥堵比（行驶时间 ÷ 自由流时间）：下降 0.03 以上为缓解，0.12 以上为明显缓解。地铁开通后，周边居民的出行习惯在约 4 年内逐步转向地铁、少开车，沿线道路会持续慢慢缓解；城市增长、新区开放也会让一些道路变堵。';
+          note = '工作日早高峰拥堵比下降 0.03 表示缓解，下降 0.12 表示明显缓解。';
           break;
         }
         seg([['now', '当前时刻'], ['am', '工作日早高峰']], v, function (k) { R.layerOpt.cong = k; });
@@ -1962,7 +1965,7 @@
           li('#80869a', CM.DATA.bg ? '非地铁出行' : '汽车出行', 'line');
           li('#2166cc', '其中乘地铁（箭头中间的蓝色部分）', 'line');
         }
-        note = '每个片区当前时段最主要的出行方向（第二方向接近时也画出）：箭头从片区指向目的地，尖端标出目的地名称；两个片区互为主要方向时画成双向箭头。线越粗出行越多，新区域开放、修建地铁后会随之变化。';
+        note = '箭头指向各片区的主要目的地，越粗表示出行越多。';
         const sc = R.rateScales && R.rateScales.flow || { lo: 15, hi: 45 };
         grad(['#40aa78', '#f5c850', '#cd3232'], sc.lo + ' 分钟以内', sc.hi + ' 分钟以上'); note += ' 底色为工作日早高峰门到门通勤时间。';
         break;
@@ -1971,10 +1974,10 @@
         if (R.layerOpt.cover === 'station') { li('rgba(20,162,82,0.5)', '每个颜色块为步行最近的车站（细线为分界）'); li('#d73027', '人口密集但无地铁'); }
         else { li('#1b7837', '步行 5 分钟内'); li('#5aae61', '步行 10 分钟内'); li('#acdc8c', '步行 15 分钟内'); li('#d73027', '人口密集但无地铁'); }
         li('#c0392b', '地面铁路（无道口、地道或天桥处阻隔步行）', 'line');
-        note = '沿实际道路计算：河流、断路与没有通道的地面铁路会阻隔，绕行会拉长步行时间。选中车站可以查看它的步行范围。'; break;
+        note = '沿道路计算步行时间。河流和地面铁路可能迫使行人绕行。'; break;
       case 'station': opts('stView', [['flow', '全日客流'], ['load', '高峰负荷']]); opts('stDt', [['avg', '周平均'], ['wd', '工作日'], ['we', '周末']]);
-        if (R.layerOpt.stView === 'load') { li('#2fa36b', '高峰小时满载率 < 60%', 'line'); li('#e8a33a', '60%–100%', 'line'); li('#d93a3a', '超过 100%（拥挤）', 'line'); li('rgba(217,58,58,0.85)', '车站高峰负荷超过能力'); note = '高峰负荷：区间断面客流 ÷ 线路运力（发车频率 × 列车定员，系统按客流自动加车，最小间隔 2 分钟）；车站为进出站与换乘人数 ÷ 车站能力。'; }
-        else { opts('station', [['all', '合计'], ['in', '进站'], ['out', '出站'], ['xfer', '换乘']]); li('rgba(31,143,191,0.8)', '高峰负荷正常（< 60%）'); li('rgba(240,160,32,0.85)', '负荷较高（60%–100%）'); li('rgba(217,58,58,0.85)', '超过车站能力'); note = '全日：圆越大客流越大，颜色为高峰小时负荷；线路下方的色带为区间断面客流。'; }
+        if (R.layerOpt.stView === 'load') { li('#2fa36b', '高峰小时满载率 < 60%', 'line'); li('#e8a33a', '60%–100%', 'line'); li('#d93a3a', '超过 100%（拥挤）', 'line'); li('rgba(217,58,58,0.85)', '车站高峰负荷超过能力'); note = '高峰小时客流 ÷ 运力。'; }
+        else { opts('station', [['all', '合计'], ['in', '进站'], ['out', '出站'], ['xfer', '换乘']]); li('rgba(31,143,191,0.8)', '高峰负荷正常（< 60%）'); li('rgba(240,160,32,0.85)', '负荷较高（60%–100%）'); li('rgba(217,58,58,0.85)', '超过车站能力'); note = '圆越大客流越大，颜色为高峰负荷。'; }
         note = (self.g() && self.g().model.stDaily && self.g().compiled.routes.length ? '' : '还没有运营线路或客流仍在计算。') + note + ' 统计口径：' + { avg: '周平均（5 个工作日 + 2 个周末日）', wd: '工作日', we: '周末' }[R.layerOpt.stDt] + '。'; break;
       case 'fac': {
         opts('facP', [['all', '设施类'], ['sc', '上学'], ['sh', '购物'], ['md', '医疗'], ['lz', '休闲'], ['hb', '枢纽'], ['hw', '通勤']]);
@@ -2603,6 +2606,8 @@
     R.flyTo((x0 + x1) / 2 + (M[3] * dx - M[1] * dy) / det / z, (y0 + y1) / 2 + (M[0] * dy - M[2] * dx) / det / z, z);
   };
   UI.prototype.locateZone = function (z, label) {
+    const site = CM.Tasks.zoneSite(this.g(), z);
+    if (site) return this.locatePoint(site.x, site.y, label || this.g().zoneName(z), 1.2, 3);
     const g = this.g(), m = g.model, Z = CFG.ZONE, zi = z % m.ZW, zj = (z / m.ZW) | 0;
     const x0 = zi * Z, y0 = zj * Z;
     this.R.setHighlight({ kind: 'rect', x0: x0, y0: y0, x1: x0 + Z, y1: y0 + Z, lx: x0 + Z / 2, ly: y0, label: label || g.zoneName(z) });

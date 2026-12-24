@@ -6,7 +6,7 @@ import { join } from 'node:path';
 export async function generatePreviews(evaluate, root) {
   const dir = join(root, 'img', 'previews');
   await mkdir(dir, { recursive: true });
-  const ids = await evaluate('CM.MAP_ORDER');
+  const ids = process.env.CM_PREVIEW_MAPS?.split(',') || await evaluate('CM.MAP_ORDER');
   for (const id of ids) {
     if (!/^[a-z]+$/.test(id)) throw Error('Invalid city ID');
     await evaluate('CM.holdGeo(' + JSON.stringify(id) + ').then(() => true)');

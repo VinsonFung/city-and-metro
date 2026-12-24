@@ -38,7 +38,7 @@ export async function runChengduChecks({E, send, until, settle, close, tap}) {
       english: !/[\u3400-\u9fff]/.test(I18n.text(DATA.histTasks[0].title)),
     };
   });
-  expect(start.version === '3.4.1' && start.size.join() === '196,228' && start.start.join() === '2000,1' &&
+  expect(start.version === '3.6.0' && start.size.join() === '196,228' && start.start.join() === '2000,1' &&
     start.difficulty === 2 && start.mode === 'challenge' && start.funds > 0 && start.population > 6e6 && start.noLines &&
     start.district && start.terminals && start.portal && start.rail && start.events && start.trains && start.english,
   'Chengdu start or historical data does not match the scenario', start);

@@ -36,7 +36,8 @@
       { use: 'crossing', label: '三条河', why: '淡水河、新店溪和基隆河分隔盆地，过河要建隧道或桥梁。' },
       { use: 'finance', flavor: 'tw' },
     ],
-    city: '台北', festivals: ['spring', 'lantern', 'midautumn', 'nye'], riverName: '淡水河', seaName: '台湾海峡', hsrYear: 2007,
+    city: '台北', festivals: ['spring', 'lantern', 'midautumn', 'nye'],   // 节日装饰（v3.4，只是画面，见 festivals.js）
+     riverName: '淡水河', seaName: '台湾海峡', hsrYear: 2007,
     stages: [[1994, '盆地老城时期'], [2004, '东区与信义时期'], [2011, '双城发展期']], stageLast: '大台北都会时期',
     // 历史发展阶段（v2.2，eras.js）：summary 中「史实」可查证，「估算」为模型设定的发展倾向；grow 只改变人口与岗位增长的去向（总量仍按人口曲线），
     // relocate 为每月疏解比例，corridors 为片区间通勤与购物去向倍数，demand 为出行强度与距离倍数，goals 为阶段目标（本城任务）
@@ -78,6 +79,12 @@
     // 松山机场（v1.9 起）：机场继续运营、用地不开发，但范围内可以地下设站与地下穿越（跑道与航站区不能建地面或高架设施）
     airport: { name: '松山机场', closeYear: 9999, buildable: 'underground', runway: [ll(25.0712, 121.5395), ll(25.0672, 121.5652)] },
     // 区域：阳明山与盆地周边山地（按林地覆盖）→ 松山机场 → 新生地与新区 → 各区（OSM 区界）→ 外围
+    runways: [
+      { a: ll(25.0944867, 121.2434112), b: ll(25.0729333, 121.2160091) },
+      { a: ll(25.0828685, 121.2514565), b: ll(25.0612593, 121.2240173) },
+    ],
+    seam: [48, 0, 200, 172], keepGrid: true,
+    buildArea: { core: 'oldtown', links: { oldtown: ['sanchong', 'shilin', 'wenshan'], banqiao: ['xinzhuang', 'tucheng'] } },
     regions: [
       { id: 'yms', name: '阳明山国家公园', scenic: true, open: null, geo: { reserve: '阳明山国家公园' }, relief: 720 },   // relief：三维山体的最高高度（米）
       { id: 'hills', name: '盆地周边山地', scenic: true, open: null, woodMin: 0.6, relief: 420 },
@@ -106,13 +113,17 @@
       { id: 'xizhi', name: '汐止', district: ['汐止区'], open: 1999, plan: 'resind' },
       // v2.1 扩大范围：盆地边缘的淡水、林口台地、树林·莺歌·三峡与基隆七堵
       { id: 'keelung', name: '基隆', poly: poly([[25.2300, 121.6974], [25.2300, 121.7966], [25.0700, 121.7966], [25.0700, 121.6974]]), district: ['七堵区', '安乐区', '暖暖区', '仁爱区'], open: 2003, plan: 'resind', island: true },
-      { id: 'shulin', name: '树林·莺歌', district: ['树林区', '莺歌区'], open: 2000, plan: 'resind', pop: 7.04e6 },
+      { id: 'shulin', name: '树林·莺歌', district: ['树林区', '莺歌区'], open: 2000, plan: 'resind', pop: 8.096e6 },
       { id: 'tamsui', name: '淡水·八里', district: ['淡水区', '八里区'], open: 1997, plan: 'res', pop: 6.85e6, note: '淡水新市镇 1990 年代后期起开发（史实）' },
-      { id: 'linkou', name: '林口·龟山', district: ['林口区', '龟山区'], open: 2002, plan: 'resind', pop: 7.1e6, note: '林口新市镇 1990 年代后期起大规模开发（史实）' },
-      { id: 'taoyuan', name: '桃园', district: ['桃园区', '八德区', '芦竹区'], open: 2004, plan: 'mix', pop: 7.21e6 },
-      { id: 'sanxia', name: '三峡', district: ['三峡区'], open: 2005, plan: 'res', pop: 7.27e6, note: '台北大学三峡校区与北大特定区 2000 年代起开发（史实）' },
+      { id: 'linkou', name: '林口·龟山', district: ['林口区', '龟山区'], open: 2002, plan: 'resind', pop: 8.165e6, note: '林口新市镇 1990 年代后期起大规模开发（史实）' },
+      { id: 'taoyuan', name: '桃园', district: ['桃园区', '八德区', '芦竹区'], open: 2004, plan: 'mix', pop: 8.291e6 },
+      { id: 'sanxia', name: '三峡', district: ['三峡区'], open: 2005, plan: 'res', pop: 8.36e6, note: '台北大学三峡校区与北大特定区 2000 年代起开发（史实）' },
+      { id: 'tpe', name: '桃园国际机场', poly: poly([[25.074, 121.210], [25.098, 121.242], [25.083, 121.257], [25.057, 121.224]]), open: null, hub: true, empty: true, lockNote: '机场用地不开发' },
+      { id: 'dayuan', name: '大园与青埔', district: ['大园区', '中坜区'], within: poly([[25.20, 121.16], [25.20, 121.30084], [24.993, 121.30084], [24.993, 121.16]]), open: 2004, plan: 'mix', growK: [1.3, 1.5] },
+      { id: 'zhongli', name: '中坜与平镇', district: ['中坜区', '平镇区', '杨梅区'], open: 2005, plan: 'resind' },
+      { id: 'longtan', name: '龙潭与大溪西部', district: ['龙潭区', '大溪区'], within: [[0, 0], [48, 0], [48, 172], [0, 172]], open: 2007, plan: 'res' },
     ],
-    defaultRegion: { id: 'outer', name: '外围（五股·泰山·深坑·北海岸等）', open: 2003, plan: 'res', pop: 7.15e6 },
+    defaultRegion: { id: 'outer', name: '外围（五股·泰山·深坑·北海岸等）', open: 2003, plan: 'res', pop: 8.223e6 },
     plans: CM.DATA.plans,
     // 1990 年人口与就业中心（估算，人/km²；r 约为影响半径 km）
     // 片区设施（商业中心、区域医院、文体公园）出现门槛的人口基准：保持扩图前 2020 年的全图人口，原有片区不因 v2.9 扩图推迟
@@ -157,8 +168,16 @@
       at(24.865, 121.55, { pop: 2900, jobs: 2100, r: 0.5 }),   // 乌来
       at(25.222, 121.636, { pop: 5700, jobs: 2800, r: 0.8 }),   // 金山
       at(25.026, 121.739, { pop: 2900, jobs: 1100, r: 0.5 }),   // 平溪
+      at(24.9533, 121.2262, { pop: 10176, jobs: 6962, r: 1.8 }),   // 中坜
+      at(24.9725, 121.2583, { pop: 5777, jobs: 5015, r: 1.25 }),   // 内坜
+      at(24.937, 121.2145, { pop: 4982, jobs: 2419, r: 1.45 }),   // 平镇
+      at(25.056, 121.21, { pop: 2703, jobs: 2478, r: 1.25 }),   // 大园
+      at(25.0137, 121.2141, { pop: 1219, jobs: 649, r: 1.2 }),   // 青埔
+      at(24.864, 121.216, { pop: 3392, jobs: 1770, r: 1.25 }),   // 龙潭
+      at(25.052, 121.287, { pop: 3922, jobs: 3245, r: 1.1 }),   // 南崁西
     ],
-    rural: { pop: 500, jobs: 150 },
+    rural: { pop: 500, jobs: 150, out: { box: [48, 0, 200, 172], k: 0.26 } },
+    growOut: { box: [48, 0, 200, 172], pop: 1.1, jobs: 1.1 },
     // 1990 年后通车的快速道路与高速公路（参考）；未列出的道路与跨河桥梁视为 1990 年已有
     // 铁路通车年份（线路名或前缀 → 年份，或 [通车, 停运]）：开局后才通车或停运的线路，按公开通车时间整理
     railYears: { '台湾高速铁路': 2007, '龟山隧道': 2007, '回龙隧道': 2007, '纵贯线西正线': 1989, '纵贯线东正线': 1989 },
@@ -170,7 +189,7 @@
     simRoads: [],
     // 代表性的渡轮航线：两端都是地图上标注的码头（v2.9）
     bgViz: { ferries: [
-      { name: '淡水—八里渡轮', piers: ['淡水码头', '八里码头'], n: 2, color: '#f4f1e8', pts: [[55.81, 23.72], [52.26, 27.65]] },
+      { name: '淡水—八里渡轮', piers: ['淡水码头', '八里码头'], n: 2, color: '#f4f1e8', pts: [[103.81, 23.72], [100.26, 27.65]] },
     ] },
     landmarks: [
       Object.assign(at(25.0372, 121.4999), { id: 'tp_longshan', name: '龙山寺', w: 100, d: 120, year: 1900, kind: 'temple' }),
@@ -193,13 +212,13 @@
       Object.assign(at(25.0560, 121.6175), { id: 'tp_nangang', name: '南港展览馆', w: 300, d: 150, year: 2008, kind: 'expo' }),
     ],
     // 重要设施（v1.9，见 facility.js）：位置与启用/停用年份为史实参考（位置近似）；规模均为估算。
-    // 枢纽 pax：市内接驳出行（汽车 + 捷运，万人次/日），铁路只计城际（台铁长途、高铁）旅客；桃园机场在地图范围外，不模拟。
+    // 枢纽 pax：市内接驳出行（汽车 + 捷运，万人次/日），铁路只计城际（台铁长途、高铁）旅客。桃园机场取航厦区，不再使用图外接驳口。
     facilities: [
       { id: 'tp_station', n: '台北车站', t: 'rail', lm: 'tp_station', pax: [[1989, 5], [2000, 6], [2007, 8], [2015, 11], [2030, 12]] },
       { id: 'tp_banqiao', n: '板桥车站', t: 'rail', lm: 'tp_banqiao', pax: [[1999, 1.5], [2007, 3], [2015, 4.5], [2030, 5]] },
       { id: 'tp_songshan_rail', n: '松山车站', t: 'rail', at: ll(25.0493, 121.5781), pax: [[1990, 1], [2008, 1.5], [2030, 2]] },
       { id: 'tp_nangang_rail', n: '南港车站', t: 'rail', at: ll(25.0530, 121.6070), pax: [[1990, 0.4], [2008, 0.6], [2016.5, 2], [2030, 2.5]], note: '2016 年 7 月高铁延伸至南港。' },
-      { id: 'tp_tpe', n: '桃园机场（西部接驳）', t: 'air', ext: ['W', 7],at: ll(25.0610, 121.3050), pax: [[1990, 1.8], [2000, 3], [2010, 4], [2019, 6.5], [2030, 7.5]], note: '桃园国际机场（2006 年前称中正国际机场，1979 年启用）在地图西缘以西约 7 km。此处为机场方向的高速公路与轨道交通出图的接驳点。' },
+      { id: 'tp_tpe', n: '桃园国际机场', t: 'air', at: ll(25.07736, 121.23215), rw: [ll(25.0944867, 121.2434112), ll(25.0729333, 121.2160091)], pax: [[1990, 1.8], [2000, 3], [2010, 4], [2019, 6.5], [2030, 7.5]], note: '机场客流集中在航厦区，机场用地内可设地下站。' },
       { id: 'tp_tsa', n: '松山机场', t: 'air', at: ll(25.0630, 121.5520), pax: [[1990, 1.85], [1997, 4], [2003, 3], [2007, 2], [2009, 1.2], [2012, 1.5], [2019, 1.6], [2030, 1.7]], note: '国内航线 1990 年代快速增长，2007 年高铁通车后大幅减少，2008 年起增开两岸与东北亚城市航线。' },
       { id: 'tp_ntu', n: '台湾大学', t: 'uni', lm: 'tp_ntu', w: 0.03 },
       { id: 'tp_ntnu', n: '台湾师范大学', t: 'uni', at: ll(25.0262, 121.5276), w: 0.015 },
@@ -237,6 +256,10 @@
       { id: 'tp_dome', n: '台北大巨蛋', t: 'stadium', at: ll(25.0440, 121.5610), y0: [2023, 12], w: 0.008 },
       { id: 'tp_twtc', n: '台北世界贸易中心', t: 'venue', lm: 'tp_twtc', w: 0.012 },
       { id: 'tp_nangang', n: '南港展览馆', t: 'venue', lm: 'tp_nangang', w: 0.008 },
+      { id: 'tp_hsr_ty', n: '高铁桃园站', t: 'rail', at: ll(25.01302, 121.21483), y0: 2007, pax: [[2007, 0.75], [2015, 1.8], [2025, 2.7]] },
+      { id: 'tp_zhongli', n: '中坜车站', t: 'rail', at: ll(24.95332, 121.22616), pax: [[1990, 0.55], [2010, 1], [2025, 1.3]] },
+      { id: 'tp_ncu', n: '中央大学', t: 'uni', at: ll(24.96810, 121.18848), w: 0.008 },
+      { id: 'tp_cycu', n: '中原大学', t: 'uni', at: ll(24.95937, 121.24415), w: 0.012 },
     ],
     districtLabels: [['中正', ['中正区']], ['大同', ['大同区']], ['万华', ['万华区']], ['中山', ['中山区']], ['大安', ['大安区']], ['松山', ['松山区']], ['信义', ['信义区']], ['板桥', ['板桥区']], ['三重', ['三重区']], ['中和', ['中和区']], ['永和', ['永和区']], ['新庄', ['新庄区']], ['芦洲', ['芦洲区']]],
     events: [
@@ -275,6 +298,8 @@
       // v2.9 扩图新增范围的史实任务
       { id: 'tp10', appear: [2006, 1], deadline: [2017, 12], type: 'connect', reward: 250000, title: '通往桃园', desc: '桃园机场捷运 2017 年通车（史实）。连接台北车站、新庄与桃园。', anchors: [anchor('台北车站', 25.0478, 121.5170, 3), anchor('新庄', 25.0360, 121.4520, 3), anchor('桃园', 25.0130, 121.3080, 3)] },
       { id: 'tp11', appear: [2012, 1], deadline: [2025, 12], type: 'connect', reward: 250000, title: '基隆通勤', desc: '每天有大量基隆居民到台北上班，基隆捷运仍在规划中。连接南港、汐止与基隆。', anchors: [anchor('南港', 25.0521, 121.6070, 3), anchor('汐止', 25.0680, 121.6580, 3), anchor('基隆', 25.1316, 121.7393, 3)] },
+      { id: 'tp12', appear: [2007, 1], deadline: [2019, 12], type: 'connect', reward: 180000, title: '青埔空铁换乘', desc: '从中坜车站经高铁桃园站接入桃园国际机场航厦区。', anchors: [{ name: '中坜车站', facilityId: 'tp_zhongli', r: 3 }, { name: '高铁桃园站', facilityId: 'tp_hsr_ty', r: 3 }, { name: '桃园国际机场', facilityId: 'tp_tpe', r: 3 }] },
+      { id: 'tp13', appear: [2010, 1], deadline: [2023, 12], type: 'connect', reward: 150000, title: '桃园与中坜通勤', desc: '把桃园车站、内坜与中原大学接上同一张捷运网。', anchors: [anchor('桃园车站', 24.989, 121.313, 3), anchor('内坜', 24.97256, 121.25835, 3), { name: '中原大学', facilityId: 'tp_cycu', r: 3 }] },
     ],
     // 本城动态经营任务：年份窗口内按城市状况各发布一次（奖励单位：万新台币，按物价调整）
     dynTasks: [
@@ -298,7 +323,7 @@
       ['真实地理', 'hist', '淡水河、新店溪与基隆河水系、道路与桥梁、铁路、公园与山地、区界与地名来自 OpenStreetMap（© OpenStreetMap 贡献者，ODbL），为现代数据，按 250 m 网格投影。'],
       ['史实参考', 'hist', '1990 年台北市行政区调整、基隆河截弯取直（1991–1993）、市府迁入信义计划区（1994）、板桥车站（1999）、地标落成与重大活动年份。新生地范围为近似。'],
       ['估算', 'est', '1990 年人口与就业分布、人口增长曲线、出行率、时间价值、造价、票价与运营费用（新台币）。'],
-      ['模拟', 'sim', '2020 年之后的发展、居民出行选择、道路拥堵、客流与财政结果。铁路与高速铁路不参与乘客出行与运营模拟，车站与松山机场的旅客量为估算、只模拟其市内接驳出行；地面铁路按现代线位阻隔步行（历史上地下化之前的平交道不另作区分）；真实的台北捷运不会自动出现。'],
+      ['模拟', 'sim', '2020 年之后的发展、居民出行选择、道路拥堵、客流与财政结果。铁路与高速铁路不参与乘客出行与运营模拟，车站与两座机场的旅客量为估算、只模拟其市内接驳出行；地面铁路按现代线位阻隔步行（历史上地下化之前的平交道不另作区分）；真实的台北捷运不会自动出现。'],
       ['', '', '模拟结果不得作为真实台北交通规划预测。'],
     ],
     // 线路配色参考台北捷运
@@ -310,9 +335,13 @@
   (CM.MAP_LIST = CM.MAP_LIST || []).push({
     id: 'tp', name: '台北', title: '台北 · 1990', sub: '真实地理 · 1990 年起 · 新台币',
     desc: '从 1990 年尚无捷运的台北开始：淡水河、新店溪与基隆河把盆地分成数块，河西的三重、板桥、中和人口稠密，阳明山与盆地周边山地不能开发。路网完全由你规划。',
-    facts: [['范围', '50 km × 43 km'], ['起始', '1990 年'], ['人口', '约 644 万（台北都会区、基隆与桃园）'], ['货币', '新台币（TWD）'], ['模式', '经营挑战 / 自由建造']],
-    modes: ['challenge', 'free'], kind: 'real', mapVersion: 3, extent: [{ from: 1, dx: 16, dy: 16, oldW: 104, oldH: 88, newW: 136, newH: 120, note: '地图四周各扩大约 4 km，覆盖盆地边缘的走廊（淡水、汐止、土城、新店方向）', oldRegionIds: ['yms', 'hills', 'airport', 'guandu', 'newland', 'xinyi', 'xinban', 'zhongzheng', 'oldtown', 'zhongshan', 'daan', 'songshan', 'xinyiq', 'wenshan', 'shilin', 'beitou', 'neihu', 'nangang', 'banqiao', 'sanchong', 'zhongyong', 'xinzhuang', 'xindian', 'tucheng', 'xizhi', 'outer'], oldLandmarkIds: ['tp_longshan', 'tp_office', 'tp_ntu', 'tp_stadium', 'tp_palace', 'tp_xingtian', 'tp_sysmh', 'tp_grand', 'tp_cks', 'tp_tfam', 'tp_twtc', 'tp_station', 'tp_skm', 'tp_cityhall', 'tp_banqiao', 'tp_101', 'tp_arena', 'tp_nangang'] },
-      { from: 2, dx: 24, dy: 12, oldW: 136, oldH: 120, newW: 200, newH: 172, note: '地图向东扩大到基隆，向南扩大到三峡南部，向西扩大到桃园市区，向北扩大到金山，桃园机场接驳点移到新的西缘，旧存档接到原接驳点的线路需要再向西延伸', oldRegionIds: ['yms', 'hills', 'airport', 'guandu', 'newland', 'xinyi', 'xinban', 'zhongzheng', 'oldtown', 'zhongshan', 'daan', 'songshan', 'xinyiq', 'wenshan', 'shilin', 'beitou', 'neihu', 'nangang', 'banqiao', 'sanchong', 'zhongyong', 'xinzhuang', 'xindian', 'tucheng', 'xizhi', 'keelung', 'shulin', 'tamsui', 'linkou', 'sanxia', 'outer'], oldLandmarkIds: ['tp_longshan', 'tp_office', 'tp_ntu', 'tp_stadium', 'tp_palace', 'tp_xingtian', 'tp_sysmh', 'tp_grand', 'tp_cks', 'tp_tfam', 'tp_twtc', 'tp_station', 'tp_skm', 'tp_cityhall', 'tp_banqiao', 'tp_101', 'tp_arena', 'tp_nangang'] }],
+    facts: [['范围', '62 km × 43 km'], ['起始', '1990 年'], ['人口', '约 732 万（台北都会区、基隆与桃园）'], ['货币', '新台币（TWD）'], ['模式', '经营挑战 / 自由建造']],
+    modes: ['challenge', 'free'], kind: 'real', mapVersion: 4, extent: [{ from: 1, dx: 16, dy: 16, oldW: 104, oldH: 88, newW: 136, newH: 120, note: '地图四周各扩大约 4 km，覆盖盆地边缘的走廊（淡水、汐止、土城、新店方向）', oldRegionIds: ['yms', 'hills', 'airport', 'guandu', 'newland', 'xinyi', 'xinban', 'zhongzheng', 'oldtown', 'zhongshan', 'daan', 'songshan', 'xinyiq', 'wenshan', 'shilin', 'beitou', 'neihu', 'nangang', 'banqiao', 'sanchong', 'zhongyong', 'xinzhuang', 'xindian', 'tucheng', 'xizhi', 'outer'], oldLandmarkIds: ['tp_longshan', 'tp_office', 'tp_ntu', 'tp_stadium', 'tp_palace', 'tp_xingtian', 'tp_sysmh', 'tp_grand', 'tp_cks', 'tp_tfam', 'tp_twtc', 'tp_station', 'tp_skm', 'tp_cityhall', 'tp_banqiao', 'tp_101', 'tp_arena', 'tp_nangang'] },
+      { from: 2, dx: 24, dy: 12, oldW: 136, oldH: 120, newW: 200, newH: 172, note: '地图向东扩大到基隆，向南扩大到三峡南部，向西扩大到桃园市区，向北扩大到金山，桃园机场方向的既有车站随图平移', oldRegionIds: ['yms', 'hills', 'airport', 'guandu', 'newland', 'xinyi', 'xinban', 'zhongzheng', 'oldtown', 'zhongshan', 'daan', 'songshan', 'xinyiq', 'wenshan', 'shilin', 'beitou', 'neihu', 'nangang', 'banqiao', 'sanchong', 'zhongyong', 'xinzhuang', 'xindian', 'tucheng', 'xizhi', 'keelung', 'shulin', 'tamsui', 'linkou', 'sanxia', 'outer'], oldLandmarkIds: ['tp_longshan', 'tp_office', 'tp_ntu', 'tp_stadium', 'tp_palace', 'tp_xingtian', 'tp_sysmh', 'tp_grand', 'tp_cks', 'tp_tfam', 'tp_twtc', 'tp_station', 'tp_skm', 'tp_cityhall', 'tp_banqiao', 'tp_101', 'tp_arena', 'tp_nangang'] },
+      { from: 3, zone: 4, dx: 48, dy: 0, oldW: 200, oldH: 172, newW: 248, newH: 172,
+        note: '地图向西延伸至桃园国际机场、青埔和中坜。原接驳站保留，机场客流改在航厦产生。',
+        oldRegionIds: ['yms', 'hills', 'airport', 'guandu', 'newland', 'xinyi', 'xinban', 'zhongzheng', 'oldtown', 'zhongshan', 'daan', 'songshan', 'xinyiq', 'wenshan', 'shilin', 'beitou', 'neihu', 'nangang', 'banqiao', 'sanchong', 'zhongyong', 'xinzhuang', 'xindian', 'tucheng', 'xizhi', 'keelung', 'shulin', 'tamsui', 'linkou', 'taoyuan', 'sanxia', 'outer'],
+        oldLandmarkIds: ['tp_longshan', 'tp_office', 'tp_ntu', 'tp_stadium', 'tp_palace', 'tp_xingtian', 'tp_sysmh', 'tp_grand', 'tp_cks', 'tp_tfam', 'tp_twtc', 'tp_station', 'tp_skm', 'tp_cityhall', 'tp_banqiao', 'tp_101', 'tp_arena', 'tp_nangang'] }],
     scenario: 'tp-1990',
     region: '中国台湾', tagline: '盆地里的第一条捷运', difficulty: 3, tags: ['无捷运开局', '跨河', '高密度'],
     intro: '1990 年的台北还没有捷运，公车与机车塞满了盆地里的每一条干道。淡水河两岸都住满了人，河西的永和是全台最拥挤的城市之一。你要从零画出整张路网：先打通南北与东西两条主轴，再跨过河去连接三重、板桥与中和。',
@@ -321,10 +350,10 @@
     geo: G, data: data,
     econ: { devOffset: 20, money: 3.5 },   // 出行选择参数：台北 1990 年约对应广州样本 2010 年的发展阶段；时间价值等按新台币换算
     cfg: {
-      W: 200, H: 172, START: { y: 1990, m: 1, d: 1, minute: 360 },
+      W: 248, H: 172, ZONE: 4, START: { y: 1990, m: 1, d: 1, minute: 360 },
       // 工作周：1998 年起隔周休二日、2001 年起全面周休二日（史实）
       workWeek: { sat: [[1990, 1], [1998, 1], [1998.1, 0.5], [2000.9, 0.5], [2001, 0]], school: [[1990, 1], [1998, 1], [1998.1, 0.5], [2000.9, 0.5], [2001, 0]] },
-      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[1990, 6.44e6], [1995, 6.8e6], [2000, 7.04e6], [2005, 7.21e6], [2010, 7.35e6], [2015, 7.51e6], [2020, 7.6e6], [2040, 7.66e6], [2300, 7.66e6]], histEnd: 2026, jobsRatio: [[1990, 0.469], [1995, 0.48], [2000, 0.49], [2005, 0.496], [2010, 0.504], [2015, 0.512], [2020, 0.519], [2040, 0.529]] }),
+      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[1990, 7.3223e6], [1995, 7.7792e6], [2000, 8.096e6], [2005, 8.2915e6], [2010, 8.4525e6], [2015, 8.6365e6], [2020, 8.74e6], [2040, 8.809e6], [2300, 8.809e6]], histEnd: 2026, jobsRatio: [[1990, 0.4526], [1995, 0.4608], [2000, 0.4684], [2005, 0.4742], [2010, 0.4818], [2015, 0.4895], [2020, 0.4962], [2040, 0.5057]] }),
       money: { code: 'TWD', unit: '新台币', wan: '万新台币', yi: '亿新台币', sym: 'NT$' },
       econBase: 1990,
       cost: Object.assign({}, CM.CFG.cost, {
@@ -343,7 +372,7 @@
       // 城市经济（macro.js）：1990 年地图范围 GDP 约 1.35 万亿新台币（估算，台北盆地约占全台人口四分之一、产出约三成）；
       // 电子与出口产业比重高，对全球科技需求变化敏感；亚洲金融危机期间受冲击较小
       macro: {
-        area: '地图范围（台北都会区、基隆与桃园市区）', region: '中国台湾',
+        area: '地图范围（台北都会区、基隆、桃园与中坜）', region: '中国台湾',
         gdp0: 163000000, revRatio: [[1990, 0.2], [2000, 0.16], [2010, 0.14], [2020, 0.15], [2040, 0.15]], revElastic: 1.4,
         prod: [[1990, 0.055], [1997, 0.05], [2000, 0.04], [2010, 0.03], [2020, 0.025], [2030, 0.018], [2050, 0.012], [2080, 0.01]],
         infl: 'tw', longRun: { infl: 0.015 }, histEnd: 2026, ref: 'tw',
@@ -360,6 +389,6 @@
         ],
       },
     },
-    cam: { cx: 90, cy: 78, zoom: 18 },
+    cam: { cx: 138, cy: 78, zoom: 18 },
   });
 })(window.CM);

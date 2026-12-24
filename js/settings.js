@@ -65,7 +65,7 @@
     DEF: DEF,
     get: function (k) { return cur[k]; },
     // 手机采用更紧凑的基准；设置中保存的大小偏好不改写，几何定位共用实际缩放值。
-    scale: function () { const value = Number(cur.uiScale), base = Number.isFinite(value) && value > 0 ? value : 1; return mqCompact && mqCompact.matches ? Math.max(0.85, base * 0.9) : base; },
+    scale: function () { const value = Number(cur.uiScale), base = Number.isFinite(value) && value > 0 ? value : 1; return mqCompact && mqCompact.matches ? Math.max(0.75, base * 0.8) : base; },
     all: function () { return Object.assign({}, cur); },
     set: function (k, v) {
       if (k === 'language' && !['zh-CN', 'zh-TW', 'en'].includes(v)) v = 'zh-CN';

@@ -42,6 +42,7 @@
   const YEARS = []; for (let y = 1900; y <= 2020; y += 2) YEARS.push(y); YEARS.push(2030, 2050);
 
   // ---------------- 区域 ----------------
+  const R4 = function (n, s, w, e) { return poly([[n, w], [n, e], [s, e], [s, w]]); };
   const defense = poly([[48.8962, 2.2285], [48.8962, 2.2470], [48.8908, 2.2535], [48.8866, 2.2505], [48.8866, 2.2290]]);
 
   const data = {
@@ -66,7 +67,8 @@
       { use: 'heightCap', why: '巴黎市内长期限高，1977 年起再度收紧。' },
       { use: 'finance', flavor: 'fr' },
     ],
-    city: '巴黎', festivals: ['bastille', 'christmas', 'nye'], riverName: '塞纳河', hsrYear: 1989,
+    city: '巴黎', festivals: ['bastille', 'christmas', 'nye'],   // 节日装饰（v3.4，只是画面，见 festivals.js）
+     riverName: '塞纳河', hsrYear: 1989,
     stages: [[1914, '美好年代'], [1919, '第一次世界大战'], [1939, '两次大战之间'], [1946, '第二次世界大战与解放'], [1975, '辉煌三十年'], [2000, '危机与转型']], stageLast: '大巴黎时代',
     // 历史发展阶段（v2.2，eras.js）：summary 中「史实」可查证，「估算」为模型设定的发展倾向；grow 只改变人口与岗位增长的去向（总量仍按人口曲线），
     // relocate 为每月疏解比例，corridors 为片区间通勤与购物去向倍数，demand 为出行强度与距离倍数，goals 为阶段目标（本城任务）
@@ -136,6 +138,8 @@
       { a: ll(48.7175, 2.3767), b: ll(48.7380, 2.3869), from: 1948 }, { a: ll(48.7194, 2.3586), b: ll(48.7274, 2.4021), from: 1958 }, { a: ll(48.7200, 2.3169), b: ll(48.7354, 2.3607), from: 1961 },
       { a: ll(48.9509, 2.4284), b: ll(48.9683, 2.4406), from: 1937 }, { a: ll(48.9649, 2.4241), b: ll(48.9710, 2.4469), from: 1937 }, { a: ll(48.9637, 2.4215), b: ll(48.9651, 2.4456), from: 1937 },
     ],
+    seam: [8, 12, 228, 152], keepGrid: true,
+    buildArea: { core: 'nord', links: { nord: ['nordouest', 'estproche'], sud: ['sudproche'] } },
     regions: [
       { id: 'boulogne', name: '布洛涅森林', geo: { park: '布洛涅森林' }, open: null, scenic: true, relief: 0 },   // 平地森林（三维视图不起山）
       { id: 'vincennes', name: '万塞讷森林', geo: { park: '万塞讷森林' }, open: null, scenic: true, relief: 0 },
@@ -156,24 +160,27 @@
       { id: 'sudouest', name: '西南近郊（布洛涅·伊西·默东）', streets: ['布洛涅-比扬古', '伊西莱穆利诺', '叙雷讷', '圣克卢', '塞夫尔', '默东', '万沃'], open: 1910, plan: 'mix' },
       { id: 'sudproche', name: '南郊（蒙鲁日·让蒂伊·伊夫里）', streets: ['蒙鲁日', '马拉科夫', '让蒂伊', '克雷姆兰-比塞特', '伊夫里', '阿尔克伊', '沙蒂永'], open: 1910, plan: 'resind' },
       { id: 'estproche', name: '东郊（蒙特勒伊·万塞讷·沙朗通）', streets: ['蒙特勒伊', '巴尼奥莱', '莱利拉', '万塞讷', '圣芒代', '沙朗通', '圣莫里斯'], open: 1905, plan: 'resind' },
-      { id: 'boucle', name: '塞纳河湾（楠泰尔·科隆布·热讷维利耶）', streets: ['楠泰尔', '科隆布', '热讷维利耶', '维勒讷沃拉加雷讷', '吕埃尔-马迈松'], open: 1920, plan: 'resind', pop: 4.89e6, note: '两次大战之间，工厂与独立住宅区沿塞纳河湾扩展（史实）' },
-      { id: 'sudloin', name: '南部近郊（维特里·维勒瑞夫·克拉马尔）', streets: ['维特里', '维勒瑞夫', '莱伊莱罗斯', '卡尚', '巴涅', '玫瑰丰特奈', '克拉马尔', '勒普莱西-罗班松', '拉雷讷堡', '索镇', '沙维尔', '阿夫赖城', '加尔什', '韦利济'], open: 1925, plan: 'res', pop: 5.25e6, note: '1920 年代「独立住宅分区」大量出现（史实）' },
-      { id: 'marne', name: '马恩河谷（圣莫尔·诺让·克雷泰伊）', streets: ['迈松阿尔福', '阿尔福维尔', '圣莫尔', '克雷泰伊', '尚皮尼', '茹安维尔', '诺让', '勒佩勒', '丰特奈苏布瓦', '讷伊普莱桑斯', '马恩河畔博讷伊'], open: 1925, plan: 'res', pop: 5.25e6 },
-      { id: 'nordest', name: '东北近郊（博比尼·邦迪·德朗西）', streets: ['罗曼维尔', '努瓦西勒塞克', '博比尼', '邦迪', '德朗西', '勒布尔热', '勒布朗梅尼勒', '罗斯尼', '维勒蒙布勒', '帕维永苏布瓦', '欧奈'], open: 1930, plan: 'res', pop: 5.58e6 },
-      { id: 'nordloin', name: '北部远郊（斯坦·埃皮奈·阿让特伊）', streets: ['斯坦', '皮埃尔菲特', '维勒塔讷斯', '埃皮奈', '迪尼', '加尔日', '戈内斯', '博讷伊昂法兰西', '蒙马尼', '德伊拉巴尔', '圣格拉蒂安', '阿让特伊', '贝藏', '科尔梅耶', '萨尔特鲁维尔', '乌耶', '塞纳河畔卡里耶尔'], open: 1950, plan: 'resind', pop: 6.19e6, note: '战后「大型住宅区」建设向北部远郊推进（史实）' },
+      { id: 'boucle', name: '塞纳河湾（楠泰尔·科隆布·热讷维利耶）', streets: ['楠泰尔', '科隆布', '热讷维利耶', '维勒讷沃拉加雷讷', '吕埃尔-马迈松'], open: 1920, plan: 'resind', pop: 4.990e6, note: '两次大战之间，工厂与独立住宅区沿塞纳河湾扩展（史实）' },
+      { id: 'sudloin', name: '南部近郊（维特里·维勒瑞夫·克拉马尔）', streets: ['维特里', '维勒瑞夫', '莱伊莱罗斯', '卡尚', '巴涅', '玫瑰丰特奈', '克拉马尔', '勒普莱西-罗班松', '拉雷讷堡', '索镇', '沙维尔', '阿夫赖城', '加尔什', '韦利济'], open: 1925, plan: 'res', pop: 5.360e6, note: '1920 年代「独立住宅分区」大量出现（史实）' },
+      { id: 'marne', name: '马恩河谷（圣莫尔·诺让·克雷泰伊）', streets: ['迈松阿尔福', '阿尔福维尔', '圣莫尔', '克雷泰伊', '尚皮尼', '茹安维尔', '诺让', '勒佩勒', '丰特奈苏布瓦', '讷伊普莱桑斯', '马恩河畔博讷伊'], open: 1925, plan: 'res', pop: 5.360e6 },
+      { id: 'nordest', name: '东北近郊（博比尼·邦迪·德朗西）', streets: ['罗曼维尔', '努瓦西勒塞克', '博比尼', '邦迪', '德朗西', '勒布尔热', '勒布朗梅尼勒', '罗斯尼', '维勒蒙布勒', '帕维永苏布瓦', '欧奈'], open: 1930, plan: 'res', pop: 5.699e6 },
+      { id: 'nordloin', name: '北部远郊（斯坦·埃皮奈·阿让特伊）', streets: ['斯坦', '皮埃尔菲特', '维勒塔讷斯', '埃皮奈', '迪尼', '加尔日', '戈内斯', '博讷伊昂法兰西', '蒙马尼', '德伊拉巴尔', '圣格拉蒂安', '阿让特伊', '贝藏', '科尔梅耶', '萨尔特鲁维尔', '乌耶', '塞纳河畔卡里耶尔'], open: 1950, plan: 'resind', pop: 6.338e6, note: '战后「大型住宅区」建设向北部远郊推进（史实）' },
       // v2.1 扩大范围：西部的凡尔赛与塞纳河湾小镇、北部的蒙莫朗西谷地与萨塞勒、东部的马恩河谷与马恩拉瓦莱新城、南部的安东尼与兰吉斯
       { id: 'yvelines', name: '西部老城（凡尔赛·圣日耳曼昂莱）', streets: ['凡尔赛', '维罗夫莱', '圣日耳曼昂莱', '勒谢奈-罗康古尔'], open: 1925, plan: 'mix' },
-      { id: 'ouestloin', name: '西部远郊（沙图·韦西内·迈松拉菲特）', streets: ['沙图', '克鲁瓦西', '勒韦西内', '蒙泰松', '布日瓦尔', '卢沃谢讷', '拉塞勒圣克卢', '沃克雷松', '马恩拉科凯特', '勒梅尼勒鲁瓦', '迈松拉菲特', '阿谢尔', '拉弗雷特', '埃尔布莱', '蒙蒂尼莱科尔梅耶', '皮埃尔莱', '博尚'], open: 1925, plan: 'res', pop: 5.25e6, note: '铁路沿线的别墅与独立住宅区（史实）' },
-      { id: 'montmorency', name: '蒙莫朗西谷地（昂吉安·欧博讷·埃尔蒙）', streets: ['蒙莫朗西', '苏瓦西', '欧博讷', '埃尔蒙', '弗朗科维尔', '勒普莱西-布沙尔', '萨努瓦', '昂吉安莱班', '马让西', '昂迪伊', '蒙利尼翁', '圣普里', '圣勒拉福雷', '塔韦尼', '格罗莱'], open: 1925, plan: 'res', pop: 4.94e6, note: '北方铁路沿线的温泉与住宅小镇（史实）' },
-      { id: 'sarcelles', name: '萨塞勒·维利耶勒贝勒', streets: ['萨塞勒', '维利耶勒贝勒', '阿尔努维尔', '勒蒂莱', '圣布里斯'], open: 1955, plan: 'newtown', pop: 6.49e6, note: '1955 年起建设萨塞勒大型住宅区，是法国战后最著名的「大型住宅区」之一（史实）' },
-      { id: 'clichysb', name: '东部高地（加尼·勒兰西·蒙费梅）', streets: ['加尼', '勒兰西', '蒙费梅', '克利希苏布瓦'], open: 1930, plan: 'res', pop: 5.64e6 },
-      { id: 'sevran', name: '东北远郊（塞夫朗·维勒潘特·特朗布莱）', streets: ['塞夫朗', '维勒潘特', '特朗布莱', '鲁瓦西', '米特里-莫里', '勒梅尼勒阿默洛', '沃代朗', '利夫里-加尔冈', '沃茹尔', '库布龙'], open: 1960, plan: 'resind', pop: 7.02e6, note: '1960 年代起大型住宅区与工业区向东北推进（史实）' },
-      { id: 'noisy', name: '马恩拉瓦莱（努瓦西勒格朗）', streets: ['努瓦西勒格朗', '马恩河畔维利耶', '马恩河畔布里', '马恩河畔讷伊', '古尔奈', '谢勒', '托尔西', '洛涅', '比西圣乔治', '比西圣马丁', '塞里斯', '谢西', '蒙泰夫兰', '马恩河畔拉尼', '圣蒂博德维涅'], open: 1972, plan: 'newtown', pop: 7.98e6, note: '1972 年起建设马恩拉瓦莱新城，努瓦西勒格朗为其第一区（史实）' },
-      { id: 'brie', name: '东南远郊（叙西·舍讷维耶尔·瓦朗通）', streets: ['舍讷维耶尔', '勒普莱西-特雷维斯', '奥尔梅松', '拉屈昂布里', '努瓦索', '叙西昂布里', '布瓦西圣莱热', '马罗勒昂布里', '桑特尼', '利梅伊-布雷瓦讷', '瓦朗通', '维勒讷沃圣乔治'], open: 1960, plan: 'res', pop: 7.02e6 },
-      { id: 'antony', name: '南部远郊（安东尼·沙特奈·弗雷讷）', streets: ['安东尼', '沙特奈-马拉布里', '弗雷讷', '韦里耶尔', '维苏', '伊尼', '比耶夫尔'], open: 1930, plan: 'res', pop: 5.64e6 },
-      { id: 'rungis', name: '兰吉斯·奥利·舒瓦西', streets: ['兰吉斯', '蒂艾', '谢维利拉吕厄', '舒瓦西勒鲁瓦', '奥利', '维勒讷沃勒鲁瓦', '帕赖维耶伊波斯特'], open: 1950, plan: 'resind', pop: 6.07e6, note: '舒瓦西勒鲁瓦为塞纳河畔的老工业镇；1969 年巴黎中央市场迁往兰吉斯（史实）' },
+      { id: 'ouestloin', name: '西部远郊（沙图·韦西内·迈松拉菲特）', streets: ['沙图', '克鲁瓦西', '勒韦西内', '蒙泰松', '布日瓦尔', '卢沃谢讷', '拉塞勒圣克卢', '沃克雷松', '马恩拉科凯特', '勒梅尼勒鲁瓦', '迈松拉菲特', '阿谢尔', '拉弗雷特', '埃尔布莱', '蒙蒂尼莱科尔梅耶', '皮埃尔莱', '博尚'], open: 1925, plan: 'res', pop: 5.360e6, note: '铁路沿线的别墅与独立住宅区（史实）' },
+      { id: 'montmorency', name: '蒙莫朗西谷地（昂吉安·欧博讷·埃尔蒙）', streets: ['蒙莫朗西', '苏瓦西', '欧博讷', '埃尔蒙', '弗朗科维尔', '勒普莱西-布沙尔', '萨努瓦', '昂吉安莱班', '马让西', '昂迪伊', '蒙利尼翁', '圣普里', '圣勒拉福雷', '塔韦尼', '格罗莱'], open: 1925, plan: 'res', pop: 5.041e6, note: '北方铁路沿线的温泉与住宅小镇（史实）' },
+      { id: 'sarcelles', name: '萨塞勒·维利耶勒贝勒', streets: ['萨塞勒', '维利耶勒贝勒', '阿尔努维尔', '勒蒂莱', '圣布里斯'], open: 1955, plan: 'newtown', pop: 6.649e6, note: '1955 年起建设萨塞勒大型住宅区，是法国战后最著名的「大型住宅区」之一（史实）' },
+      { id: 'clichysb', name: '东部高地（加尼·勒兰西·蒙费梅）', streets: ['加尼', '勒兰西', '蒙费梅', '克利希苏布瓦'], open: 1930, plan: 'res', pop: 5.761e6 },
+      { id: 'sevran', name: '东北远郊（塞夫朗·维勒潘特·特朗布莱）', streets: ['塞夫朗', '维勒潘特', '特朗布莱', '鲁瓦西', '米特里-莫里', '勒梅尼勒阿默洛', '沃代朗', '利夫里-加尔冈', '沃茹尔', '库布龙'], open: 1960, plan: 'resind', pop: 7.198e6, note: '1960 年代起大型住宅区与工业区向东北推进（史实）' },
+      { id: 'noisy', name: '马恩拉瓦莱（努瓦西勒格朗）', streets: ['努瓦西勒格朗', '马恩河畔维利耶', '马恩河畔布里', '马恩河畔讷伊', '古尔奈', '谢勒', '托尔西', '洛涅', '比西圣乔治', '比西圣马丁', '塞里斯', '谢西', '蒙泰夫兰', '马恩河畔拉尼', '圣蒂博德维涅'], open: 1972, plan: 'newtown', pop: 8.240e6, note: '1972 年起建设马恩拉瓦莱新城，努瓦西勒格朗为其第一区（史实）' },
+      { id: 'brie', name: '东南远郊（叙西·舍讷维耶尔·瓦朗通）', streets: ['舍讷维耶尔', '勒普莱西-特雷维斯', '奥尔梅松', '拉屈昂布里', '努瓦索', '叙西昂布里', '布瓦西圣莱热', '马罗勒昂布里', '桑特尼', '利梅伊-布雷瓦讷', '瓦朗通', '维勒讷沃圣乔治'], open: 1960, plan: 'res', pop: 7.198e6 },
+      { id: 'antony', name: '南部远郊（安东尼·沙特奈·弗雷讷）', streets: ['安东尼', '沙特奈-马拉布里', '弗雷讷', '韦里耶尔', '维苏', '伊尼', '比耶夫尔'], open: 1930, plan: 'res', pop: 5.761e6 },
+      { id: 'rungis', name: '兰吉斯·奥利·舒瓦西', streets: ['兰吉斯', '蒂艾', '谢维利拉吕厄', '舒瓦西勒鲁瓦', '奥利', '维勒讷沃勒鲁瓦', '帕赖维耶伊波斯特'], open: 1950, plan: 'resind', pop: 6.214e6, note: '舒瓦西勒鲁瓦为塞纳河畔的老工业镇；1969 年巴黎中央市场迁往兰吉斯（史实）' },
+      { id: 'cergy', name: '塞尔吉与蓬图瓦兹', poly: poly([[49.064, 1.986], [49.064, 2.14], [49.0364, 2.14], [49.0364, 1.986]]), open: 1900, plan: 'res', growK: [0.55, 0.55] },
+      { id: 'juvisy', name: '瑞维西与奥尔日河谷', poly: poly([[48.6927, 2.243], [48.6927, 2.436], [48.6655, 2.436], [48.6655, 2.243]]), open: 1900, plan: 'res', growK: [0.5, 0.42] },
+      { id: 'trappes', name: '特拉普与西部近郊', poly: poly([[48.849, 1.981], [48.849, 2.00893], [48.732, 2.00893], [48.732, 1.981]]), open: 1900, plan: 'resind', growK: [0.35, 0.46] },
     ],
-    defaultRegion: { id: 'outer', name: '外围地区', open: 1960, plan: 'res', pop: 7.08e6 },
+    defaultRegion: { id: 'outer', name: '外围地区', open: 1960, plan: 'res', pop: 7.260e6 },
     // 普通建筑限高（米）：1902 年建筑法规下檐口约 20 m 加芒萨尔屋顶；1950 年代末起近郊「大型住宅区」出现高层（史实，限高数值为估算）。
     // 巴黎市内（20 个区）战后限高约 37 m（1977 年起写入规划，个别高层以地标表示）；拉德芳斯不限高（见下方）
     maxHeight: [[1900, 25], [1956, 25], [1962, 100], [1990, 130]],
@@ -228,10 +235,16 @@
       at(48.8722, 2.7836, { pop: 1500, jobs: 600, r: 0.4 }),   // 谢西
       at(48.698, 2.187, { pop: 3400, jobs: 1300, r: 0.5 }),   // 奥赛
       at(48.695, 2.295, { pop: 4800, jobs: 1700, r: 0.5 }),   // 隆瑞莫
+      at(49.05, 2.1, { pop: 3700, jobs: 2100, r: 1.2 }),   // 蓬图瓦兹
+      at(49.039, 2.065, { pop: 260, jobs: 125, r: 0.8 }),   // 塞尔吉
+      at(48.776, 2.002, { pop: 1030, jobs: 650, r: 0.75 }),   // 特拉普
+      at(48.688, 2.38, { pop: 1200, jobs: 720, r: 0.8 }),   // 瑞维西
+      at(48.677, 2.352, { pop: 700, jobs: 190, r: 0.8 }),   // 奥尔日河畔萨维尼
+      at(48.904, 2.81, { pop: 890, jobs: 450, r: 0.7 }),   // 埃斯布利
     ],
-    rural: { pop: 150, jobs: 40 },
+    rural: { pop: 150, jobs: 40, out: { box: [8, 12, 228, 152], k: 0.25 } },
     // 扩图新增范围的增长倍率（v2.9，见 city.js growMonth）：凡尔赛、圣日耳曼与马恩河谷按史实是增长最快的郊区，不加倍率时到 2020 年只有现实的一半左右
-    growOut: { box: [36, 0, 152, 148], pop: 2 },
+    growOut: { box: [44, 12, 152, 148], pop: 2 },
     // 道路通车年份（名称前缀匹配；1900 年已有的街道按所在区域开放年份出现）
     // 铁路通车年份（v2.9）：扩图后进图的高铁与区域快铁按公开通车时间整理
     railYears: { '东南高铁线': 1981, '大西洋高铁线': 1989, '区域快铁 A 线': 1992, '南北高铁联络线': 1994, '东欧高铁线': 2007 },
@@ -246,7 +259,7 @@
     landmarks: [
       Object.assign(at(48.8584, 2.2945), { id: 'pa_eiffel', name: '埃菲尔铁塔', w: 125, d: 125, year: 1889, kind: 'lattice', style: 'eiffel', h: 324 }),
       Object.assign(at(48.8530, 2.3499), { id: 'pa_notredame', name: '巴黎圣母院', w: 130, d: 50, rot: 20, year: 1345, kind: 'church', style: 'notredame' }),
-      Object.assign(at(48.8614, 2.3357), { id: 'pa_louvre', name: '卢浮宫', w: 680, d: 220, rot: 25, year: 1857, kind: 'palace', style: 'louvre' }),
+      Object.assign(at(48.86147, 2.33559), { id: 'pa_louvre', name: '卢浮宫', w: 680, d: 220, rot: 25, year: 1857, kind: 'palace', style: 'louvre' }),
       Object.assign(at(48.8738, 2.2950), { id: 'pa_arc', name: '凯旋门', w: 60, d: 60, rot: 25, year: 1836, kind: 'arch' }),
       Object.assign(at(48.8867, 2.3431), { id: 'pa_sacrecoeur', name: '圣心大教堂', w: 100, d: 90, year: 1914, kind: 'dome', style: 'white', h: 83 }),
       Object.assign(at(48.8462, 2.3464), { id: 'pa_pantheon', name: '先贤祠', w: 110, d: 84, year: 1790, kind: 'dome', h: 83 }),
@@ -361,6 +374,11 @@
       // v2.9 扩图新增范围的设施
       { id: 'pa_disney', n: '巴黎迪士尼乐园', t: 'scenic', at: ll(48.8722, 2.7758), y0: [1992, 4], w: [[1992.3, 0.02], [2002, 0.03], [2019, 0.035]], note: '1992 年 4 月开幕（史实），欧洲游客最多的主题乐园。' },
       { id: 'pa_versailles', n: '凡尔赛宫', t: 'scenic', at: ll(48.8049, 2.1204), w: [[1900, 0.008], [1960, 0.015], [2019, 0.025]], note: '路易十四的宫殿与园林，1979 年列入世界遗产（史实）。' },
+      { id: 'pa_cergy', n: '塞尔吉高地站', t: 'rail', at: ll(49.04857, 2.01204), y0: [1994, 8], pax: [[1994, 0.08], [2020, 0.22]] },
+      { id: 'pa_pontoise', n: '蓬图瓦兹站', t: 'rail', at: ll(49.04673, 2.0952), pax: [[1900, 0.05], [1970, 0.14], [2020, 0.31]] },
+      { id: 'pa_juvisy', n: '瑞维西站', t: 'rail', at: ll(48.6902, 2.38382), pax: [[1900, 0.06], [1970, 0.4], [2020, 0.92]] },
+      { id: 'pa_saclay', n: '萨克雷高原科教区', t: 'uni', at: ll(48.71004, 2.16916), y0: 1956, w: [[1956, 0.002], [1980, 0.006], [2020, 0.011]] },
+      { id: 'pa_esbly', n: '埃斯布利站', t: 'rail', at: ll(48.90318, 2.81066), pax: [[1900, 0.01], [2020, 0.07]] },
     ],
     districtLabels: [['第一区', ['第一区']], ['第二区', ['第二区']], ['第三区', ['第三区']], ['第四区', ['第四区']], ['第五区', ['第五区']], ['第六区', ['第六区']], ['第七区', ['第七区']], ['第八区', ['第八区']], ['第九区', ['第九区']], ['第十区', ['第十区']],
       ['第十一区', ['第十一区']], ['第十二区', ['第十二区']], ['第十三区', ['第十三区']], ['第十四区', ['第十四区']], ['第十五区', ['第十五区']], ['第十六区', ['第十六区']], ['第十七区', ['第十七区']], ['第十八区', ['第十八区']], ['第十九区', ['第十九区']], ['第二十区', ['第二十区']],
@@ -413,18 +431,20 @@
       { id: 'pa2', appear: [1900, 6], deadline: [1909, 12], type: 'connect', reward: 1000, title: '北部林荫环线', desc: '沿旧包税人城墙的林荫大道，连接星形广场、克利希广场、巴尔贝斯、斯大林格勒与民族广场。', anchors: [anchor('星形广场', 48.8738, 2.2950, 3), anchor('克利希广场', 48.8836, 2.3274, 3), anchor('巴尔贝斯', 48.8838, 2.3497, 3), anchor('斯大林格勒', 48.8840, 2.3685, 3), anchor('民族广场', 48.8482, 2.3958, 3)] },
       { id: 'pa3', appear: [1902, 1], deadline: [1912, 12], type: 'connect', reward: 1600, title: '南北贯穿：穿越塞纳河', desc: '连接克利尼昂库尔门、北站、沙特莱、圣米歇尔、蒙帕纳斯与奥尔良门。过河段可以建隧道或桥梁。', anchors: [anchor('克利尼昂库尔门', 48.8975, 2.3445, 3), anchor('北站', 48.8809, 2.3553, 3), anchor('沙特莱', 48.8584, 2.3470, 3), anchor('圣米歇尔', 48.8535, 2.3440, 3), anchor('蒙帕纳斯', 48.8425, 2.3210, 3), anchor('奥尔良门', 48.8233, 2.3254, 3)] },
       { id: 'pa4', appear: [1905, 1], deadline: [1914, 6], type: 'connect', reward: 1200, title: '蒙马特—蒙帕纳斯', desc: '从蒙马特山下出发，经圣拉扎尔、协和与塞夫尔-巴比伦到蒙帕纳斯。蒙马特一带地势陡峭，隧道费用较高。', anchors: [anchor('阿贝斯', 48.8845, 2.3384, 3), anchor('圣拉扎尔', 48.8754, 2.3254, 3), anchor('协和', 48.8656, 2.3212, 3), anchor('塞夫尔-巴比伦', 48.8513, 2.3260, 3), anchor('蒙帕纳斯', 48.8425, 2.3210, 3)] },
-      { id: 'pa5', appear: [1906, 1], deadline: [1914, 7], type: 'coverage', target: 0.33, reward: 1500, title: '1914 年：地铁覆盖三成三人口', desc: '一战前，步行 15 分钟可到达地铁站的人口不低于全图人口的 33%。' },
+      { id: 'pa5', appear: [1906, 1], deadline: [1914, 7], type: 'coverage', target: 0.32, reward: 1500, title: '1914 年：地铁覆盖 32% 人口', desc: '一战前，步行 15 分钟可到达地铁站的人口不低于全图人口的 32%。' },   // 按扩图前覆盖人数折算
       { id: 'pa6', appear: [1925, 1], deadline: [1935, 12], type: 'connect', reward: 1500, title: '越过城墙：延伸到近郊', desc: '城墙拆除后，把地铁延伸到近郊：连接塞夫尔桥（布洛涅）、沙特莱与蒙特勒伊市政厅。', anchors: [anchor('塞夫尔桥', 48.8295, 2.2306, 3), anchor('沙特莱', 48.8584, 2.3470, 3), anchor('蒙特勒伊市政厅', 48.8620, 2.4415, 3)] },
       { id: 'pa7', appear: [1930, 1], deadline: [1937, 5], type: 'connect', reward: 1000, title: '1937 年世博会', desc: '博览会开幕前，连接特罗卡德罗、战神广场、荣军院与歌剧院。', anchors: [anchor('特罗卡德罗', 48.8630, 2.2875, 3), anchor('战神广场', 48.8556, 2.2930, 3), anchor('荣军院', 48.8610, 2.3145, 3), anchor('歌剧院', 48.8710, 2.3316, 3)] },
-      { id: 'pa8', appear: [1946, 1], deadline: [1960, 12], type: 'coverage', target: 0.47, reward: 1500, title: '战后重建：地铁覆盖四成七人口', desc: '1960 年前，步行 15 分钟可到达地铁站的人口不低于全图人口的 47%。' },
+      { id: 'pa8', appear: [1946, 1], deadline: [1960, 12], type: 'coverage', target: 0.46, reward: 1500, title: '战后重建：地铁覆盖 46% 人口', desc: '1960 年前，步行 15 分钟可到达地铁站的人口不低于全图人口的 46%。' },   // 按扩图前覆盖人数折算
       { id: 'pa9', appear: [1958, 6], deadline: [1972, 12], type: 'connect', reward: 2500, title: '拉德芳斯快线', desc: '新商务区需要快速、长站距的东西向干线：连接拉德芳斯、星形广场、奥柏与民族广场。', anchors: [anchor('拉德芳斯', 48.8920, 2.2380, 3), anchor('星形广场', 48.8738, 2.2950, 3), anchor('奥柏', 48.8723, 2.3300, 3), anchor('民族广场', 48.8482, 2.3958, 3)] },
-      { id: 'pa10', appear: [1980, 1], deadline: [2000, 12], type: 'coverage', target: 0.68, reward: 2500, title: '千禧年：地铁覆盖六成八人口', desc: '2000 年前，步行 15 分钟可到达地铁站的人口不低于全图人口的 68%。' },
+      { id: 'pa10', appear: [1980, 1], deadline: [2000, 12], type: 'coverage', target: 0.65, reward: 2500, title: '千禧年：地铁覆盖 65% 人口', desc: '2000 年前，步行 15 分钟可到达地铁站的人口不低于全图人口的 65%。' },   // 按扩图前覆盖人数折算
       { id: 'pa11', appear: [1990, 1], deadline: [2000, 12], type: 'connect', reward: 2500, title: '巴黎左岸与贝西', desc: '东南部旧铁路用地改造为新城区：连接圣拉扎尔、马德莱娜、沙特莱、里昂站、贝西与法国国家图书馆。', anchors: [anchor('圣拉扎尔', 48.8754, 2.3254, 3), anchor('马德莱娜', 48.8700, 2.3245, 3), anchor('沙特莱', 48.8584, 2.3470, 3), anchor('里昂站', 48.8443, 2.3743, 3), anchor('贝西', 48.8336, 2.3866, 3), anchor('法国国家图书馆', 48.8298, 2.3765, 3)] },
       { id: 'pa12', appear: [1993, 1], deadline: [1998, 6], type: 'connect', reward: 1500, title: '世界杯：法兰西体育场', desc: '世界杯开幕前，连接圣但尼的法兰西体育场与北站。', anchors: [anchor('法兰西体育场', 48.9245, 2.3602, 3), anchor('北站', 48.8809, 2.3553, 3)] },
       { id: 'pa13', appear: [2010, 6], deadline: [2024, 6], type: 'connect', reward: 3000, title: '大巴黎：近郊环线', desc: '奥运会前，不经市中心，连接圣但尼-普莱耶尔、拉德芳斯、塞夫尔桥、克雷姆兰-比塞特与博比尼。', anchors: [anchor('圣但尼-普莱耶尔', 48.9185, 2.3460, 3), anchor('拉德芳斯', 48.8920, 2.2380, 3), anchor('塞夫尔桥', 48.8295, 2.2306, 3), anchor('克雷姆兰-比塞特', 48.8100, 2.3620, 3), anchor('博比尼', 48.9065, 2.4500, 3)] },
       // v2.9 扩图新增范围的史实任务
       { id: 'pa14', appear: [1965, 1], deadline: [1972, 12], type: 'connect', reward: 1500, title: '区域快铁到圣日耳曼', desc: '区域快铁 A 线 1972 年接入圣日耳曼昂莱（史实）。连接星形广场、拉德芳斯与圣日耳曼昂莱。', anchors: [anchor('星形广场', 48.8738, 2.2950, 3), anchor('拉德芳斯', 48.8920, 2.2380, 3), anchor('圣日耳曼昂莱', 48.8986, 2.0938, 3)] },
       { id: 'pa15', appear: [1985, 1], deadline: [1992, 12], type: 'connect', reward: 1500, title: '迪士尼乐园开幕', desc: '巴黎迪士尼乐园 1992 年 4 月开幕（史实）。连接民族广场、努瓦西勒格朗与马恩拉瓦莱-谢西。', anchors: [anchor('民族广场', 48.8483, 2.3958, 3), anchor('努瓦西勒格朗', 48.8420, 2.5530, 3), anchor('马恩拉瓦莱-谢西', 48.8695, 2.7826, 3)] },
+      { id: 'pa16', appear: [1979, 1], deadline: [2005, 12], type: 'connect', reward: 1750, title: '塞尔吉新城', desc: '连接蓬图瓦兹站、塞尔吉省府和塞尔吉高地站，串起瓦兹河两岸的通勤走廊。', anchors: [anchor('蓬图瓦兹站', 49.04673, 2.0952, 3), anchor('塞尔吉省府', 49.03655, 2.07941, 3), anchor('塞尔吉高地站', 49.04857, 2.01204, 3)] },
+      { id: 'pa17', appear: [1991, 1], deadline: [2025, 12], type: 'connect', reward: 2200, title: '南郊快铁换乘', desc: '把瑞维西站、马西-帕莱索和萨克雷高原科教区连起来，方便南郊居民换乘区域快铁。', anchors: [anchor('瑞维西站', 48.6902, 2.38382, 3), anchor('马西-帕莱索', 48.72577, 2.25803, 3), anchor('萨克雷高原科教区', 48.71004, 2.16916, 3)] },
     ],
     dynTasks: [
       { id: 'pad1', from: [1900, 6], to: [1914, 6], type: 'connect', months: 48, reward: 40000, title: '火车站之间', desc: '外省旅客要穿城换乘。连接北站、东站、里昂站与奥斯特里茨站。', anchors: [anchor('北站', 48.8809, 2.3553, 3), anchor('东站', 48.8768, 2.3592, 3), anchor('里昂站', 48.8443, 2.3743, 3), anchor('奥斯特里茨', 48.8424, 2.3653, 3)] },
@@ -454,6 +474,7 @@
     ],
     // 线路配色参考巴黎地铁 1–14 号线
     lineColorsNice: ['#ffcd00', '#003ca6', '#837902', '#cf009e', '#ff7e2e', '#6eca97', '#fa9aba', '#e19bdf', '#b6bd00', '#c9910d', '#704b1c', '#007852', '#6ec4e8', '#62259d'],
+    // 城轨站与同名铁路站相距很远；机场捷运使用带机场名的完整站名。
     stationNameCorrections: {
       "0:鲁瓦新城": "莱萨尔杜瓦讷",
       "第一航站楼": "戴高乐机场第一航站楼",
@@ -478,24 +499,31 @@
   (CM.MAP_LIST = CM.MAP_LIST || []).push({
     id: 'pa', name: '巴黎', title: '巴黎 · 1900', sub: '真实地理 · 1900 年起 · 法郎 / 欧元',
     desc: '从 1900 年世界博览会前夕的巴黎开始：城中还没有一公里地铁。两次世界大战、战后重建、拉德芳斯与「大巴黎」将陆续到来，货币也会从法郎换成新法郎，再换成欧元。',
-    facts: [['范围', '57 km × 38 km'], ['起始', '1900 年'], ['人口', '约 391 万'], ['货币', '法郎 → 新法郎 → 欧元'], ['模式', '经营挑战 / 自由建造']],
-    modes: ['challenge', 'free'], kind: 'real', mapVersion: 4, extent: [{ from: 1, dx: 20, dy: 20, oldW: 84, oldH: 72, newW: 128, newH: 112, note: '地图四周各扩大约 5 km，覆盖沙图、萨塞勒、安东尼与努瓦西勒格朗方向的近郊', oldRegionIds: ['boulogne', 'vincennes', 'defense', 'centre', 'grandsbd', 'rivegauche', 'faubourgs', 'sud', 'ouest', 'nord', 'nordind', 'nordouest', 'sudouest', 'sudproche', 'estproche', 'boucle', 'sudloin', 'marne', 'nordest', 'nordloin', 'outer'], oldLandmarkIds: ['pa_eiffel', 'pa_notredame', 'pa_louvre', 'pa_arc', 'pa_sacrecoeur', 'pa_pantheon', 'pa_invalides', 'pa_grandpalais', 'pa_garnier', 'pa_hdv', 'pa_luxembourg', 'pa_sorbonne', 'pa_nord', 'pa_est', 'pa_lyon', 'pa_austerlitz', 'pa_stlazare', 'pa_montparnasse', 'pa_orsay', 'pa_tmp', 'pa_cnit', 'pa_areva', 'pa_total', 'pa_grandearche', 'pa_first', 'pa_pompidou', 'pa_princes', 'pa_bercy', 'pa_cite', 'pa_bastille', 'pa_bnf', 'pa_sdf', 'pa_expo', 'pa_vincennes', 'pa_stdenis', 'pa_ciu', 'pa_nanterre'] },
+    facts: [['范围', '61 km × 44 km'], ['起始', '1900 年'], ['人口', '约 398 万'], ['货币', '法郎 → 新法郎 → 欧元'], ['模式', '经营挑战 / 自由建造']],
+    // 第 5 版：地图扩至塞尔吉、蓬图瓦兹和瑞维西，补齐机场北侧、萨克雷高原和迪士尼周边。旧图小区边长不变，原范围人口与岗位按扩图前曲线校准。
+    modes: ['challenge', 'free'], kind: 'real', mapVersion: 5, extent: [{ from: 1, dx: 20, dy: 20, oldW: 84, oldH: 72, newW: 128, newH: 112, note: '地图四周各扩大约 5 km，覆盖沙图、萨塞勒、安东尼与努瓦西勒格朗方向的近郊', oldRegionIds: ['boulogne', 'vincennes', 'defense', 'centre', 'grandsbd', 'rivegauche', 'faubourgs', 'sud', 'ouest', 'nord', 'nordind', 'nordouest', 'sudouest', 'sudproche', 'estproche', 'boucle', 'sudloin', 'marne', 'nordest', 'nordloin', 'outer'], oldLandmarkIds: ['pa_eiffel', 'pa_notredame', 'pa_louvre', 'pa_arc', 'pa_sacrecoeur', 'pa_pantheon', 'pa_invalides', 'pa_grandpalais', 'pa_garnier', 'pa_hdv', 'pa_luxembourg', 'pa_sorbonne', 'pa_nord', 'pa_est', 'pa_lyon', 'pa_austerlitz', 'pa_stlazare', 'pa_montparnasse', 'pa_orsay', 'pa_tmp', 'pa_cnit', 'pa_areva', 'pa_total', 'pa_grandearche', 'pa_first', 'pa_pompidou', 'pa_princes', 'pa_bercy', 'pa_cite', 'pa_bastille', 'pa_bnf', 'pa_sdf', 'pa_expo', 'pa_vincennes', 'pa_stdenis', 'pa_ciu', 'pa_nanterre'] },
       { from: 2, dx: 0, dy: 16, oldW: 128, oldH: 112, newW: 152, newH: 148, note: '地图向北扩大到戴高乐机场，向南扩大到奥利机场，向东扩大到马恩拉瓦莱',
         oldRegionIds: ['boulogne', 'vincennes', 'defense', 'centre', 'grandsbd', 'rivegauche', 'faubourgs', 'sud', 'ouest', 'nord', 'nordind', 'nordouest', 'sudouest', 'sudproche', 'estproche', 'boucle', 'sudloin', 'marne', 'nordest', 'nordloin', 'yvelines', 'ouestloin', 'montmorency', 'sarcelles', 'clichysb', 'sevran', 'noisy', 'brie', 'antony', 'rungis', 'outer'] },
-      { from: 3, dx: 36, dy: 0, oldW: 152, oldH: 148, newW: 228, newH: 152, note: '地图向西扩大到圣日耳曼昂莱与凡尔赛全城，向东扩大到马恩河谷与迪士尼乐园，向南扩大 4 格', oldRegionIds: ['boulogne', 'vincennes', 'defense', 'cdg', 'orly', 'bourget', 'centre', 'grandsbd', 'rivegauche', 'faubourgs', 'sud', 'ouest', 'nord', 'nordind', 'nordouest', 'sudouest', 'sudproche', 'estproche', 'boucle', 'sudloin', 'marne', 'nordest', 'nordloin', 'yvelines', 'ouestloin', 'montmorency', 'sarcelles', 'clichysb', 'sevran', 'noisy', 'brie', 'antony', 'rungis', 'outer'], oldLandmarkIds: ['pa_eiffel', 'pa_notredame', 'pa_louvre', 'pa_arc', 'pa_sacrecoeur', 'pa_pantheon', 'pa_invalides', 'pa_grandpalais', 'pa_garnier', 'pa_hdv', 'pa_luxembourg', 'pa_sorbonne', 'pa_nord', 'pa_est', 'pa_lyon', 'pa_austerlitz', 'pa_stlazare', 'pa_montparnasse', 'pa_orsay', 'pa_tmp', 'pa_cnit', 'pa_areva', 'pa_total', 'pa_grandearche', 'pa_first', 'pa_pompidou', 'pa_princes', 'pa_bercy', 'pa_cite', 'pa_bastille', 'pa_bnf', 'pa_sdf', 'pa_expo', 'pa_vincennes', 'pa_stdenis', 'pa_ciu', 'pa_nanterre'] }], scenario: 'pa-1900',
+      { from: 3, dx: 36, dy: 0, oldW: 152, oldH: 148, newW: 228, newH: 152, note: '地图向西扩大到圣日耳曼昂莱与凡尔赛全城，向东扩大到马恩河谷与迪士尼乐园，向南扩大 4 格', oldRegionIds: ['boulogne', 'vincennes', 'defense', 'cdg', 'orly', 'bourget', 'centre', 'grandsbd', 'rivegauche', 'faubourgs', 'sud', 'ouest', 'nord', 'nordind', 'nordouest', 'sudouest', 'sudproche', 'estproche', 'boucle', 'sudloin', 'marne', 'nordest', 'nordloin', 'yvelines', 'ouestloin', 'montmorency', 'sarcelles', 'clichysb', 'sevran', 'noisy', 'brie', 'antony', 'rungis', 'outer'], oldLandmarkIds: ['pa_eiffel', 'pa_notredame', 'pa_louvre', 'pa_arc', 'pa_sacrecoeur', 'pa_pantheon', 'pa_invalides', 'pa_grandpalais', 'pa_garnier', 'pa_hdv', 'pa_luxembourg', 'pa_sorbonne', 'pa_nord', 'pa_est', 'pa_lyon', 'pa_austerlitz', 'pa_stlazare', 'pa_montparnasse', 'pa_orsay', 'pa_tmp', 'pa_cnit', 'pa_areva', 'pa_total', 'pa_grandearche', 'pa_first', 'pa_pompidou', 'pa_princes', 'pa_bercy', 'pa_cite', 'pa_bastille', 'pa_bnf', 'pa_sdf', 'pa_expo', 'pa_vincennes', 'pa_stdenis', 'pa_ciu', 'pa_nanterre'] },
+      { from: 4, zone: 4, dx: 8, dy: 12, oldW: 228, oldH: 152, newW: 244, newH: 176,
+        note: '地图扩至塞尔吉、蓬图瓦兹和瑞维西，补齐机场北侧、萨克雷高原和迪士尼周边。',
+        oldRegionIds: ['boulogne', 'vincennes', 'defense', 'cdg', 'orly', 'bourget', 'centre', 'grandsbd', 'rivegauche', 'faubourgs', 'sud', 'ouest', 'nord', 'nordind', 'nordouest', 'sudouest', 'sudproche', 'estproche', 'boucle', 'sudloin', 'marne', 'nordest', 'nordloin', 'yvelines', 'ouestloin', 'montmorency', 'sarcelles', 'clichysb', 'sevran', 'noisy', 'brie', 'antony', 'rungis', 'outer'],
+        oldLandmarkIds: ['pa_eiffel', 'pa_notredame', 'pa_louvre', 'pa_arc', 'pa_sacrecoeur', 'pa_pantheon', 'pa_invalides', 'pa_grandpalais', 'pa_garnier', 'pa_hdv', 'pa_luxembourg', 'pa_sorbonne', 'pa_nord', 'pa_est', 'pa_lyon', 'pa_austerlitz', 'pa_stlazare', 'pa_montparnasse', 'pa_orsay', 'pa_tmp', 'pa_cnit', 'pa_areva', 'pa_total', 'pa_grandearche', 'pa_first', 'pa_pompidou', 'pa_princes', 'pa_bercy', 'pa_cite', 'pa_bastille', 'pa_bnf', 'pa_sdf', 'pa_expo', 'pa_vincennes', 'pa_stdenis', 'pa_ciu', 'pa_nanterre'] }], scenario: 'pa-1900',
     region: '法国', tagline: '在美好年代挖下第一条隧道', difficulty: 3, tags: ['无地铁开局', '百年跨度', '货币改革'],
     intro: '1900 年，巴黎正为世界博览会做最后的准备。城墙以内挤着 270 万人，马车与电车塞满林荫大道，第一条地铁还没有通车。你将从这里开始，经历两次世界大战、辉煌三十年与「大巴黎」，一百多年里物价上涨数千倍，货币先后换成新法郎和欧元。',
     features: [['coin', '三种货币', '1960 年换新法郎、2002 年换欧元，账目自动按当期货币显示']],
     highlights: [[1900, '世界博览会'], [1924, '巴黎奥运会'], [1960, '新法郎'], [1989, '卢浮宫金字塔与新凯旋门'], [2002, '欧元现钞流通']],
     geo: G, data: data,
     cfg: {
+      W: 244, H: 176, ZONE: 4, START: { y: 1900, m: 1, d: 1, minute: 360 },   // v2.2：向北 16 格、向南 20 格、向东 24 格扩大到戴高乐与奥利机场
+      // 双制式（v3.6）：地铁与有轨电车。电车沿街铺设几乎不用拆迁，可以穿过历史城区的街道，1990 年起可建（真实的 T1 1992 年通车）；
+      // 地下、高架段也能建（不再只限地面），造价按轻轨的口径（轨道 ×0.85／×0.7、车站 ×0.45／×0.4）
       systems: { list: ['metro', 'tram'], def: 'metro', metro: { name: '地铁', short: '地铁', tip: '全立交、长编组的大运量地铁：造价高，运力大' },
         tram: { name: '有轨电车', short: '电车', tip: '在街道上行驶的有轨电车：沿街铺设几乎不用拆迁，可以穿过历史城区的街道，车站最便宜、同制式路口平交；需要时也能建地下或高架段；列车最长 2 节、每节约 300 人，最高 60 km/h', from: 1990, carsBySize: { S: 1, M: 1, L: 2, XL: 2 }, carCap: 300, vmaxK: 0.55, dwell: 20, maxKmh: 60, track: { underground: 0.85, surface: 0.35, elevated: 0.7 }, station: { underground: 0.45, surface: 0.2, elevated: 0.4 }, stationOps: 0.3, street: 0.03, stopFoot: 0.1, level: true, minRK: 0.25 } },
-      W: 228, H: 152, START: { y: 1900, m: 1, d: 1, minute: 360 },   // v2.2：向北 16 格、向南 20 格、向东 24 格扩大到戴高乐与奥利机场
       // 工作周：1919 年八小时工作制、1936 年每周 40 小时后周六逐渐休息（史实），周六上班的比例为估算；
       // 小学周六上午上课到 2008 年（史实），之后只有部分中学周六有课（估算）
       workWeek: { sat: [[1900, 1], [1919, 0.85], [1936, 0.45], [1946, 0.55], [1960, 0.4], [1970, 0.25], [1982, 0.18], [2000, 0.12]], school: [[1900, 1], [2008.6, 1], [2008.7, 0.15]] },
-      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[1900, 3.91e6], [1911, 4.54e6], [1921, 4.92e6], [1931, 5.64e6], [1936, 5.75e6], [1946, 5.7e6], [1954, 6.32e6], [1962, 7.14e6], [1968, 7.77e6], [1975, 7.91e6], [1990, 7.91e6], [1999, 7.91e6], [2010, 8.42e6], [2020, 8.61e6], [2050, 9.0e6], [2300, 9.11e6]], histEnd: 2026, jobsRatio: [[1900, 0.466], [1911, 0.472], [1921, 0.477], [1931, 0.48], [1936, 0.482], [1946, 0.486], [1950, 0.49], [1954, 0.498], [1962, 0.516], [1968, 0.527], [1975, 0.544], [1990, 0.584], [1999, 0.607], [2000, 0.609], [2010, 0.619], [2020, 0.632]] }),
+      growth: Object.assign({}, CM.CFG.growth, { popCurve: [[1900, 3.98132e6], [1911, 4.628e6], [1921, 5.0205e6], [1931, 5.7611e6], [1936, 5.87647e6], [1946, 5.83135e6], [1954, 6.47265e6], [1962, 7.32234e6], [1968, 7.97652e6], [1975, 8.12986e6], [1990, 8.15056e6], [1999, 8.16656e6], [2010, 8.69854e6], [2020, 8.89802e6], [2050, 9.29268e6], [2300, 9.40626e6]], histEnd: 2026, jobsRatio: [[1900, 0.46004], [1911, 0.46544], [1921, 0.46989], [1931, 0.47236], [1936, 0.47409], [1946, 0.47753], [1950, 0.48127], [1954, 0.4888], [1962, 0.50578], [1968, 0.51605], [1975, 0.53207], [1990, 0.56975], [1999, 0.59102], [2000, 0.59284], [2010, 0.60233], [2020, 0.61476]] }),
       // 货币：开局为法郎（内部记账单位，万法郎）；1960 年新法郎（100:1），2002 年欧元（1 欧元 = 6.55957 新法郎 = 655.957 旧法郎）
       money: { code: 'FRF', unit: '法郎', wan: '万法郎', yi: '亿法郎', sym: '₣',
         eras: [{ from: [1960, 1], code: 'FRF', unit: '新法郎', wan: '万新法郎', yi: '亿新法郎', sym: 'NF', div: 100 }, { from: [2002, 1], code: 'EUR', unit: '欧元', wan: '万欧元', yi: '亿欧元', sym: '€', div: 655.957 }] },
@@ -534,8 +562,8 @@
       road: Object.assign({}, CM.CFG.road, { capGrowth: [[1900, 0.7], [1920, 0.85], [1940, 1.0], [1960, 1.4], [1975, 1.8], [1990, 2.0], [2000, 2.1], [2010, 2.0], [2020, 1.85], [2040, 1.8]] }),
       // 城市经济（macro.js）：1900 年地图范围 GDP 约 55 亿法郎（估算，约占全国产出的一成半）
       macro: {
-        area: '地图范围（巴黎市、近郊与凡尔赛、圣日耳曼、马恩河谷）', region: '法国',
-        gdp0: 605000, revRatio: [[1900, 0.06], [1950, 0.09], [1980, 0.13], [2020, 0.16]], revElastic: 1.4,
+        area: '地图范围（巴黎市、近郊与凡尔赛、圣日耳曼、马恩河谷、塞尔吉与萨克雷）', region: '法国',
+        gdp0: 608000, revRatio: [[1900, 0.06], [1950, 0.09], [1980, 0.13], [2020, 0.16]], revElastic: 1.4,
         // 每岗位生产率趋势（估算）：战争与萧条的损失由事件冲击表示；按此趋势，1900–2000 年地图范围实际 GDP 约增长十几倍（就业约翻一番）
         prod: [[1900, 0.012], [1913, 0.012], [1914, 0.008], [1919, 0.025], [1929, 0.02], [1930, 0.004], [1938, 0.004], [1939, 0.008], [1946, 0.035], [1950, 0.038], [1960, 0.038], [1973, 0.032], [1974, 0.02], [1980, 0.018], [1990, 0.014], [2000, 0.011], [2008, 0.006], [2020, 0.006], [2050, 0.005]],
         infl: FR_INFL, longRun: { infl: LONG_INFL }, histEnd: 2026,
@@ -561,6 +589,6 @@
         ],
       },
     },
-    cam: { cx: 99, cy: 77, zoom: 18 },
+    cam: { cx: 107, cy: 89, zoom: 18 },
   });
 })(window.CM);

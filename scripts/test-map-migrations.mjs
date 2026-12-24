@@ -82,6 +82,59 @@ assert.ok(Object.values(C.MAPS).every(map => map.cfg.ZONE === (['gz','bj','sh'].
 
 const gf = C.MAPS.gz;
 const pack = (w,h) => Object.fromEntries(keys.map(key => [key,C.U.packTyped(new Float32Array(w*h),'f32')]));
+// v3.6 只扩大已登记的六张地图。验证尺寸、接缝、镜头、设施和旧档的任务地点。
+for (const [id,v,w,h,x,y,cx,cy] of [
+  ['bj',5,276,396,0,48,138,190], ['sh',6,384,300,48,0,187,80],
+  ['tp',4,248,172,48,0,138,78], ['ny',4,228,276,0,64,146,158],
+  ['pa',5,244,176,8,12,107,89], ['sy',3,244,180,64,0,184,70],
+]) {
+  const map=C.MAPS[id], step=map.extent.at(-1);
+  assert.deepEqual([map.mapVersion,map.cfg.W,map.cfg.H,step.dx,step.dy,map.cam.cx,map.cam.cy],[v,w,h,x,y,cx,cy],id);
+  assert.deepEqual(Array.from(map.data.seam),[x,y,step.oldW,step.oldH]);
+  assert.ok(map.data.keepGrid);
+  for(const task of map.data.histTasks.slice(-2)) assert.ok(C.I18N_EN[task.title] && C.I18N_EN[task.desc],task.id);
+  if (id==='tp'||id==='sy') {
+    const airport=map.data.facilities.find(f=>f.id===(id==='tp'?'tp_tpe':'sy_wsi'));
+    assert.ok(!airport.ext && airport.at[0]>0 && airport.at[0]<x && airport.at[1]>0 && airport.at[1]<h);
+  }
+  if(id==='sy'){
+    const task={kind:'hist',id:'sy12',title:'Airport',desc:'old',anchors:[{x:4,y:109}],deadline:[2030,12]};
+    const p={meta:{map:id,mapVersion:v-1},clock:{y:2020,m:1,d:1},city:pack(step.oldW,step.oldH),net:{stations:{},segments:{}},tasks:{active:[task],done:[structuredClone(task)]}};
+    map.migrate(p,v-1);
+    assert.deepEqual(task.anchors,[{x:x+4,y:y+109}]);
+    assert.deepEqual(task.deadline,[2030,12]);
+    assert.equal(task.desc,step.taskNotes.sy12);
+    assert.equal(p.tasks.done[0].desc,'old');
+  }
+}
+assert.equal(C.MAPS.ny.data.events[48].title,'大都会北方铁路开始运营');
+assert.deepEqual(Array.from(C.MAPS.ny.data.takeover,r=>r.id),['ny_hudson','ny_harlem']);
+console.log('PASS six v3.6 extents, airport access, tasks, English text and New York railways');
+
+// v3.5 旧档迁移先平移青岛线网，再对齐活动场馆。其他城市校正任务位置，不改变期限和历史记录。
+for (const id of ['qd','hz','cd','wh','mi']) {
+  const m=C.MAPS[id], old=id==='qd', spec=old?m.extent[0]:null;
+  const ref=m.data.histTasks.find(t=>t.anchors?.some(a=>a.facilityId));
+  const target=ref?.anchors.find(a=>a.facilityId);
+  const task=old ? {type:'eventShare',fac:'beer-b-2017',cityId:'qd-ev4',spot:{x:72,y:194},anchors:[{name:'金沙滩啤酒城',x:72,y:194}],target:.12}
+    : {kind:'hist',id:ref.id,type:'connect',anchors:[{name:target.name,x:72,y:194}]};
+  task.deadline=[2017,8];
+  const payload={meta:{map:id,mapVersion:old?1:m.mapVersion},rulesRevision:29,clock:{y:2017,m:3,d:1},
+    city:pack(spec?.oldW||m.cfg.W,spec?.oldH||m.cfg.H),net:{stations:{},segments:{}},econ:{funds:100000,debt:0},tasks:{active:[task],done:[task],failed:[]}};
+  const body=JSON.stringify(payload);
+  const result=C.Save.parseEnvelope(JSON.stringify({format:C.CFG.SAVE_FORMAT,version:2,body,checksum:C.U.fnv(body)})).payload;
+  const t=result.tasks.active[0],pos=old?m.data.venueEvents.find(v=>v.id==='beer-b').at:[target.x,target.y];
+  assert.deepEqual([t.anchors[0].x,t.anchors[0].y],Array.from(pos),id);
+  assert.deepEqual(Array.from(t.deadline),[2017,8]);
+  assert.equal(result.tasks.done[0].anchors[0].x,72+(spec?.dx||0));
+  if(old){
+    assert.deepEqual([t.spot.x,t.spot.y],Array.from(pos));
+    assert.equal(t.target,.12);
+    assert.equal(result.tasks.done[0].spot.y,194);
+  }else assert.equal(t.anchors[0].facilityId,target.facilityId);
+}
+console.log('PASS Qingdao beer festival and existing city task locations');
+
 function guangfoSave(id, version, w, h, y) {
   const city = pack(w,h);
   city.seed = 17;

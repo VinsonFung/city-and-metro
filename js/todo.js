@@ -30,7 +30,7 @@
       const left = U.ymIndex(t.deadline[0], t.deadline[1]) - ym; if (left > 12) continue;
       const ev = t.progress || null, ok = !!(ev && ev.ok), p = ev && isFinite(ev.value) ? U.clamp(ev.value, 0, 1) : null;
       out.push({ key: 't:' + t.id, level: ok ? 'info' : (left <= 3 ? 'urgent' : 'warn'), icon: 'flag', cat: '任务', title: t.title,
-        sub: ok ? '已达标，到期时结算' : (left > 0 ? '还剩 ' + left + ' 个月' : '本月到期') + (p != null ? ' · 完成约 ' + Math.round(p * 100) + '%' : ''), p: ok ? null : p,
+        sub: ok ? CM.Tasks.timingText(t) : (left > 0 ? '还剩 ' + left + ' 个月' : '本月到期') + (p != null ? ' · 完成约 ' + Math.round(p * 100) + '%' : ''), p: ok ? null : p,
         acts: [['查看任务', goTasks(ui, 'active'), true]] });
     }
     // 待接受的可选挑战

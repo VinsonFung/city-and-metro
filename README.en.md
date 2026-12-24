@@ -8,11 +8,13 @@ City & Metro is a single-player metro planning and city management game for your
 
 **[Play online](https://city-and-metro.pages.dev)** · [Source repository](https://github.com/VinsonFung/city-and-metro) · [License](./LICENSE.txt)
 
-The current web edition is **v3.4**.
+The current web edition is **v3.6**.
+
+Beijing, Shanghai, Taipei, New York, Paris and Sydney have larger maps and 12 new local missions. Extend west to Taoyuan Airport or take over suburban sections of New York’s Hudson and Harlem lines from 1983. Existing saves keep your network, funds and mission progress.
 
 Use the 2D / 3D button on the left or press T to switch smoothly between views. The game remembers your choice on this device. The standard map uses the menu’s day and night palette with mint parks, pale blue campuses and peach shopping streets. 3D requires WebGL 2. Right-drag or drag the compass on mobile to rotate and tilt. You can also rotate with two fingers. The train shows progress as the game loads core files and map previews for the current theme. Browsing cities uses previews. Starting or loading a game requests the full map. When the connection permits, the idle menu can prefetch the city from the latest save.
 
-Under Construction at an interchange, you can pair two nearby parallel lines of the same rail system on the same level. Two island platforms halve the transfer time between those lines and raise station transfer capacity by 20%. Existing saves keep their platform layouts. Look for local festivals on 18 more maps, new ferry models, and new sounds for trains and track construction. Compatible devices can use WebGPU for moving traffic and compositing.
+Under Construction at an interchange, you can pair two nearby parallel lines of the same rail system on the same level. Two island platforms halve the transfer time between those lines and raise station transfer capacity by 20%. Existing saves keep their platform layouts. Look for local festivals in all 22 real-city scenarios, new ferry models, and new sounds for trains and track construction. Compatible devices can use WebGPU for moving traffic and compositing.
 
 v3.3 adds the three-star Qingdao scenario. In 2000, commuters rely on ferries and roads around Jiaozhou Bay. Adjust service as the bridge and tunnel open, the airport moves to Jiaodong and summer visitors head to the beaches. You can offset platforms at an interchange by up to 300 m, adding to walking time. Speed limits now apply to individual curves. New regional trains can reach 140 or 160 km/h on long, straight sections.
 
@@ -52,7 +54,7 @@ Community-edition links will be collected and integrated into the original game 
 
 ## What you can do
 
-- **Choose a city and era.** Twenty real-city scenarios and the separate Qingwan tutorial have distinct geography, development stages, and local goals. Free Build also lets you choose a starting year and unlock construction across the map.
+- **Choose a city and era.** Twenty-two real-city scenarios and the separate Qingwan tutorial have distinct geography, development stages, and local goals. Free Build also lets you choose a starting year and unlock construction across the map.
 - **Design your network.** Build underground, surface, and elevated lines, curves, loops, branches, and multilevel interchanges. Adjust platform directions, split or merge lines, and preview or undo drafts before construction.
 - **Run a city's metro.** Choose unlimited funds or balance construction, operations, fares, grants, and debt in financial challenges. Use ridership, congestion, walking coverage, and construction impact reports to plan your next move.
 - **Grow with the city.** New districts, airports, campuses, and attractions open over time. Historical events affect travel and the economy; complete facility-access tasks and review stage summaries and the city chronicle. Airports outside the map show direction, distance, and demand beyond the boundary; connect a line to their boundary entrance to serve them.
@@ -60,7 +62,7 @@ Community-edition links will be collected and integrated into the original game 
 
 - **Let metro shape the city.** Residents gradually develop a metro habit after stations open, while new homes and jobs cluster around the network. Compare congestion over time and inspect the metro-led development layer.
 - **Develop and decorate stations.** Add advertising and convenience stores, shopping streets, or integrated station developments for non-fare revenue. Choose station styles, theme colours, public art, and signs.
-- **Hear from passengers.** The Metro Circle shows posts, replies, and satisfaction based on your current simulation. Follow residents across months and choose local planning challenges across the nineteen real cities.
+- **Hear from passengers.** The Metro Circle shows posts, replies, and satisfaction based on your current simulation. Follow residents across months and choose from 46 planning challenges across 22 real-city scenarios.
 
 - **Manage trains and services.** Buy, assign and sell 112 train models unlocked by city and era. Schedule morning peak, daytime, evening peak and night service, with separate directions on loops. Set line speeds by rail system (up to 160 km/h for Tianjin regional rapid transit) and add express or short services.
 - **Run the network in Metro Core.** Open the lower-right app for network, line, station, fleet and fare management, trends, maps and section load factors. Batch-change station sizes, commercial development and decoration. Trends follow line mergers and splits. Locate or automatically address persistent overload.
@@ -111,25 +113,27 @@ Economic statistics show GDP, growth, local finances, and transport efficiency. 
 | Guangzhou–Foshan | 1990 | A 82.5 × 79.5 km two-city scenario linking the Pearl River, Chancheng, Guicheng and the towns of Shunde |
 | Hangzhou | 2000 | West Lake, the Qiantang River, new districts, and Xiaoshan Airport |
 | Hong Kong | 1970 | Mountains, harbor, new towns, reclamation, and Chek Lap Kok Airport |
-| Taipei | 1990 | A basin, three rivers, and multiple urban centers |
-| Beijing | 1990 | 69 × 85.5 km, with 29 existing stations and room to reach Fangshan, Changping and Daxing Airport |
+| Taipei | 1990 | 62 × 43 km, Three rivers, Taoyuan Airport and Zhongli commuters |
+| Beijing | 1990 | 69 × 99 km, 29 existing stations, from Huairou to south of Daxing Airport |
 | Tokyo | 1950 | Take over 18 Ginza Line stations; connect subcenters and Haneda Airport |
-| Shanghai | 1990 | 84 × 72 km, including Lingang, Fengxian and northern Jinshan, plus the World Expo and Disneyland |
+| Shanghai | 1990 | 96 × 75 km, Zhujiajiao, Fengjing, Lingang and the Jinshan and Fengxian coasts |
 | Wuhan | 2000 | Three towns, two rivers, East Lake, Optics Valley, and Tianhe Airport |
-| Paris | 1900 | A century of change, cross-city commuting, and two major airports |
+| Paris | 1900 | 61 × 44 km, Cergy, the Saclay plateau and two major airports |
 | London | 1860 | Historic districts, docklands, world wars and pre-decimal fares |
 | Shenzhen | 2000 | Reclamation, westward growth, Bao’an Airport, Universiade and border gates |
 | Singapore | 1980 | New towns, reclamation and cross-border commuting |
-| New York | 1900 | Ferries, railway competition and the fiscal crisis |
-| Sydney | 2000 | Harbour crossings, suburban rail and ferries |
+| New York | 1900 | 57 × 69 km, Ferries, the fiscal crisis and suburban rail takeovers |
+| Sydney | 2000 | 61 × 45 km, Harbour crossings, suburban rail, ferries and Western Sydney Airport |
 | Nanjing | 2000 | Ming city walls, Yangtze River crossings and the Youth Olympics |
 | Miami | 1980 | Biscayne Bay, cruise demand and hurricane repairs |
 | Tianjin | 1990 | Take over the original metro, link central Tianjin to Binhai, and build regional rapid transit from 2000 |
 | Chongqing | 2000 | Build a metro and straddle-beam monorail across the mountain districts, with cableway, ferry and dated bridge and tunnel connections |
 | Chengdu | 2000 | 49 × 57 km spanning the city centre, Hi-Tech Zone, Financial City and Tianfu New Area, with intercity rail and major events |
-| Qingdao | 2000 | Cross-bay travel, changing port districts, summer tourism and airport relocation |
+| Qingdao | 2000 | Jiaozhou Bay, West Coast development, summer tourism and airport relocation |
+| Seoul | 1970 | Han River crossings, Gangnam, Olympic venues and airport connections |
+| Suzhou | 2000 | Underground lines in the old town, the Industrial Park, gardens and canal towns |
 
-All twenty real-city scenarios support financial challenges and Free Build, with currency, fares, and financial parameters appropriate to each city and era. You design the metro network as the city develops.
+All twenty-two real-city scenarios support financial challenges and Free Build, with currency, fares, and financial parameters appropriate to each city and era. You design the metro network as the city develops.
 
 Hong Kong, London, Paris, Singapore, and Sydney gain light rail or trams in their applicable eras. Tianjin unlocks regional rapid transit in 2000. Chongqing offers elevated and underground straddle-beam monorail from the start. Different systems can share interchange stations and use their own trains and tracks.
 

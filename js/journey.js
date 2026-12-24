@@ -234,7 +234,7 @@
   // 小地图独立于主地图的显卡与位图任务。先绘制全城底色，之后只补可见区域。
   const tileCache = new WeakMap();
   function tilesFor(R, city) {
-    const key = [city.version, city.roadVersion, city.terrainVer, city.lockVer, R.themeName, R.realisticCity].join('|');
+    const key = [city.version, city.roadVersion, city.terrainVer, city.lockVer, !!city.unlockAll, R.themeName, R.realisticCity].join('|');
     let cache = tileCache.get(city);
     if (cache?.key === key) return cache;
     const base = document.createElement('canvas'), G = R.surfaceTheme().ground, LU = CM.LU;
@@ -255,6 +255,17 @@
       for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i+1]);
     }
     ctx.strokeStyle = R.surfaceTheme().road.artCase; ctx.lineWidth = .56; ctx.stroke();
+    // 详情瓦片到达前，首帧也显示当前锁区，水面仍按岸线留白。
+    if (city.buildArea) {
+      const mask = city.lockState().mask;
+      ctx.fillStyle = R.surfaceTheme().lockFill;
+      for (let c = 0; c < city.N; c++) {
+        if (!mask[c]) continue;
+        const start = c;
+        while ((c + 1) % city.W && mask[c + 1]) c++;
+        ctx.fillRect(start % city.W, Math.floor(start / city.W), c - start + 1, 1);
+      }
+    }
     cache = { key, base, tiles: new Map() };
     tileCache.set(city, cache);
     return cache;

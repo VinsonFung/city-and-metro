@@ -5,7 +5,7 @@
   const h = U.h, ic = CM.icon;
   const snd = function (name) { if (CM.Sound) CM.Sound.play(name); };
   const LEVEL = ['入门', '普通', '进阶', '挑战'];
-  const REGION_ORDER = ['中国内地', '中国香港', '中国台湾', '日本', '新加坡', '法国', '英国', '美国', '澳大利亚', '虚构'];
+  const REGION_ORDER = ['中国内地', '中国香港', '中国台湾', '日本', '韩国', '新加坡', '法国', '英国', '美国', '澳大利亚', '虚构'];
 
   // 公告是否已读（本机记录；无法访问本地存储时视为已读，不打扰）
   const NEWS_KEY = 'cm1.newsSeen';
@@ -174,7 +174,11 @@
     if (selId) { F.q = ''; F.era = 'all'; F.region = 'all'; }
     const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     const eras = Array.from(new Set(all.map(function (id) { return eraOf(CM.MAPS[id]); }))).sort();
-    const regions = REGION_ORDER.filter(function (r) { return all.some(function (id) { return CM.MAPS[id].region === r; }); });
+    const registered = new Set(all.map(function (id) { return CM.MAPS[id].region; }).filter(Boolean));
+    const fictional = registered.delete('虚构');
+    const regions = REGION_ORDER.filter(function (r) { return registered.delete(r); });
+    regions.push(...registered);
+    if (fictional) regions.push('虚构');
     const back = function () { self.showStart('back'); };
 
     // ---- 左栏：搜索、筛选、地图列表 ----
@@ -216,7 +220,7 @@
       const mp = CM.MAPS[id], n = CM.Save.list(id).length;
       const badge = mp.tutorial ? h('span', { class: 'ms2-flag' }, '教程')
         : mp.data.juris?.open ? h('span', { class: 'ms2-flag twin' }, '双城')
-        : other ? h('span', { class: 'ms2-flag link', 'data-tip': '与' + other.name + '口岸相连' }, '口岸') : null;
+        : other ? h('span', { class: 'ms2-flag link', 'data-tip': mp.data.cityLink?.frontier ? '沿市界自由接驳' + other.name : '与' + other.name + '口岸相连' }, mp.data.cityLink?.frontier ? '城际' : '口岸') : null;
       const it = h('button', { class: 'ms2-item', role: 'option', 'data-id': id, style: { animationDelay: (0.03 * Math.min(k, 8)) + 's' }, onclick: function () { pick(id); }, ondblclick: function () { pick(id); goPrimary(); } },
         h('span', { class: 'ms2-thumb' }, CM.thumbInto(h('img', { alt: '' }), id, theme), badge),
         h('span', { class: 'ms2-it' },

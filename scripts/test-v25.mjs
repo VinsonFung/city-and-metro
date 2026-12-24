@@ -12,7 +12,7 @@ C.UI=function(){};for(const name of ['settings','corp','fleet','opsapp'])await l
 const F=C.Fleet;
 const manifest=JSON.parse(await readFile(new URL('game-manifest.json',root),'utf8'));
 assert.equal(C.CFG.GAME_VERSION,manifest.version);assert.equal(C.CFG.RULES_REVISION,manifest.rulesRevision);
-assert.equal(C.MAP_ORDER.length,manifest.maps.length);assert.equal(F.MODELS.length,117);assert.ok(C.TaskPlans.ld);
+assert.equal(C.MAP_ORDER.length,manifest.maps.length);assert.equal(F.MODELS.length,123);assert.ok(C.TaskPlans.ld);
 for(const map of C.MAP_ORDER)for(const y of [1900,1950,1990,2025])for(const m of F.available(map,y))assert.ok(m.from<=y&&m.to>=y&&(!m.maps||m.maps.includes(map)));
 C.useMap('tutorial');const g=C.Game.create({mode:'free',tutorial:true,seed:20000101});
 F.ensure(g);let sample;

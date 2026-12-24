@@ -17,7 +17,7 @@
   const sa = function (name, r) { const p = ST0[name] || ST1[name]; return p ? { name: name, x: p[1], y: p[2], r: r || 3 } : null; };
   const rail = function (name, lat, lon) { const p = ST1[name] || ST0[name]; if (p) return [name, p[1], p[2]]; const q = ll(lat, lon); return [name, q[0], q[1]]; };
   const stAt = function (name, lat, lon) { const p = ST1[name] || ST0[name]; return p ? [p[1], p[2]] : ll(lat, lon); };
-  const FHS = ll(30.72901, 104.07693);   // 凤凰山体育公园旁的成都露天音乐公园（OSM 公园中心），大运会与世运会的凤凰山场馆群以此为准
+  const FHS = ll(30.76913, 104.07588);   // 凤凰山体育公园专业足球场，赛事和接驳任务共用场馆坐标
 
   // 背景交通（corridors 机制）：城际铁路按真实车站分走沿线出行，车站位置取 OSM
   const BG_LINES = [
@@ -239,7 +239,7 @@
       Object.assign(at(30.72387, 104.02995), { id: 'cd_happy', name: '成都欢乐谷', w: 600, d: 500, year: 2009, kind: 'themepark' }),
       Object.assign(at(30.63306, 104.08188), { id: 'cd_scu', name: '四川大学（望江校区）', w: 1100, d: 900, year: 2000, kind: 'campus', style: 'classic' }),
       Object.assign(at(30.75316, 103.92829), { id: 'cd_uestc', name: '电子科技大学（清水河校区）', w: 1500, d: 1300, year: 2007, kind: 'campus', style: 'modern' }),
-      Object.assign(at(30.76624, 103.98361), { id: 'cd_swjtu', name: '西南交通大学（犀浦校区）', w: 1300, d: 1100, year: 2004, kind: 'campus', style: 'modern' }),
+      Object.assign(at(30.76869, 103.98306), { id: 'cd_swjtu', name: '西南交通大学（犀浦校区）', w: 1300, d: 1100, year: 2004, kind: 'campus', style: 'modern' }),
       Object.assign(at(30.65566, 104.18780), { id: 'cd_cdu', name: '成都大学（大运村）', w: 1000, d: 900, year: 2000, kind: 'campus', style: 'modern' }),
     ],
     facilities: [
@@ -305,7 +305,7 @@
       { id: 'cd_dongjiao_f', n: '东郊记忆', t: 'scenic', at: ll(30.67108, 104.12055), y0: [2009, 9], tour: true, w: 0.006 },
       { id: 'cd_hejiang_f', n: '合江亭与九眼桥', t: 'scenic', lm: 'cd_hejiang', tour: true, w: 0.006 },
       { id: 'cd_sansheng', n: '三圣花乡', t: 'scenic', at: ll(30.57808, 104.14776), y0: [2004, 4], tour: true, w: 0.006 },
-      { id: 'cd_luodai', n: '洛带古镇', t: 'scenic', at: ll(30.63944, 104.32996), tour: true, w: 0.004, note: '古镇在地图东缘外约 0.4 km，需求点放在图边。' },
+      { id: 'cd_luodai', n: '洛带古镇', t: 'scenic', at: ll(30.63944, 104.32020), tour: true, w: 0.004, note: '古镇中心在图幅以东约 0.4 km，接驳点设在图内西侧入口方向。' },
       { id: 'cd_baoguang_f', n: '宝光寺', t: 'scenic', lm: 'cd_baoguang', tour: true, w: 0.004 },
       { id: 'cd_zoo', n: '成都动物园', t: 'scenic', at: ll(30.71207, 104.10371), w: 0.006 },
       { id: 'cd_botanic', n: '成都植物园', t: 'scenic', at: ll(30.76683, 104.12715), w: 0.004 },
@@ -384,7 +384,7 @@
       { id: 'cd8', appear: [2014, 1], deadline: [2021, 12], type: 'connect', reward: 60000, title: '天府中央商务区', desc: '天府新区获批国家级新区，商务区离主城二十多公里，要一条站距大、速度快的线。连接锦城广场、海昌路、天府商务区与天府站。', anchors: [sa('锦城广场'), sa('海昌路'), sa('天府商务区'), sa('天府站')] },
       { id: 'cd9', appear: [2012, 1], deadline: [2019, 12], type: 'connect', reward: 55000, title: '龙泉驿与经开区', desc: '经开区的汽车工厂吸引几万名工人，龙泉驿进城的成渝高速天天堵车。连接十陵、大面铺与龙泉驿。', anchors: [sa('十陵'), sa('大面铺'), sa('龙泉驿')] },
       { id: 'cd10', appear: [2019, 3], deadline: [2023, 6], type: 'connect', reward: 60000, title: '大运会：东安湖与大运村', desc: '大运会的开幕式在东安湖体育公园，运动员住在成都大学的大运村，两地都要和主城连通。连接万年场、成都大学与东安湖体育公园。', anchors: [sa('万年场'), sa('成都大学'), anchor('东安湖体育公园', 30.59260, 104.24165)] },
-      { id: 'cd11', appear: [2019, 6], deadline: [2023, 6], type: 'connect', reward: 50000, title: '大运会：凤凰山', desc: '凤凰山体育公园承办大运会的足球等比赛，旁边是露天音乐公园。连接火车北站、李家沱与凤凰山体育公园。', anchors: [sa('火车北站'), sa('李家沱'), anchor('凤凰山体育公园', 30.72901, 104.07693)] },
+      { id: 'cd11', appear: [2019, 6], deadline: [2023, 6], type: 'connect', reward: 50000, title: '大运会：凤凰山', desc: '凤凰山体育公园承办大运会的足球等比赛，旁边是露天音乐公园。连接火车北站、李家沱与凤凰山体育公园。', anchors: [sa('火车北站'), sa('李家沱'), { name: '凤凰山体育公园', facilityId: 'cd_fhs_f', r: 3 }] },
       { id: 'cd12', appear: [2009, 1], deadline: [2018, 12], type: 'connect', reward: 55000, title: '郫都与高新西区', desc: '高新西区的电子工厂和犀浦的大学城有十几万人，进城要先挤公交到茶店子。连接犀浦、百草路与电子科技大学清水河校区。', anchors: [sa('犀浦'), sa('百草路'), anchor('电子科技大学清水河校区', 30.75316, 103.92829)] },
       { id: 'cd13', appear: [2008, 1], deadline: [2016, 12], type: 'connect', reward: 50000, title: '温江', desc: '温江的大学城和新住区越来越多，光华大道一到早上就堵。连接光华公园、凤溪河与非遗博览园。', anchors: [sa('光华公园'), sa('凤溪河'), sa('非遗博览园')] },
     ].map(function (t) { if (t.anchors) t.anchors = t.anchors.filter(Boolean); return t; }),

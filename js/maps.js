@@ -139,8 +139,8 @@
     m.fp = U.fnv([id, m.cfg.W, m.cfg.H, count.water ?? (G.water || []).length, count.roads ?? (G.roads || []).length, (G.names || []).length, (m.data.regions || []).map(function (r) { return r.id; }).join(',')].join('|'));
   }
   // 位置校正（v2.3 玩家反馈：杭州站位置错位）：部分手填坐标取自国内地图（GCJ-02 坐标系），比 OSM（WGS-84）偏东南 400–600 m。
-  // 铁路车站地标、铁路枢纽设施对齐 OSM 同名火车站（800 m 内）；任务与阶段目标的锚点对齐 OSM 同名地铁站（750 m 内）。
-  // 只按名称精确匹配，与 OSM 已经一致的不变；上海、武汉的数据文件此前已对设施与锚点做过同样的校正
+  // 铁路车站地标与铁路枢纽对齐附近同名火车站。任务可指定设施，普通地名按邻近车站校正。
+  // 只按名称精确匹配，与 OSM 已经一致的不变。
   (function () {
     const strip = function (s) { return String(s).replace(/（.*?）/g, '').trim(); };
     for (const id in MAPS) {
@@ -153,7 +153,22 @@
       for (const f of m.data.facilities || []) if (f.at && f.t === 'rail') { const b = near(railNames(f.n), 1, f.at[0], f.at[1], 3.6); if (b && b.d > 0.4) f.at = [b.x, b.y]; }
       // v2.6.1 玩家反馈（任务地点标错）：半径放宽到 3 km，括号里写的地名也算（如「老城（公园前）」）
       const inner = function (s) { const q = /（([^（）·、—]+)）/.exec(String(s)); return q ? [q[1].replace(/一带$/, '')] : []; };
-      const anchors = function (list) { for (const a of list || []) { const names = [strip(a.name), strip(a.name).replace(/一带$/, '')].concat(inner(a.name)), b = near(names, 0, a.x, a.y, 12) || near(railNames(a.name), 1, a.x, a.y, 12); if (b && b.d > 0.4) { a.x = b.x; a.y = b.y; } } };
+      const anchors = function (list) {
+        for (const a of list || []) {
+          // 目标为校区、机场或场馆时直接取设施位置，同名地铁站可能在几公里外。
+          if (a.facilityId) {
+            const f = m.data.facilities.find(f => f.id === a.facilityId);
+            const lm = f?.lm && m.data.landmarks.find(l => l.id === f.lm);
+            const pos = lm ? [lm.x, lm.y] : f?.at;
+            if (!pos) throw new Error(id + ' 缺少任务设施 ' + a.facilityId);
+            [a.x, a.y] = pos;
+            continue;
+          }
+          const names = [strip(a.name), strip(a.name).replace(/一带$/, '')].concat(inner(a.name));
+          const b = near(names, 0, a.x, a.y, 12) || near(railNames(a.name), 1, a.x, a.y, 12);
+          if (b && b.d > 0.4) { a.x = b.x; a.y = b.y; }
+        }
+      };
       for (const t of (m.data.histTasks || []).concat(m.data.dynTasks || [])) anchors(t.anchors);
       for (const e of m.data.eras || []) for (const t of e.goals || []) anchors(t.anchors);
     }
@@ -213,6 +228,15 @@
         C.fillT = p.clock.y + ((p.clock.m || 1) - 1) / 12;
       }
       if (!C.regionIds) C.regionIds = spec.oldRegionIds;
+      // 扩图提前开放的片区按存档日期补开，不覆盖玩家已解锁的日期。
+      for (const id of spec.earlierOpen || []) {
+        const slot = C.regionIds.indexOf(id), area = m.data.regions.find(r => r.id === id);
+        if (slot >= 0 && C.regionOpen && !C.regionOpen[slot] && area?.open != null &&
+            U.ymIndex(p.clock.y, p.clock.m || 1) >= U.ymIndex(area.open, area.openMonth || 1)) {
+          C.regionOpen[slot] = 1;
+          if (C.regionOpenDate) C.regionOpenDate[slot] = [area.open, area.openMonth || 1];
+        }
+      }
       if (!C.landmarkIds) C.landmarkIds = spec.oldLandmarkIds;
       // 扩图新事件排在机制库生成的事件之前时，按旧序号迁移已结算事件和对应的纪事编号。
       if (spec.eventInsert && (spec.eventInsert.beforeRules == null || (p.rulesRevision || 0) < spec.eventInsert.beforeRules)) {
@@ -254,6 +278,26 @@
         return key.replace(/^at:(-?[\d.]+),(-?[\d.]+)$/, (s, x, y) => 'at:' + (+x + dx).toFixed(1) + ',' + (+y + dy).toFixed(1));
       };
       migrateZoneRefs(p, zmap, sh, shiftCool);
+      // 扩图后图外接驳点已移入图内。已接任务仍指向原址，只有说明随地图更新。
+      if (spec.taskNotes) for (const task of p.tasks?.active || []) {
+        if (task.kind === 'hist' && Object.hasOwn(spec.taskNotes, task.id)) task.desc = spec.taskNotes[task.id];
+      }
+      // 旧会场可能被放在原地图边缘。只更新未结算活动的位置，保留派发时的比例和期限。
+      if (spec.refreshVenues && spec.from + 1 === m.mapVersion) {
+        for (const t of p.tasks?.active || []) {
+          if (t.type !== 'eventShare' || typeof t.fac !== 'string') continue;
+          const year = Number(t.fac.slice(t.fac.lastIndexOf('-') + 1));
+          const v = m.data.venueEvents?.find(v => t.fac === v.id + '-' + year && year >= v.from && year <= (v.to || 2100));
+          if (!v) continue;
+          const lm = v.lm && m.data.landmarks.find(l => l.id === v.lm);
+          const pos = lm ? [lm.x, lm.y] : v.at;
+          if (!pos) continue;
+          for (const a of t.anchors || []) {
+            if (a.name === t.venue || (t.spot && a.x === t.spot.x && a.y === t.spot.y)) [a.x, a.y] = pos;
+          }
+          t.spot = { x: pos[0], y: pos[1] };
+        }
+      }
       // 城市经济：载入后按新增范围调整统计口径（连续迁移时原范围随后续步骤平移）
       if (p.macro) { const ar = p.macro.areaRebase; if (ar && ar.oldBox && from > from0) { ar.oldBox[0] += dx; ar.oldBox[1] += dy; } else p.macro.areaRebase = { from: from, oldBox: [dx, dy, oW, oH] }; }
       const prevNote = p.mapUpgrade && from > from0 ? p.mapUpgrade.note : '';

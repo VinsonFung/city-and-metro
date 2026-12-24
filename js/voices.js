@@ -92,7 +92,8 @@
   // 生成本月的反馈（周平均日、工作日早高峰等已发布结果）；kind：bad 吐槽 / good 点赞 / idea 建议
   Voices.generate = function (g) {
     const m = g.model; if (!m.trafficReady() || !m.net) return [];
-    const key = g.ym() + ':' + g.netVersion + ':' + (g.impactReport && g.impactReport.version || 0);
+    const key = g.ym() + ':' + g.netVersion + ':' + (g.impactReport && g.impactReport.version || 0) +
+      (g.city.buildArea ? ':' + g.city.lockVer + ':' + g.city.terrainVer + ':' + !!g.city.unlockAll : '');
     if (Voices.cache && Voices.cache.g === g && Voices.cache.key === key) return Voices.cache.list;
     const out = [], C = m.net.C, acc = m.net.acc, ym = g.ym(), sd = m.stDailyWk || m.stDaily;
     used = {}; curY = g.clock.y;
@@ -111,13 +112,18 @@
     };
     // 片区覆盖：人口多但步行 15 分钟内没有车站
     const gaps = [];
-    for (let z = 0; z < m.Z; z++) if (m.zPop[z] > 6000 && (acc.zCov[z] || 0) < 0.15) gaps.push(z);
+    for (let z = 0; z < m.Z; z++) if (m.zPop[z] > 6000 && (acc.zCov[z] || 0) < 0.15 &&
+      (!g.city.buildArea || CM.Tasks.zoneSite(g, z))) gaps.push(z);
     gaps.sort(function (a, b) { return m.zPop[b] - m.zPop[a]; });
     for (const z of gaps.slice(0, 3)) { const p = g.zoneName(z).replace(/（.*?）/, '').replace(/一带$/, ''); post('bad', 'cover', fill(say(SAY.cover, z + ym), { p: p }), m.zPop[z], { zone: z }, ['覆盖'], p, null, ['cover'], { p: p, pop: m.zPop[z], near: nearSt(z) }); }
     // 新开车站（近 6 个月）
     const fresh = [];
     C.stations.forEach(function (s, i) { const st = g.net.stations[s.id]; if (st && st.built && ym - U.ymIndex(st.built[0], st.built[1]) <= 6 && C.serviced[i]) fresh.push(i); });
     fresh.sort(function (a, b) { return (sd ? sd.inn[b] : 0) - (sd ? sd.inn[a] : 0); });
+    if (CM.DATA.cityLink?.frontier) {
+      const stop = fresh.map(i => C.stations[i]).find(s => CM.CityLink.valid(g.city,s));
+      if (stop) post('good', 'newst', stop.name + '站可以接驳去' + CM.DATA.cityLink.name + '了，跨城上班又多了个选择！', 4000, { station: stop.id }, ['城际'], stop.name);
+    }
     for (const i of fresh.slice(0, 3)) { const s = C.stations[i]; post('good', 'newst', fill(say(SAY.newst, hash(s.id) + ym), { s: s.name }), sd ? sd.inn[i] : 2000, { station: s.id }, ['新站'], s.name, null, ['newst', { s: s.name }], { s: s.name, flow: sd ? sd.inn[i] + sd.out[i] : 0, lines: lineNames(i) }); }
     // 自建换乘通道与口岸等较长的步行换乘
     const xs = acc.transfers.filter(function (t) { return t.a < t.b && t.m > 250; }).sort(function (a, b) { return b.m - a.m; });
@@ -145,7 +151,9 @@
     if (fv < -1.5 && d.metro > 0 && d.avgFare > 0 && U.cur(d.avgFare * 2) >= 0.1) { const f2 = money(U.cur(d.avgFare * 2)); post('bad', 'fare', fill(say(SAY.fare, ym), { f: f2 }), d.metro * 0.3, null, ['票价'], '', null, ['fare', { f: f2 }], { fu: money(U.cur(d.avgFare)) }); }
     // 道路拥堵：工作日早高峰最拥堵的主要道路（按拥堵车公里）
     const road = m.road, P = m.resultsFor('wd').per[0], byName = new Map();
-    for (const L of road.links) { if (!L.name || L.cls < 3) continue; for (let k = 0; k < 2; k++) { const a = 2 * L.id + k, x = P.arcTime[a] / road.arcT0[a]; if (x < 1.35) continue; byName.set(L.name, (byName.get(L.name) || 0) + P.arcVol[a] * L.lenM / 1000 * (x - 1)); } }
+    for (const L of road.links) { if (!L.name || L.cls < 3) continue;
+      if (g.city.buildArea && !L.pts?.some(p => g.city.inBuildArea(p[0], p[1]))) continue;
+      for (let k = 0; k < 2; k++) { const a = 2 * L.id + k, x = P.arcTime[a] / road.arcT0[a]; if (x < 1.35) continue; byName.set(L.name, (byName.get(L.name) || 0) + P.arcVol[a] * L.lenM / 1000 * (x - 1)); } }
     Array.from(byName.entries()).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 2).forEach(function (e) { const name = g.city.roadNames[e[0]]; if (name) post('bad', 'road', fill(say(SAY.road, hash(name) + ym), { r: name }), e[1] * 2, { road: name }, ['堵车'], '', null, ['road', { r: name }], { r: name, ci: roadCi(e[0]) }); });
     const ir = g.impactReport;
     if (ir && ir.status === 'done' && ym - U.ymIndex(ir.at[0], ir.at[1]) <= 3) {
@@ -156,7 +164,8 @@
     // 重要设施：到访量大但乘地铁比例很低
     if (m.fn && CM.Tasks) {
       const fs = [];
-      for (const f of m.fn.list) { if (f.T.hub) continue; const r = CM.Tasks.facShareOf(m, f, CM.Tasks.facBasis(f)); if (r && r.vol > 4000 && r.share < 0.08) fs.push([f, r.vol, r.share]); }
+      for (const f of m.fn.list) { if (f.T.hub) continue; const r = CM.Tasks.facShareOf(m, f, CM.Tasks.facBasis(f)); if (r && r.vol > 4000 && r.share < 0.08 &&
+        (!g.city.buildArea || (g.city.inBuildArea(f.x, f.y) && CM.Tasks.facServable(g.city, f, m.fn)))) fs.push([f, r.vol, r.share]); }
       fs.sort(function (a, b) { return b[1] - a[1]; });
       // 设施步行 10 分钟内已有运营车站时，不说「附近没有地铁站」，改说到访者住处离地铁远
       const acc = m.net.acc, C2 = m.net.C;
