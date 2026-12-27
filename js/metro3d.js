@@ -99,7 +99,7 @@
   // 车站站台范围（沿线距离，格）：其中不放桥墩、接触网与护栏，由车站模型接替
   function stZone(net, id, fo, lid) {
     const s = net.stations[id];
-    return !s || s.v || CM.Metro.platType(s, lid) === 'underground' ? 0 : CM.Metro.platHalfOf(s, fo) * 1.02;
+    return !s || s.v || CM.Metro.platType(s, lid) === 'underground' ? 0 : CM.Metro.platHalfOf(s, fo, lid) * 1.02;
   }
   function mergeOf(list, key) {
     let n = 0, m = 0; for (const r of list) { const d = r && r[key]; if (d) { n += d.p.length; m += d.g.length; } }
@@ -211,7 +211,7 @@
             }
             const band = p.outline ? Math.min(ly.E * k, 1.6 / p.scale) : 1.65 * ly.E * k;
             put(strips, sign * ly.tk * k, top - thick / 2, p.len, thick, band, p.colors[0]);
-            put(strips, sign * ly.inner * k, top - thick / 2, p.len, thick, band, p.colors[1]);
+            put(strips, sign * ly.inner * k, top - thick / 2, p.len, thick, band, p.colors[1]||p.colors[0]);
           }
         } else if (p.outline) {
           const beam = Math.max(.7 * MW, 1.6 / p.scale);
@@ -317,7 +317,8 @@
       const p = cs.g.pts, h = cs.h, n = p.length, era = CM.Agents.eraOf((s.built && s.built[0]) || y), hex = AXL.line(L);
       const A = C.net.stations[s.a], B = C.net.stations[s.b];
       const fm = CM.Fleet && CM.Fleet.formForLine ? CM.Fleet.formForLine(g, s.line, L, LF) : null, tf =fm && (fm.id === 'lrv' || fm.id === 'tram' || fm.id === 'apm' || fm.id === 'mono') ? fm.id : 'metro', pan = !!(fm && fm.panto);
-      let k = s.id + '|' + s.type + '|' + hex + '|' + era + '|' + tf + (pan ? 'p' : '') + '|' + (cs.shift || 0) + '|' + n + '|' + cs.g.cum[n - 1].toFixed(4) + '|' + (A ? A.size + A.type + (A.v ? 'v' : '') + CM.Metro.platKey(A) + CM.Metro.platForm(A) : '') + '|' + (B ? B.size + B.type + (B.v ? 'v' : '') + CM.Metro.platKey(B) + CM.Metro.platForm(B) : '');   // 站台长度与形式（v3.9：岛式站处轨道分开）
+      let k = s.id + '|' + s.type + '|' + hex + '|' + era + '|' + tf + (pan ? 'p' : '') + '|' + (cs.shift || 0) + '|' + n + '|' + cs.g.cum[n - 1].toFixed(4) + '|' + (A ? A.size + A.type + (A.v ? 'v' : '') + CM.Metro.platPhysicalLen(A,s.line) + CM.Metro.platForm(A,s.line) + '|' + (CM.StationDesign?.width(A,s.line)||0) + (CM.StationDesign?.flip(A,s.line)?'f':'') : '') + '|' + (B ? B.size + B.type + (B.v ? 'v' : '') + CM.Metro.platPhysicalLen(B,s.line) + CM.Metro.platForm(B,s.line) + '|' + (CM.StationDesign?.width(B,s.line)||0) + (CM.StationDesign?.flip(B,s.line)?'f':'') : '');   // 站台长度与形式（v3.9：岛式站处轨道分开）
+      for(const st of [A,B]){const q=CM.StationDesign?.platform(st,s.line);if(q?.track)k+='|'+st.id+q.track+(q.end||1);}
       k += '|' + (A.xp || '') + '|' + (B.xp || '') + '|' + (fm ? fm.tc : 2.4) + '|' + JSON.stringify(CM.RailView.ends(C, cs));
       for (let i = 0; i < n; i += Math.max(1, n >> 3)) k += '|' + p[i][0].toFixed(4) + ',' + p[i][1].toFixed(4) + ',' + h[i].toFixed(3);
       k += '|' + p[n - 1][0].toFixed(4) + ',' + p[n - 1][1].toFixed(4) + ',' + h[n - 1].toFixed(3);
@@ -334,12 +335,12 @@
       const src = (g.draft && g.draft.net.stations[s.id]) || g.net.stations[s.id] || s;
       const era = CM.Agents.eraOf(Math.max((s.built && s.built[0]) || y, y - 40, src.renov || 0));
       let lk = ''; C.stationLines[i].forEach(function (id) { const L = C.net.lines[id], fmL = CM.Fleet && CM.Fleet.formForLine ? CM.Fleet.formForLine(g, id, L, LF) : null; lk += id + (L ? AXL.line(L) : '') + (C.tiers ? ':' + CM.Metro.platformTier(C.tiers, s, id) : '') + (fmL ? fmL.id : ''); });   // 换乘分层（v3.4）、线路车辆的型式（v3.6 站台样式）变了也重建
-      const MT = CM.Metro, pk = MT.platKey(s) + MT.platForm(s) + (s.xp || '');   // 站台长度与形式、站台方向（v3.9）变了也重建
+      const MT = CM.Metro, pk = MT.platKey(s) + MT.platForm(s) + (s.xp || '') + (s.design||s.finish?hash(JSON.stringify(s.design||s.finish)):'');   // 站台长度与形式、站台方向（v3.9）变了也重建
       const sig = hash('st|' + s.id + '|' + s.x.toFixed(4) + ',' + s.y.toFixed(4) + '|' + s.type + '|' + s.size + '|' + pk + '|' + JSON.stringify(s.pd || 0) + '|' + JSON.stringify(s.po || 0) + (s.ax != null ? s.ax : '') + '|' + (C.serviced[i] ? 1 : 0) + '|' + lk + '|' + JSON.stringify(src.decor || 0) + '|' + (src.tod || 0) + '|' + JSON.stringify(src.lv || 0) + '|' + era + '|' + hash(adj.get(s.id) || ''));
       const it = { kind: 'st', sig: sig, i: i, id: s.id };
       all.add(sig);
       const o = draft ? g.net.stations[s.id] : null;
-      if (draft && (!o || o.x !== s.x || o.y !== s.y || o.type !== s.type || o.size !== s.size || MT.platKey(o) + MT.platForm(o) + (o.xp || '') !== pk)) { dItems.push(it); continue; }
+      if (draft && (!o || o.x !== s.x || o.y !== s.y || o.type !== s.type || o.size !== s.size || MT.platKey(o) + MT.platForm(o) + (o.xp || '') + (o.design||o.finish?hash(JSON.stringify(o.design||o.finish)):'') !== pk)) { dItems.push(it); continue; }
       if (!draft) { base.add(sig); ids.add(s.id); }
       if (prev && !prev.has(s.id)) { it.grow = true; grow.push(it); }
       add(tileKey(s.x, s.y), it);
@@ -462,7 +463,7 @@
     const inSt = d => d < za || d > Lsum - zb;
     const skipSt = i => inSt((F[i - 1].d + F[i].d) / 2);
     const stA = net.stations[seg.a], stB = net.stations[seg.b];
-    const spA = MT.platSpread(stA, fo, seg.line), spB = MT.platSpread(stB, fo, seg.line), hlA = spA ? MT.platHalfOf(stA, fo) : 0, hlB = spB ? MT.platHalfOf(stB, fo) : 0;
+    const spA = MT.platSpread(stA, fo, seg.line), spB = MT.platSpread(stB, fo, seg.line), hlA = spA ? MT.platHalfOf(stA, fo, seg.line) : 0, hlB = spB ? MT.platHalfOf(stB, fo, seg.line) : 0;
     const spD = d => Math.max(spA * MT.platRamp(d, hlA), spB * MT.platRamp(Lsum - d, hlB));
     const sp = i => F[i].spread;
     const mB = new Buf(), dB = new Buf(), uB = new Buf(), sB = new Buf();
@@ -480,7 +481,14 @@
     const band = S.mat === 'brick' ? shade(P.brick, 0.82) : col, par = S.mat === 'brick' ? shade(P.brick, 0.92) : shade(body, 0.96);
     const tracks = function (B, i0, i1, yOf, skip) {
       for (const sd of [-1, 1]) {
-        const oo = function (i) { return sd * (TO + sp(i)); };   // 这条轨道中心的横向位置（米）
+        const oo = function (i) { return sd * (TO + sp(i)) * F[i].side; };   // 这条轨道中心的横向位置（米）
+        // 越行站内侧正线按相同的区段切片铺设，坡道与通过列车共用截面。
+        if(stA.design||stB.design)for(let j=i0;j<i1;j++){
+          if(F[j].pass==null&&F[j+1].pass==null)continue;
+          const first=j;
+          while(j+1<i1&&(F[j+1].pass!=null||F[j+2].pass!=null))j++;
+          railBed(B,F,first,j+1,yOf,()=>sd*TO,P.track);
+        }
         if (tf === 'mono') {   // 跨座式单轨：轨道梁顶面与梁身上部（下部埋在槽底或地面以下）
           sweep(B, F, i0, i1, function (i) { const y = yOf(i), o = oo(i); return [[(o - 0.425) * MW, y], [(o + 0.425) * MW, y], [(o + 0.425) * MW, y - 1.2 * MH], [(o - 0.425) * MW, y - 1.2 * MH]]; }, [[0, 1, P.pad], [1, 2, P.guide], [3, 0, P.guide]], skip);
         } else if (tf === 'apm') {   // 胶轮导轨：两条混凝土走行面，中间一条导向轨
@@ -498,7 +506,7 @@
     // 接触线：每条轨道上方一根（轻轨与有轨电车的架空供电）
     const wires = function (i0, i1, yOf) {
       for (const sd of [-1, 1]) sweep(dB, F, i0, i1, i => {
-        const y = yOf(i) + 5.6 * MH, o = sd * (TO + sp(i)) * MW;
+        const y = yOf(i) + 5.6 * MH, o = sd * (TO + sp(i)) * F[i].side * MW;
         return [[o - 0.055 * MW, y], [o + 0.055 * MW, y], [o, y + 0.10 * MH]];
       }, [[0, 1, P.wire], [0, 2, P.mast], [2, 1, P.wire]]);
     };
@@ -545,7 +553,7 @@
         // 跨座式单轨的高架：两根轨道梁（顶面即走行面，列车骑在梁上），每隔约 22 m 一座 T 形墩，盖梁托住两根梁；水上的低桥同样只露出两根梁
         const bh = 1.5 * MH, beam = shade(body, 0.97), bsoft = shade(body, 0.8);
         mB.al = 0;
-        for (const sd of [-1, 1]) sweep(mB, F, i0, i1, function (i) { const h = Math.max(0, hs[i]) + (k === 'W' ? 0.04 * MH : 0), yb = k === 'W' ? h - bh : Math.max(0, h - bh), o = sd * (TO + sp(i)); return [[(o - 0.425) * MW, h], [(o + 0.425) * MW, h], [(o + 0.425) * MW, yb], [(o - 0.425) * MW, yb]]; }, [[0, 1, deck], [1, 2, beam], [2, 3, bsoft], [3, 0, beam]]);
+        for (const sd of [-1, 1]) sweep(mB, F, i0, i1, function (i) { const h = Math.max(0, hs[i]) + (k === 'W' ? 0.04 * MH : 0), yb = k === 'W' ? h - bh : Math.max(0, h - bh), o = sd * (TO + sp(i)) * F[i].side; return [[(o - 0.425) * MW, h], [(o + 0.425) * MW, h], [(o + 0.425) * MW, yb], [(o - 0.425) * MW, yb]]; }, [[0, 1, deck], [1, 2, beam], [2, 3, bsoft], [3, 0, beam]]);
         if (k === 'R') along(i0, i1, 22 * MW, 11 * MW, function (x, z, ca, sa, h, d) {
           const yb = h - bh; if (yb < 1.6 * MH) return;
           const ch = 1.1 * MH; mB.al = 0;
@@ -663,7 +671,9 @@
     const rec = { rec: function (q, h0, h1, wall, top) { mB.prism(q, h0, h1, wall, top); }, shadowBlur: 0, shadowColor: '' };
     R.paintStationModels(rec, list, N);
     platformDetails(dB, list, N);
+    if (list[0].s.design) designStation(mB, sB, list, N);
     undergroundStation(uB, sB, list, this.N, R);
+    stationExtras(dB,sB,list,C.net,N);
     return { m: mB.out(), d: dB.out(), u: uB.out(), us: sB.out() };
   };
 
@@ -676,7 +686,7 @@
     const pale = N ? [148, 161, 172] : [227, 235, 241], warn = N ? [210, 166, 60] : [244, 191, 65];
     for (const m of list) {
       if (m.t === 'underground') continue;
-      const ly = CM.Metro.platLayout(m.pf, m.tf, m.tcM, false), len = CM.Metro.platHalfOf(m.s, { id: m.tf });
+      const ly = CM.Metro.platLayout(m.pf, m.tf, m.tcM, false, m.width), len = CM.Metro.platHalfOf(m.s, { id: m.tf },m.lid);
       const h = m.t === 'elevated' ? CFG.metro.height.elevated + CM.Metro.tierOffset(m.t, m.tier) : 0;
       const level = h + (m.tf === 'tram' ? .3 : m.tf ? .9 : 1.1) * MH;
       const ca = Math.cos(m.a), sa = Math.sin(m.a);
@@ -684,6 +694,11 @@
         const u = d + (m.al || 0), v = x * MW + (m.off || 0);
         B.box(m.s.x + u * ca - v * sa, m.s.y + u * sa + v * ca, ca, sa, l, w * MW, y0, y1, c);
       };
+      const screen=m.screen;
+      if (screen && !ly.inner) for(const x of ly.edges) {
+        box(0,x,len*.95,.12,level,level+1.12*MH,[116,162,182]);
+        box(0,x,len*.95,.15,level+1.12*MH,level+1.28*MH,m.col);
+      }
       if (!m.tf) {
         for (const x of ly.edges) {
           const side = edgeInward(ly, x);
@@ -697,6 +712,7 @@
             for (const side of [-1, 1]) {
               const e = x + side * hw, col = Math.abs(e) < Math.abs(x) ? m.innerCol : m.col;
               box(0, x + side * hw * .72, len * .72, .2, roof - .55 * MH, roof + .14 * MH, col);
+              if (m.s.design && !screen) continue;
               box(0, e, len * .96, .11, level, level + 1.18 * MH, mixc(col, pale, .68));
               box(0, e, len * .96, .18, level + 1.18 * MH, level + 1.38 * MH, col);
               for (let k = -6; k <= 6; k++) box(len * k / 7, e, .12 * MW, .17, level, level + 1.18 * MH, col);
@@ -728,10 +744,219 @@
     // 扶梯两侧的扶手（线路色细条）
     for (const q of [[a, b], [d, c]]) B.quad(q[0], q[1], [q[1][0], q[1][1] + 1.1 * MH, q[1][2]], [q[0][0], q[0][1] + 1.1 * MH, q[0][2]], shade(col, 0.7));
   }
+  // 各层高度与区间及列车共用一种换算，B1 是站厅层。模型只按线网版本生成。
+  function deckHeight(floor) {
+    if (floor === -1) return CFG.metro.height.underground + 5.4 * MH;
+    if (floor < -1) return CFG.metro.height.underground + CM.Metro.tierOffset('underground', -floor-2) + 1.1 * MH;
+    return floor>0 ? CFG.metro.height.elevated + CM.Metro.tierOffset('elevated', floor-1) + 1.1 * MH : .12 * MH;
+  }
+  // 实体模型只在车站签名变化时构建。附属线路与区间使用相同的带状道床和钢轨材质。
+  function stationExtras(D,U,list,net,N) {
+    const station=list[0].s, plan=station.design||station.finish, MT=CM.Metro;
+    if(!plan)return;
+    for(const m of list){
+      const q=CM.StationDesign.platform(station,m.lid),und=m.t==='underground';
+      if(!m.skin&&!q?.track)continue;
+      const ly=MT.platLayout(m.pf,m.tf,m.tcM,und,m.width);
+      const half=MT.platHalfOf(station,{id:m.tf},m.lid)/MW;
+      const ca=Math.cos(m.a),sa=Math.sin(m.a),buf=und?U:D;
+      const h=CFG.metro.height[m.t]+MT.tierOffset(m.t,m.tier||0);
+      const x0=station.x+ca*m.al-sa*m.off,z0=station.y+sa*m.al+ca*m.off;
+      const at=(d,k)=>[x0+(ca*d-sa*k)*MW,z0+(sa*d+ca*k)*MW];
+      const prism=(x,y,l,w,a,b,c,top)=>buf.box(...at(x,y),ca,sa,l*MW,w*MW,h+a*MH,h+b*MH,c,top);
+      if(m.skin){
+        const ph=und?1.1:m.tf==='tram'? .3:m.tf ? .9 : 1.1;
+        const top=ph+(und?3.45:m.tf?2.4:5.4);
+        for(const [k,w] of ly.plats){
+          for(const sign of [-1,1]){
+            const edge=k+sign*w*.68;
+            prism(0,edge,half*.71,.17,top,top+.11,m.skin.trim,m.skin.light);
+            prism(0,edge,half*.71,.1,ph+.035,ph+.075,m.skin.accent);
+          }
+          for(const d of [-.6,.6])prism(half*d,k,.14,.14,ph,top,m.skin.trim);
+        }
+      }
+      if(!q?.track||q.track==='normal')continue;
+      const P=palette(N),len=CM.StationDesign.trackLength(q),end=q.end===-1?-1:1;
+      const have=new Set();
+      const center=MT.platPt(station,m.lid);
+      const around=MT.segsAt(net,station.id)||Object.values(net.segments);
+      for(const seg of around){
+        if(seg.line!==m.lid||(seg.a!==station.id&&seg.b!==station.id))continue;
+        const pt=MT.adjCtrl(net,seg,station.id);
+        if(pt)have.add((pt[0]-center[0])*ca+(pt[1]-center[1])*sa<0?-1:1);
+      }
+      const rail=(a,k,b,y,stop)=>{
+        const [x,z]=at(a,k),[u,v]=at(b,y),n=Math.hypot(b-a,y-k);
+        const nx=(z-v)/(n*MW),nz=(u-x)/(n*MW);
+        const height=h+(m.t==='surface'? .24:.08)*MH;
+        railBed(buf,[{x,z,nx,nz,al:0,d:0},{x:u,z:v,nx,nz,al:0,d:n*MW}],0,1,()=>height,()=>0,P.track);
+        if(stop){
+          prism(b,y,.55,1.9,.2,1.55,[177,56,47],[255,224,125]);
+          for(const sd of [-1,1])prism(b,y+sd*1.28,.55,.18,.2,1.57,[255,224,125]);
+        }
+      };
+      // 端站区间只到中心。补足背面的半座站及预留站的道床，不重复铺设已有区间。
+      for(const sign of [-1,1])if(!have.has(sign)){
+        const pass=q.track==='passing',extent=half+(pass?len:0);
+        prism(sign*half*.5,0,half*.5,ly.tk+2,-1.15,.01,P.floor);
+        for(const side of [-1,1]){
+          rail(0,side*ly.tk,sign*half,side*ly.tk);
+          if(pass)rail(0,side*ly.inner,sign*extent,side*ly.inner);
+        }
+      }
+      if(q.track==='passing'){
+        for(const sign of [-1,1])if(!have.has(sign)){
+          prism(sign*(half+len*.5),0,len*.5,ly.tk+2,-1.15,.01,P.floor);
+        }
+        CM.RailView.siding(q,ly,half,(a,k,b,y)=>{if(a*b>0&&!have.has(Math.sign(a)))rail(a,k,b,y);});
+      }else{
+        const w=q.track==='tail'?ly.tk+2:Math.max(ly.tk,4.8)+2;
+        prism(end*(half+len*.5),0,len*.5,w,-1.24,.02,P.floor);
+        if(m.t==='elevated')for(let d=16;d<len;d+=30)prism(end*(half+d),0,1,1,-h/MH,-1.15,P.conc);
+        CM.RailView.siding(q,ly,half,(a,k,b,y,stop,outer)=>{if(!outer||!have.has(end))rail(a,k,b,y,stop);});
+      }
+    }
+    if(!plan.decor?.length)return;
+    // 地面站台的顶面高于街道。摆在站台上的长椅、花箱等从站台面起算。
+    function baseHeight(e){
+      for(const m of list){
+        const q=CM.StationDesign.platform(station,m.lid);
+        if((q?.floor??(m.t==='surface'?0:m.t==='elevated'?1+m.tier:-2-m.tier))!==e.floor)continue;
+        const c=Math.cos(m.a),s=Math.sin(m.a);
+        if(Math.abs((e.x*c+e.y*s)*MW-m.al)>MT.platHalfOf(station,{id:m.tf},m.lid))continue;
+        const lateral=e.y*c-e.x*s-m.off/MW,und=m.t==='underground';
+        const ly=MT.platLayout(m.pf,m.tf,m.tcM,und,m.width);
+        if(ly.plats.some(([x,r])=>Math.abs(x-lateral)<=r)){
+          const ph=und?1.1:m.tf==='tram'? .3:m.tf? .9:1.1;
+          return CFG.metro.height[m.t]+MT.tierOffset(m.t,m.tier||0)+ph*MH;
+        }
+      }
+      return deckHeight(e.floor);
+    }
+    const pal=CM.StationDesign.palette(plan,net.lines[list[0].lid]?.color);
+    for(const e of plan.decor){
+      const a=e.angle||0,c=Math.cos(a),s=Math.sin(a),h=baseHeight(e),buf=e.floor<0?U:D;
+      CM.RailView.ornament(e,pal,(x,y,z,l,w,d,col,turn=0)=>{
+        const X=station.x+(e.x+c*x-s*y)*MW,Z=station.y+(e.y+s*x+c*y)*MW;
+        const tint=CM.U.hex2rgb(col),light=col===pal.light;
+        buf.box(X,Z,Math.cos(a+turn),Math.sin(a+turn),l*MW,w*MW,h+z*MH,h+(z+d)*MH,shade(tint,N&&!light ? .68 : 1));
+      });
+    }
+  }
+  function designStation(B,U,list,N) {
+    const first=list[0], s=first.s, plan=s.design;
+    if (!plan) return;
+    const hall=deckHeight(plan.hall), angle=first.a, ca=Math.cos(angle), sa=Math.sin(angle);
+    const light=first.skin?shade(first.skin.base,N ? .68 : 1):N?[171,187,206]:[224,232,239], slab=first.skin?.trim||(N?[95,110,124]:[174,191,204]);
+    const blue=first.skin?.accent||(N?[93,190,193]:[43,146,148]), glass=N?[69,121,157]:[114,177,202];
+    const at=p=>[s.x+p.x*MW,s.y+p.y*MW];
+    const buffer=h=>h<0?U:B;
+    const prism=(buf,x,z,a,l,w,y0,y1,c,top)=>buf.box(x,z,Math.cos(a),Math.sin(a),l*MW,w*MW,y0,y1,c,top);
+    const pad=({S:22,M:32,L:44,XL:56})[plan.size]||32;
+    const passage=(ax,az,bx,bz,y,width)=>{
+      const dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);
+      if (L<.002) return;
+      const buf=buffer(y);
+      buf.box((ax+bx)*.5,(az+bz)*.5,dx/L,dz/L,L*.5,width*MW,y-.42*MH,y,slab,light);
+      for (const sd of [-1,1]) {
+        const offset=sd*width*MW;
+        buf.box((ax+bx)*.5-dz/L*offset,(az+bz)*.5+dx/L*offset,dx/L,dz/L,L*.5,.14*MW,y,y+.9*MH,slab);
+      }
+    };
+    const link=(x,z,w)=>{
+      const along=Math.max(-pad*MW,Math.min(pad*MW,(x-s.x)*ca+(z-s.y)*sa));
+      passage(s.x+ca*along,s.y+sa*along,x,z,hall,w);
+    };
+    // 同层厅沿站台侧边布置，避免整块楼板遮挡列车。
+    if (!plan.platforms.some(p=>p.floor===plan.hall)){
+      const b=buffer(hall);
+      prism(b,s.x,s.y,angle,pad,12.8,hall-.65*MH,hall,slab,light);
+      for (const sd of [-1,1]) {
+        const x=s.x-sa*sd*12.5*MW,z=s.y+ca*sd*12.5*MW;
+        prism(b,x,z,angle,pad,.22,hall,hall+1.1*MH,blue);
+        for(const k of [-.8,.8])prism(b,x+ca*k*pad*MW,z+sa*k*pad*MW,angle,.45,.45,hall,hall+3*MH,slab);
+      }
+    }
+    for(const e of plan.exits){
+      const [x,z]=at(e),a=e.angle||0,dx=Math.cos(a)*.026,dz=Math.sin(a)*.026;
+      link(x-dx,z-dz,2.65);
+      if(plan.hall!==0)ramp(buffer(hall),x-dx,z-dz,hall,x+dx,z+dz,0,.01,light);
+      prism(B,x+dx,z+dz,a,.54,6.1,4.35*MH,5.25*MH,first.col,blue);
+    }
+    for(const e of plan.facilities){
+      if(e.kind==='screen')continue;
+      let [x,z]=at(e);
+      const n=e.count||1,h=deckHeight(e.floor),lo=Math.min(h,hall),hi=Math.max(h,hall),buf=buffer(h);
+      const onDeck=e.kind==='stairs'||e.kind==='escalator'||e.kind==='lift';
+      const half=Math.min(5.6,.64*n+.45);
+      let a=angle;
+      if(onDeck){
+        // 近轨的井道移到最近站台面上，避让列车。远离站台的独立井道保留设计位置。
+        let best=Infinity,hit=null;
+        for(const m of list){
+          const def=CM.StationDesign.platform(s,m.lid);
+          if(!def||def.floor!==e.floor)continue;
+          const u=Math.cos(m.a),v=Math.sin(m.a),al=(x-s.x)*u+(z-s.y)*v-(m.al||0),sd=(z-s.y)*u-(x-s.x)*v-m.off;
+          const ly=CM.Metro.platLayout(m.pf,m.tf,m.tcM,m.t==='underground',m.width);
+          if(Math.abs(al)>CM.Metro.platHalfOf(s,{id:m.tf},m.lid)||Math.abs(sd)>(ly.out+2)*MW)continue;
+          for(const [c,hw] of ly.plats) {
+            const d=c*MW-sd;
+            if(Math.abs(d)>=best)continue;
+            best=Math.abs(d); hit={x:x-v*d,z:z+u*d,a:m.a,w:Math.min(half,hw*.82)};
+          }
+        }
+        if(hit){x=hit.x;z=hit.z;a=hit.a;}
+        const wid=hit?.w||half;
+        const u=Math.cos(a),v=Math.sin(a);
+        if(e.kind==='lift'){
+          prism(buffer(lo),x,z,a,1.95,wid,lo,hi+3.15*MH,glass,slab);
+          for(const d of [-1,1])prism(buffer(lo),x-v*d*wid*MW,z+u*d*wid*MW,a,2,.12,lo,hi+3.15*MH,slab);
+          link(x,z,wid+.7);
+        }else{
+          const dx=u*.022,dz=v*.022;
+          ramp(buffer(lo),x-dx,z-dz,h,x+dx,z+dz,hall,wid*MW,e.kind==='stairs'?light:blue);
+          link(x+dx,z+dz,wid+.7);
+          for(const k of [-.6,-.2,.2,.6]){
+            const y=h+(hall-h)*(k+1)*.5;
+            prism(buffer(y),x+k*dx,z+k*dz,a,.13,wid,y,y+.14*MH,slab);
+          }
+        }
+      } else if(e.kind==='gate') {
+        for(let j=0;j<=n;j++){
+          const d=(j-n/2)*1.52*MW;
+          prism(buf,x-sa*d,z+ca*d,a,1.1,.26,h,h+1.14*MH,slab,blue);
+        }
+        link(x,z,Math.min(5,n*.85));
+      } else {
+        const shop=e.kind==='shop',l=shop?4.5:10,w=shop?3:7;
+        if(!shop&&e.floor!==plan.hall){
+          prism(buffer(lo),x,z,a,1.75,1.65,lo,hi,glass);
+        }
+        link(x,z,2.6);
+        prism(buf,x,z,a,l,w,h-.35*MH,h,slab,light);
+        if(shop){
+          prism(buf,x,z,a,l,w,h,h+3.1*MH,[205,136,72],light);
+          prism(buf,x-sa*w*MW,z+ca*w*MW,a,l,.1,h+.4*MH,h+2.4*MH,glass);
+        }else for(const d of [-1,1])prism(buf,x-sa*d*w*MW,z+ca*d*w*MW,a,l,.22,h,h+1.1*MH,blue);
+      }
+    }
+    for(const t of plan.transfers)if(t.kind==='direct'){
+      const a=plan.platforms.find(p=>p.lid===t.a), b=plan.platforms.find(p=>p.lid===t.b);
+      if(!a||!b)continue;
+      const [x,z]=at(a),[u,v]=at(b),ha=deckHeight(a.floor),hb=deckHeight(b.floor);
+      if(ha===hb)passage(x,z,u,v,ha,2.1);
+      else if(Math.hypot(u-x,v-z)<.008)prism(buffer(Math.min(ha,hb)),x,z,a.angle,2,1.6,Math.min(ha,hb),Math.max(ha,hb),glass);
+      else ramp(buffer(Math.min(ha,hb)),x,z,ha,u,v,hb,2*MW,blue);
+    }
+  }
+  // 站内行人沿相同的标高行走。
+  Metro3D.deckHeight=deckHeight;
   function undergroundStation(uB, sB, list, N, R) {
     // 换乘站分层（v3.4）：相交的线路上下错开（metro.js M.depthTiers，后修的更深），只有最浅一层的站台上方有站厅；
     // 深层站台保留本线扶梯。同向站台默认各自独立，显式配对才共享双岛。
-    const hh0 = CFG.metro.height.underground, floor = N ? [92, 98, 110] : [214, 212, 204], plat = N ? [118, 122, 132] : [226, 222, 212], hall = N ? [104, 110, 122] : [232, 230, 224];
+    const skin=list[0].skin;
+    const hh0 = CFG.metro.height.underground, floor = skin?skin.trim:N ? [92, 98, 110] : [214, 212, 204], plat = skin?shade(skin.base,N ? .62 : 1):N ? [118, 122, 132] : [226, 222, 212], hall = skin?shade(skin.base,N ? .72 : 1):N ? [104, 110, 122] : [232, 230, 224];
     const PL = 1.1 * MH, ul = list.filter(function (m) { return m.t === 'underground'; });
     if (!ul.length) return;
     const interchange = list.length > 1 || !!ul[0].s.xp;
@@ -741,15 +966,21 @@
     const net = R && R.game ? R.game.net : null, lines = net && net.stations[s0.id] ? CM.Metro.stationLines(net, s0.id) : [];
     const ents = R && R.stationEntrances && net && net.stations[s0.id] ? R.stationEntrances(net, net.stations[s0.id], lines) : [];
     for (const m of ul) {
-      const len = CM.Metro.platHalfOf(m.s, { id: m.tf }), ca = Math.cos(m.a), sa = Math.sin(m.a), off = m.off || 0, al = m.al || 0, cx = m.s.x + ca * al - sa * off, cz = m.s.y + sa * al + ca * off;
+      const len = CM.Metro.platHalfOf(m.s, { id: m.tf },m.lid), ca = Math.cos(m.a), sa = Math.sin(m.a), off = m.off || 0, al = m.al || 0, cx = m.s.x + ca * al - sa * off, cz = m.s.y + sa * al + ca * off;
       const at = function (al, sd) { return [cx + ca * al - sa * sd, cz + sa * al + ca * sd]; }, col = m.col, glass = mixc(col, [255, 255, 255], 0.45), hh = depthOf(m), top = (m.tier || 0) === topTier;
       // 站台按站台形式（v3.9，Metro.platLayout）：岛式为中间一座站台、轨道在两侧（列车在站内向外分开），侧式为两侧站台，一岛两侧为三座站台；屏蔽门立在每处临轨边缘
-      const LY = CM.Metro.platLayout(m.pf, m.tf, m.tcM, true), hwS = Math.max(0.046, (LY.out + 1.5) * MW);
+      const LY = CM.Metro.platLayout(m.pf, m.tf, m.tcM, true, m.width), hwS = Math.max(0.046, (LY.out + 1.5) * MW);
       // 站台层：外壳、楼板、站台与屏蔽门（门楣为线路色）
       uB.box(cx, cz, ca, sa, len, hwS, hh - 1.2 * MH, hh + 4.8 * MH, mixc(col, [255, 255, 255], 0.55));
       sB.box(cx, cz, ca, sa, len, hwS, hh - 1.3 * MH, hh - 1.1 * MH, floor);
       for (const q of LY.plats) { const p = at(0, q[0] * MW); sB.box(p[0], p[1], ca, sa, len * 0.97, q[1] * MW, hh - 1.1 * MH, hh + PL, plat, shade(plat, 1.04)); }
+      const screen=!m.s.design || m.screen;
       for (const x of LY.edges) {
+        if (!screen) {
+          const p=at(0,(x+edgeInward(LY,x)*.55)*MW);
+          sB.box(p[0],p[1],ca,sa,len*.95,.22*MW,hh+PL,hh+PL+.04*MH,[246,190,75]);
+          continue;
+        }
         const d = edgeInward(LY, x), g = at(0, (x - d * .05) * MW);
         const lineCol = LY.inner && Math.abs(x) < LY.plats[1][0] ? m.innerCol : col;   // 门在站台边缘略向轨道一侧
         sB.box(g[0], g[1], ca, sa, len * 0.95, 0.0007, hh + PL, hh + PL + 2.1 * MH, LY.inner ? mixc(lineCol, plat, .68) : glass);
@@ -762,6 +993,7 @@
         sB.box(p[0], p[1], ca, sa, len * .95, .22 * MW, hh + PL, hh + PL + .04 * MH, [246, 190, 75]);
       }
       // 扶梯：侧式、一岛两侧在两侧站台上，岛式在岛上并排两部。最浅一层：两端各一组扶梯上站厅；深层：在两线相交处的扶梯上到上层站台
+      if (m.s.design) continue;
       const rx = m.pf === 'island' ? [-LY.plats[0][1] * 0.45, LY.plats[0][1] * 0.45] : LY.plats.filter(function (q) { return q[0]; }).map(function (q) { return q[0]; });
       for (const x of rx) {
         const sd = x < 0 ? -1 : 1, lat = x * MW;
@@ -816,8 +1048,14 @@
       if (C) C.stations.forEach(function (s, i) {
         if (!C.serviced[i]) return;
         const st = net.stations[s.id]; if (!st) return;
-        if (st.type === 'underground' && R.stationEntrances) { for (const q of R.stationEntrances(net, st, CM.Metro.stationLines(net, s.id))) { pos.push(q.x, 0.02, q.y); col.push(1, 0.78, 0.46); } }
-        else { pos.push(s.x, 0.03, s.y); col.push(0.95, 0.85, 0.62); }
+        const plan=st.design||st.finish, lit=plan?.style&&CM.StationDesign.palette(plan).light;
+        const glow=lit?U.hex2rgb(lit).map(x=>x/255):null;
+        if(plan?.decor)for(const e of plan.decor)if(e.kind==='lamp'&&e.floor>=0){
+          pos.push(s.x+e.x*MW,deckHeight(e.floor)+4.26*MH,s.y+e.y*MW);
+          col.push(...(glow||[1,.89,.64]));
+        }
+        if ((st.design || st.type === 'underground') && R.stationEntrances) { for (const q of R.stationEntrances(net, st, CM.Metro.stationLines(net, s.id))) { pos.push(q.x, 0.02, q.y); col.push(...(glow||[1, 0.78, 0.46])); } }
+        else { pos.push(s.x, 0.03, s.y); col.push(...(glow||[0.95, 0.85, 0.62])); }
       });
       if (this.eg) { this.eg.removeFromParent(); this.eg.geometry.dispose(); }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));

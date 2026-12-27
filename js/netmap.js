@@ -509,7 +509,7 @@
     let out = '<g class="nm-x nm-platforms" data-st="' + s.id + '" data-lines="' + lines.join(' ') + '"><title>' + U.esc(tip) + '</title>';
     for (const p of CM.Renderer.platformsOf(net, s, lines)) {
       const ca = Math.cos(p.a), sa = Math.sin(p.a), x = s.x + ca * p.al - sa * p.off, y = s.y + sa * p.al + ca * p.off;
-      const len = M.platHalfOf(s, CM.R.lineFormOf(p.lid, net));
+      const len = M.platHalfOf(s, CM.R.lineFormOf(p.lid, net), p.lid);
       const q = base(x, y), end = base(x + ca * len, y + sa * len);
       if (p.lane) {
         const origin = base(...M.platPt(s, p.lid));

@@ -7,7 +7,7 @@
     version: 2,
     sizes: { streets: 4, rail: 4, water: 16, waterLines: 16, parks: 16, reserves: 16, woods: 16 },
     get: G => loaded.get(G),
-    forget: G => { loaded.delete(G); jobs.delete(G); }
+    forget: G => { loaded.delete(G); jobs.get(G)?.controller.abort(); jobs.delete(G); }
   };
   Tiles.signature = function (m) {
     const p = m.geo.proj;
@@ -71,24 +71,31 @@
     const source = m && Tiles.sources[m.id];
     if (!source || !m.geo || loaded.has(m.geo) || !globalThis.crypto?.subtle || typeof fetch !== 'function' || typeof AbortController !== 'function' || !/^https?:$/.test(globalThis.location?.protocol)) return Promise.resolve();
     const G = m.geo;
-    if (jobs.has(G)) return jobs.get(G);
-    const job = (async function () {
-      const ctl = new AbortController();
+    if (jobs.has(G)) return jobs.get(G).promise;
+    const job = { controller: new AbortController() };
+    jobs.set(G, job);
+    job.promise = (async function () {
+      const ctl = job.controller;
       const timer = setTimeout(() => ctl.abort(), 2500);
       try {
         const r = await fetch(source.file + '?v=' + source.geo.slice(0, 12), { signal: ctl.signal });
         if (!r.ok) throw Error(String(r.status));
-        const index = await Tiles.decode(m, await r.arrayBuffer());
+        if (jobs.get(G) !== job) return;
+        const bytes = await r.arrayBuffer();
+        if (jobs.get(G) !== job) return;
+        const index = await Tiles.decode(m, bytes);
         if (jobs.get(G) === job) {
           if (G.roads && G.roads.length !== index.counts.roads) return;
           loaded.set(G, index);
           if (CM.GEO === G && G.water && CM.Geo?.ready) CM.Geo.init();
         }
       } catch (err) {
-        console.warn('使用原始地图数据', m.id, err);
-      } finally { clearTimeout(timer); }
+        if (jobs.get(G) === job) console.warn('使用原始地图数据', m.id, err);
+      } finally {
+        clearTimeout(timer);
+        if (jobs.get(G) === job) jobs.delete(G);
+      }
     })();
-    jobs.set(G, job);
-    return job;
+    return job.promise;
   };
 })(window.CM);

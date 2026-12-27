@@ -18,13 +18,13 @@ const drain = it => { while (!it.next().done) {} };
 CM.useMap('tutorial');
 const g = CM.Game.create({ mode: 'free', tutorial: true, seed: 20000101 });
 assert.equal(SP.enabled(g), false);
-g.tutorial = null;
+g.tutorial = null; g.noTasks = false; CM.DATA.tutorial = false;
 CM.DATA.fictional = CM.DATA.noDynTasks = false;
 CM.CFG.growth = { ...CM.CFG.growth, histEnd: 1999 };
 g.econ.mode = 'challenge';
 g.tasks.nextDyn = g.ym() + 200;
 g.tasks.offerMonthly = () => [];
-g.econ.funds = 1e7;
+g.econ.income("reward",1e7-g.econ.funds);
 
 let point;
 for (let y = 5; y < 30 && !point; y += 2) for (let x = 5; x < 34 && !point; x += 2) {
@@ -61,10 +61,11 @@ assert.equal(Fac.active(Fac.byId(e.fac.id), 2000, g.city), false);
 const ready = g.model.trafficReady, monthOffers = g.tasks.offerMonthly;
 g.model.trafficReady = () => true;
 g.tasks.monthly(g);
-assert.equal(g.tasks.active.filter(t => t.plan === e.id).length, 1);
+assert.equal(g.tasks.development.stories.filter(t => t.source?.plan === e.id).length, 1);
 assert.equal(e.task.st, 'on');
+assert.ok(!g.tasks.active.some(t => t.plan === e.id), 'Optional city stories do not impose an active challenge');
 g.tasks.monthly(g);
-assert.equal(g.tasks.active.filter(t => t.plan === e.id).length, 1);
+assert.equal(g.tasks.development.stories.filter(t => t.source?.plan === e.id).length, 1);
 g.model.trafficReady = ready;
 
 const checkpoint = g.settlementCheckpoint(true), initialFunds = g.econ.funds;
@@ -94,10 +95,10 @@ SP.attach(g);
 g.tasks.offerMonthly = monthOffers;
 let share = .75;
 Object.assign(g.model, {
-  trafficReady: () => true, trafficVerified: () => true, facIndex: () => 0,
+  trafficReady: () => true, reviewComplete: () => true, dailyStale: false, lagWe: false, facIndex: () => 0,
   facStats: () => ({ inn: 40000, out: 40000, innM: 40000 * share, outM: 40000 * share }),
 });
-const t = g.tasks.active.find(t => t.plan === 'e2');
+const t = g.tasks.development.stories.find(t => t.source?.plan === 'e2')?.source;
 assert.ok(t);
 advanceMonth(4); SP.month(g, 2000, 4);
 assert.equal(Fac.active(Fac.byId('plan-e2'), g.year(), g.city), true);
@@ -110,7 +111,7 @@ assert.equal(t.best, undefined, 'A discounted month does not count');
 advanceMonth(5); share = .4;
 g.econ.fare = { mode: 'flat', flat: Math.max(1, t.fare0) };
 g.tasks.monthly(g);
-assert.equal(t.status, 'done');
+assert.equal(g.tasks.development.history.filter(h => h.id === t.id && h.status === 'done').length, 1);
 assert.equal(t.best, .4);
 advanceMonth(6); SP.month(g, 2000, 6);
 assert.equal(g.plan.items[1].share, .4);

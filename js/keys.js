@@ -46,7 +46,7 @@
     ['view.grid', '网格', 'view', ['KeyG']],
     ['view.gridSnap', '网格吸附', 'view', ['Shift+KeyG']],
     ['ui.search', '搜索', 'ui', ['Ctrl+KeyF', 'Slash']],
-    ['ui.tasks', '任务', 'ui', ['KeyJ']],
+    ['ui.tasks', '城市发展', 'ui', ['KeyJ']],
     ['ui.stats', '城市统计', 'ui', ['KeyI']],
     ['ui.save', '保存进度', 'ui', ['Ctrl+KeyS']],
     ['ui.theme', '浅色 / 深色模式', 'ui', ['KeyL']],

@@ -38,7 +38,7 @@
   const southStation = function () { for (const n of nets()) for (const id in n.stations) if (inSouth(n.stations[id])) { const s = n.stations[id]; return { x: s.x, y: s.y }; } return place('南岸'); };
   const midStation = function () { for (const lid in g.net.lines) { const ss = lineStations(g.net, lid); if (ss.length) { const s = ss[Math.floor(ss.length / 2)]; return { x: s.x, y: s.y }; } } return null; };
   // 「点左下的图层」：已开着别的图层时说明要换一个（v2.3 玩家实测：开错图层后不知道该先关掉还是重新选）
-  const layerAsk = function (want) { return function () { return ui.layer !== 'none' && ui.layer !== want ? '现在开着别的图层：点左下的「图层」换一个' : '点左下的「图层」'; }; };
+  const layerAsk = function (want) { return function () { return ui.layer !== 'none' && ui.layer !== want ? '点左下的「图层」重新选择' : '点左下的「图层」'; }; };
   // 设施小课要点的圆点：青湾已开放的火车站或医院（没有时取第一个设施）
   const confirmBtn = function () { return g.draft ? ui.draftbar.querySelector('.btn.primary') : null; };
   const regionIdx = function (id) { return g.city.regions.findIndex(function (r) { return r.id === id; }); };
@@ -125,7 +125,7 @@
       enter: function () { if (!g.tutorial.base) g.tutorial.base = baseline(); ctx.at = performance.now(); } },
     { id: 'look', main: true, ch: '修第一条线', title: '找出最缺地铁的地方',
       body: '「地铁服务缺口」图层越红，出行需求越大、走路 15 分钟内又没有车站：南岸住得密，老城上班的人多，两边都是红的。',
-      hint: '「住宅与就业」图层能分开看住在哪、在哪上班。双指捏合缩放，拖动指南针调整视角。电脑上也能滚轮缩放、右键拖动。',
+      hint: '「住宅与就业」图层能分开看住在哪、在哪上班。双指捏合缩放，双指旋转可调整 3D 视角。电脑上也能滚轮缩放、右键拖动。',
       hl: twoEnds,
       enter: function () { const p = place('钟楼'), q = place('南岸'); ui.fitBox(Math.min(p.x, q.x) - 6, p.y - 4, Math.max(p.x, q.x) + 6, q.y + 4, 22); },
       sub: [
@@ -222,7 +222,7 @@
       ] },
     { id: 'flow', main: true, ch: '读懂城市', title: '看车站客流与拥挤',
       body: '「车站客流」图层标出哪些站最忙。点开车站能看到客流、负荷和解决办法。',
-      hint: '线路或车站持续过载时，打开「任务 → 待办」，可以自动处理或定位到现场。',
+      hint: '线路或车站持续过载时，打开「城市发展 → 待办」，可以自动处理或定位到现场。',
       check: function () { return ui.layer === 'station' && ui.topIs(['station', 'line']); },
       sub: [
         PICK,
@@ -260,12 +260,12 @@
         { t: '点右下角的「地铁芯」', el: function () { return ui.opsDock; }, done: function () { return !!ui.opsApp; } },
         { t: '点「票价管理」，看看票价怎么调', el: function () { return opsEl('.mc-nav[data-v="fare"]'); } },
       ] },
-    { id: 'tasks', main: true, ch: '学会经营', title: '任务与政府合同',
-      body: '经营挑战里，政府会发布任务和招标项目。任务可能同时考核多项条件，合同则按建设进度与运营表现支付。',
-      hint: '任务详情都有「怎么做」；不会时打开「菜单 → 新手指南」。',
+    { id: 'tasks', main: true, ch: '学会经营', title: '城市发展与政府委托',
+      body: '城市地图中可以自选规划区域，回应市民需求，体验城市故事。普通目标不设违约惩罚。',
+      hint: '经营挑战里可主动接受委托。先看清期限和风险，再决定是否签约。',
       enter: function () { if (ui.opsApp) ui.opsApp.close(); },
       check: function () { return ui.topIs(['tasks']); },
-      sub: [{ t: '点顶栏的「任务」', el: function () { return ui.hbtns && ui.hbtns.tasks; } }] },
+      sub: [{ t: '点顶栏的「城市发展」', el: function () { return ui.hbtns && ui.hbtns.tasks; } }] },
     { id: 'follow', ext: true, title: '跟随一列列车',
       body: '跟着列车逛逛青湾。站牌会显示列车位置、下一站和可换乘线路，点左右箭头可以换一列车。',
       hint: '点「退出」或按 Esc 结束跟随。列车在 06:00–24:00 运行。',
@@ -312,7 +312,7 @@
     if (target === t) return;
     if (target) target.classList.remove('coach-target');
     target = t || null;
-    if (target) { target.classList.add('coach-target'); if (target.closest('.mc-content')) target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    if (target) { target.classList.add('coach-target'); if (target.closest('#dock')) target.scrollIntoView({block:'nearest'}); else if (target.closest('.mc-content')) target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   }
   function applyHL(st) {
     const R = ui.R;

@@ -2,9 +2,9 @@
 // 全局参数。PRD 中标注"待确认"的数值在此给出可调整的默认值（DEFAULT），评审确认后只需修改本文件。
 (function (CM) {
   CM.CFG = {
-    GAME_VERSION: '3.6.0',
-    TRAFFIC_MODEL: 9,      // 道路等灯、出行选择、接驳及远郊求解。
-    RULES_REVISION: 31,    // 北京、上海、台北、纽约、巴黎与悉尼扩图。
+    GAME_VERSION: '3.7.0',
+    TRAFFIC_MODEL: 10,    // 职住分布、分时出行、多方式接驳及新站客流培育。
+    RULES_REVISION: 33,    // 交通升级后保护经营及在途目标。
     SAVE_FORMAT: 'city-metro-save',
     SAVE_VERSION: 2,
     SAVE_MIN_VERSION: 2,   // 1.1 起地图改为真实地理，旧版存档的城市数据与之不兼容
@@ -259,9 +259,7 @@
       negMonthsLimit: 24,       // 连续负余额月数上限 DEFAULT
       satFail: 25, satFailMonths: 12,
       startSat: 60,
-      failGrantFactor: 0.85, failGrantMonths: 12, failSat: -6,
-      failDynGrantFactor: 0.92, failDynMonths: 6, failDynSat: -3,   // 动态任务未完成（v2.3 平衡）：较历史任务轻
-      grantModFloor: 0.7,   // 多项任务未完成叠加时拨款系数的下限（v2.3 由 0.6 提高）
+      grantModFloor: 0.7,   // 合同等多项拨款修正叠加时的系数下限
     },
 
     growth: {
@@ -278,10 +276,8 @@
     },
 
     // 地铁对城市的反作用（v2.3 玩家反馈，各地图通用，不随地图替换）
-    // habit 出行习惯：车站开通后，周边居民的出行习惯在约 years 年内逐步转向地铁——对地铁的偏好最多相当于 asc 分钟；
-    // 留下的非地铁出行里最多 carLite 改为步行、公交接驳等，不再开车上路。两端都在成熟车站周边时取满值，一端时取一半；
-    // 随每月的交通求解一起更新，不额外计算
-    habit: { years: 4, asc: 8, carLite: 0.15 },
+    // 站点客流随开通时间增长，成熟后只保留少量习惯偏好。步行和骑行直接分配，不再重复扣除车流。
+    habit: { years: 3, asc: 3, carLite: 0 },
     // metroLed 地铁带动发展：每座运营车站对半径 radius 格内产生吸引，强度 = base + 每多一条线 xfer + 客流（flowFull 人次/日取满）flow
     // + 车站商业开发 tod[等级]，开通后约 years 年形成。线网成熟度按地铁覆盖比例（cov0 起、cov1 满）：成熟度越高，车站吸引的权重
     // 越大（wMin → 1），历史阶段预设的片区增长权重越弱（flatten），车站周边可容纳的人口 / 岗位也提高（capR / capJ）。只重新分配增长，不改变全城总量

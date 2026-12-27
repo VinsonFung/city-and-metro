@@ -83,6 +83,7 @@ assert.equal(g.econ.ledger[0].days, C.U.daysInMonth(y, m));
 assert.equal(g.clock.d, 1);
 assert.equal(g.econ.cur.days, 0);
 assert.ok(g.econ.cur.grant > 0 && g.speed === 1);
+assert.ok(C.Economy.isConsistent(g.econ));
 console.log('PASS normal clock retries both daily and monthly charges while preserving speed and save safety');
 
 const paused = makeGame();
@@ -114,7 +115,7 @@ assert.doesNotThrow(() => paused.serialize());
 console.log('PASS pausing during a monthly settlement survives the automatic retry and preserves a complete save');
 
 const loss = makeGame();
-loss.econ.funds = -1e9;
+loss.econ.spend('ops', loss.econ.funds + 1e9);
 let failed, report;
 loss.on('failed', result => { failed = result; });
 loss.on('jumpDone', result => { report = result; });
@@ -229,6 +230,7 @@ for (let i = 0; second.jumping && i < 5000; i++) second.stepJump();
 assert.equal(second.settlementError, undefined);
 assert.equal(second.ym(), restored.ym() + 1);
 assert.equal(second.econ.ledger.length, 2);
+assert.ok(C.Economy.isConsistent(restored.econ));
 console.log('PASS a closed legacy opening restores the missing month and grant once and advances normally');
 
 // A year jump may group minor refreshes, but it must still post every monthly grant.
@@ -251,4 +253,5 @@ assert.ok(annual.econ.ledger.every(m => Number.isFinite(m.fare) && Number.isFini
 assert.ok(annual.model.trafficReady());
 assert.ok(solves.includes('wd') && solves.length < 12);
 assert.equal(solves.at(-1), 'full');
+assert.ok(C.Economy.isConsistent(annual.econ));
 console.log('PASS 12-month jump groups traffic refreshes, finishes all periods and posts every grant');

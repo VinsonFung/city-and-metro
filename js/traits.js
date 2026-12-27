@@ -132,6 +132,7 @@
     kr: { name: '政府投资与民间投资', from: 1999, note: '参照首尔地铁由首尔市与中央政府出资建设、1999 年起按民间投资法以特许经营建设 9 号线与新盆唐线的做法' },
     sg: { name: '政府投资与特许运营', from: 1987, note: '参照新加坡政府出资建设、运营商持牌经营地铁的做法' },
     cn: { name: 'PPP 特许经营', from: 2002, note: '参照中国内地 2000 年代起的地铁 PPP 与特许经营' },
+    mo: { name: '政府投资与委托运营', from: 2005, note: '参照澳门轻轨由特区政府出资建设、委托运营公司营运，珠海以政府与社会资本合作建设轨道交通的做法' },
     hk: { name: '铁路＋物业', from: 1980, note: '参照香港以沿线物业开发收益支持铁路建设的做法' },
     tw: { name: '联合开发与 BOT', from: 1990, note: '参照台北捷运的联合开发与 BOT' },
     fr: { name: '特许经营', from: 1900, note: '参照巴黎市建设隧道、由运营公司特许经营地铁的做法' },
@@ -141,7 +142,7 @@
 
   const LIB = {
     dualCity: { mod: 'hub', name: '一图两城',
-      effect: () => '两城共用一个资金账户。地铁跨市直通，只收一次票款。两城各按自己的人口和岗位曲线发展，跨城出行比同城少。',
+      effect: () => CM.DATA.juris?.ports?.length ? '两座城市共用一个资金账户，造价、运营费和票价按所在城市；两城的地铁不设边界，线路可以随意跨城、列车直通，车站与换乘不分城，跨城出行只付一次票款；跨城出行比同城少，随通关政策起落' : '两城共用一个资金账户。地铁跨市直通，只收一次票款。两城各按自己的人口和岗位曲线发展，跨城出行比同城少。',
       needs: (t, D) => hasData(D.juris?.open && D.juris.list?.length === 2 && (D.regions || []).some(r => r.juris), '没有两座城市的片区') },
     conserve: { mod: 'plan', name: '历史城区',
       effect: function (t, c) { const T = TIER.conserve[lv(t)]; return '只能走地下；隧道 ×' + num(T.tunnel) + '，车站 ×' + num(T.station) + '，拆迁 ×' + num(T.demolish); },
@@ -459,6 +460,7 @@
   const stopsOf = function (t) {
     const label = t.label || LIB[t.use].name, one = function (d, sub) { return { y: d.y, m: d.m || 1, label: label, sub: sub || '', use: t.use, t: t }; };
     if (t.frontier) return [one({ y: t.frontier.from }, '开放跨城接驳')].concat(t.on ? [one(t.on, t.on.title)] : []);
+    if (t.use === 'dualCity') return ((CM.DATA.juris && CM.DATA.juris.ports) || []).filter(function (p) { return p.y0; }).map(function (p) { const y = Array.isArray(p.y0) ? p.y0 : [p.y0, 1]; return one({ y: y[0], m: y[1] }, p.name + '开通'); });
     if (t.use === 'foresight') return [one({ y: t.ym[0], m: t.ym[1] })];
     if (t.use === 'megaEvent' && t.bid) return [one(t.bid, '获主办权'), one({ y: t.open[0], m: t.open[1] }, '开幕')];
     if (t.use === 'war' && t.events) return t.events.map(function (e) { return one(e); });

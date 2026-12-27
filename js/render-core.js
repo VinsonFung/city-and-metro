@@ -2,6 +2,64 @@
 // 城市画面共用的尺寸策略、生成预算和绘制统计。模拟与鼠标坐标始终使用原来的单位。
 (function (CM) {
 
+
+  // 按实际帧间隔和上一帧主线程余量调度，不改变游戏时钟、求解精度和玩家画质设置。
+  class FrameBudget {
+    constructor() {
+      const nav = globalThis.navigator || {};
+      this.touch = !!globalThis.matchMedia?.('(pointer: coarse)').matches || nav.maxTouchPoints > 0;
+      this.small = this.touch && (nav.deviceMemory <= 4 || nav.hardwareConcurrency <= 4);
+      this.reset();
+    }
+    reset() {
+      this.period = 1000/60;
+      this.samples = this.busy = this.spare = this.last = 0;
+      this.pressure = 0;
+      this.active = false;
+      this.frameMs = 14;
+      this.lastIdle = -Infinity;
+      this.simMs = 0;
+      this.other = 5;
+    }
+    begin(t, input, moving) {
+      const delta=t-this.last;
+      // 取近期最快的稳定刷新间隔。长任务与浏览器限帧不能换来更大的计算预算。
+      if (this.last && delta>=5.5 && delta<20) {
+        this.samples = delta < this.period - 1 ? this.samples+1 : 0;
+        if(this.samples>=4){ this.period=Math.max(6.94,delta); this.samples=0; }
+        else if(delta>this.period && delta<=17.5)this.period+=(delta-this.period)*.035;
+      } else this.samples=0;
+      this.last=t;
+      this.active=moving || t-input<160;
+      this.frameMs=Math.min(14,this.period*.84);
+    }
+    solver(perf) {
+      if(this.active)return Math.min(perf.solverInputMs,this.frameMs*.2);
+      const low=this.pressure ? 1.5 : Math.min(perf.solverBudgetMs,this.frameMs*.32);
+      return Math.max(low, Math.min(perf.solverBudgetMaxMs, this.frameMs-this.other-1));
+    }
+    finish(ms, simulation) {
+      this.simMs=simulation;
+      this.other+=(Math.min(40,Math.max(0,ms-simulation))-this.other)*.17;
+      if(ms>this.frameMs){this.busy++;this.spare=0;}
+      else if(ms<this.frameMs*.78){this.spare++;this.busy=Math.max(0,this.busy-1);}
+      if(this.busy>=8){this.pressure=Math.min(2,this.pressure+1);this.busy=0;}
+      if(this.spare>=60){this.pressure=Math.max(0,this.pressure-1);this.spare=0;}
+    }
+    settle() { return this.active ? Math.min(2.5,this.frameMs*.24) : this.pressure ? 4 : 6; }
+    jump() { return this.small ? 5 : this.touch ? 7 : 10; }
+    idlePaint(t, animated) {
+      if(t-this.lastIdle+.6 < (animated ? 1000/30 : this.touch ? 200 : 100))return false;
+      this.lastIdle=t;return true;
+    }
+    // 只降低装饰对象补充频率。已在行驶的车辆、列车及乘客仍由原始时间步推进。
+    spawnInterval(rate) {
+      const factor = this.pressure ? (this.touch ? 1.5 : 1.15) : 1;
+      return .2*factor / Math.max(1,Math.sqrt(rate||1));
+    }
+  }
+  CM.FrameBudget=FrameBudget;
+
   class RenderCore {
     constructor() {
       this.intervals = [];
@@ -30,7 +88,9 @@
       this.spentMs = 0;
       this.limitMs = moving ? perf.movingBudgetMs : warming ? perf.warmBudgetMs : perf.sharpBudgetMs;
       // 加载过渡期间可多做一些。正常绘制时还需扣除本帧已执行的模拟与绘制。
-      this.deadline = warming && !moving ? Infinity : start + 14;
+      const budget=CM.frameBudget;
+      if (budget?.active) this.limitMs=Math.min(this.limitMs, perf.movingBudgetMs);
+      this.deadline = warming && !moving && !budget?.active ? Infinity : start + (budget?.frameMs || 14);
     }
 
     allowance(cap, floor) {

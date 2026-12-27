@@ -34,8 +34,8 @@
     if (!free) {
       const L = E.ledger.slice(-12), Tk = CM.Tasks, rec = L.length && Tk ? L.reduce(function (a, r) { return a + Tk.recoveryOf(r); }, 0) / L.length : 0, income = L.reduce(function (a, r) { return a + (r.fare || 0) + (r.commerce || 0); }, 0), debt = E.debtTotal(), ratio = debt / Math.max(1, income);
       dims.push({ k: 'fin', name: '财政健康', w: 12, score: 60 * clamp01(rec) + 40 * (1 - clamp01(ratio / 12)) - (E.funds < 0 ? 15 : 0), val: '票款和商业覆盖运营 ' + Math.round(rec * 100) + '% · 负债 ', debt: debt });
-      const done = g.tasks.done.length, failed = g.tasks.failed.length;
-      dims.push({ k: 'goal', name: '目标达成', w: 6, score: done + failed ? 100 * done / (done + failed) : 50, val: '完成任务 ' + done + ' 项 · 未完成 ' + failed + ' 项' });
+      const done = CM.Development?.count(g) ?? g.tasks.done.length, failed = g.tasks.failed.length;
+      dims.push({ k: 'goal', name: '目标达成', w: 6, score: done + failed ? 100 * done / (done + failed) : 50, val: '发展成果 ' + done + ' 项 · 未完成 ' + failed + ' 项' });
     }
     for (const d of dims) d.score = Math.round(U.clamp(d.score, 0, 100));
     const W = dims.reduce(function (a, d) { return a + d.w; }, 0), score = Math.round(dims.reduce(function (a, d) { return a + d.score * d.w; }, 0) / W), grade = gradeOf(score);

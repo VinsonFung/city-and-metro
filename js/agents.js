@@ -26,7 +26,7 @@
     tw: [[1980, [0.28, 0.10, 0.06, 0.12, 0.04, 0.40]], [2000, [0.36, 0.10, 0.05, 0.10, 0.02, 0.37]], [2020, [0.44, 0.08, 0.05, 0.09, 0.03, 0.31]]],
     jp: [[1950, [0.10, 0.18, 0.16, 0.38, 0.12, 0.06]], [1965, [0.34, 0.18, 0.10, 0.30, 0.05, 0.03]], [1990, [0.62, 0.12, 0.06, 0.18, 0.01, 0.01]], [2020, [0.70, 0.10, 0.05, 0.14, 0.01, 0]]],
   };
-  const REGION_KEY = { '中国内地': 'cn', '中国香港': 'hk', '中国台湾': 'tw', '日本': 'jp', '法国': 'eu', '英国': 'eu', '新加坡': 'hk', '美国': 'eu', '澳大利亚': 'eu' };
+  const REGION_KEY = { '中国内地': 'cn', '中国香港': 'hk', '中国澳门': 'hk', '中国台湾': 'tw', '日本': 'jp', '法国': 'eu', '英国': 'eu', '新加坡': 'hk', '美国': 'eu', '澳大利亚': 'eu' };
   const VCOL = {
     taxi: { cn: ['#c8372d', '#e8b62c', '#2f7fd0'], hk: ['#d0312d', '#d0312d', '#3a9a4a'], tw: ['#f1c232'], jp: ['#2f7a4f', '#f0c419', '#1f2a44', '#e8e8e8'], eu: ['#2d3748', '#1f2a44', '#c8ccd2'] },
     bus: { cn: ['#2e7bd1', '#3a9a5a', '#e0b13a'], hk: ['#c8102e', '#e8d9a8', '#f3c300'], tw: ['#2f6fb6', '#e04a3a'], jp: ['#3a8f4e', '#e8e0c8', '#2e6eb5'], eu: ['#3e7d5a', '#e8e0c8', '#2f8f6a'] },
@@ -48,6 +48,14 @@
   }
   const pick = function (arr) { return arr[(Math.random() * arr.length) | 0]; };
 
+  function compactActors(list) {
+    let write=0;
+    for(let i=0;i<list.length;i++){
+      const item=list[i];if(item.dying&&item.alpha<=0)continue;
+      if(i!==write)list[write]=item;write++;
+    }
+    if(write!==list.length)list.length=write;
+  }
   function Agents() {
     this.vt = 0;
     this.groups = new Map();
@@ -62,24 +70,29 @@
   CM.Agents = Agents;
 
   // fillPending：读档、新开局或返回游戏后的第一次同步，按发车间隔把列车铺满全线（立即呈现稳定运行状态）
-  Agents.prototype.reset = function () { this.groups.clear(); this.trains = []; this.cars = []; this.carIndex.clear(); this.carOrder.length = this.carMoves.length = 0; this.peds = []; this.walkers = []; this.netRef = null; this.treeMaps.clear(); this.carBuckets = null; this.visibleRoads = null; this.roadRef = null; this.carPaths = new WeakMap(); this.roadEnds = null; this.screenRoads = null; this.crossings = null; this.tunCity = this.tunBins = this.tunByName = this.tunRoads = null; this.fillPending = true; this.linkInfo = null; this.carSpawnClock=this.pedSpawnClock=this.walkSpawnClock=0;this.trafficSample=null;this.turnCache=null; this.sdt=null; this.debt=0; this.goalTab=null; this._segIdx=null; };
+  Agents.prototype.reset = function () { this.groups.clear(); this.trains = []; this.cars = []; this.carIndex.clear(); this.carOrder.length = this.carMoves.length = 0; this.peds = []; this.walkers = []; this.netRef = null; this.treeMaps.clear(); this.carBuckets = null; this.visibleRoads = null; this.roadRef = null; this.carPaths = new WeakMap(); this.carSample = this.pedGrid = this.Rref = this.W = null; this.mixKey = null; this.frameFlip = false; this.carStart = this.walkStart = 0; this.pedCounts?.clear(); this.walkCounts?.clear(); this.screenRoads = null; this.crossings = null; this.tunCity = this.tunBins = this.tunByName = this.tunRoads = null; this.fillPending = true; this.linkInfo = null; this.carSpawnClock=this.pedSpawnClock=this.walkSpawnClock=0;this.trafficSample=null;this.turnCache=null; this.sdt=null; this.debt=0; this.goalTab=null; this._segIdx=null; };
 
+  function spawnInterval(rate) {
+    return CM.frameBudget?.spawnInterval(rate) ?? (.2/Math.max(1,Math.sqrt(rate||1)));
+  }
   Agents.prototype.update = function (dt, game, R) {
     // 推进和月结期间保留当前动画状态，账目提交后再同步线网。
     if (game.jumping || game.pending) return;
     const rate = this.rate = game.visualRate();
-    this.sdt = this.sdt == null ? dt : this.sdt + (Math.min(dt, 0.1) - this.sdt) * 0.15;
+    if (!rate) { this.sdt = null; this.debt = 0; }
+    this.sdt = this.sdt == null || this.wasParked ? dt : this.sdt + (Math.min(dt, 0.1) - this.sdt) * 0.15;
+    this.wasParked = !rate;
     this.debt = U.clamp((this.debt || 0) + dt - this.sdt, -0.5, 0.5);
     const pay = U.clamp(this.debt * 0.15, -this.sdt * 0.5, this.sdt * 0.5); this.debt -= pay;
     const st = this.stepDt = Math.max(0, this.sdt + pay);
     const dtv = st * rate * CFG.time.visualPerSec;
     this.vt += dtv;
     const model = game.model;
-    const W = model.weights(game.clock.minute);
+    const W = this.W = model.weights(game.clock.minute);
     if (model.net !== this.netRef) this.syncNetwork(model.net);
     this.updateTrains(dtv, st, model, W);
     if (CM.BgTransit) CM.BgTransit.update(st, game);   // 背景交通的列车与渡轮（只用于画面）
-    if (!R.view) return;
+    if (!R.view || CM.NetMap?.isOpen?.()) return;
     this.updateCars(dtv, st, game, R, W);
     this.updatePeds(dtv, st, game, R, W);
   };
@@ -99,6 +112,7 @@
     return U.clamp(d / Lm, 0, 1);
   }
   Agents.prototype.syncNetwork = function (net) {
+    this.pedGrid = null;
     this.netRef = net;
     const old = this.groups;
     this.groups = new Map();
@@ -107,26 +121,30 @@
     const mc = CFG.metro, a = mc.accel;
     const C = net.C;
     for (let r = 0; r < C.routes.length; r++) {
-      const rt = C.routes[r], n = rt.stIdx.length, dwell = rt.dwell ?? mc.dwell;
+      const rt = C.routes[r], n = rt.stIdx.length;
       const dirs = rt.loop ? [0, 1] : [0];
       for (const dir of dirs) {
         const legs = [];
-        const mk = function (k, rev, dwell) {
+        const changing=[];
+        const mk = function (k, rev) {
           const Lm = rt.legLenM[k], T = rt.legSec[k];
-          return { k: k, rev: rev, d0: rev ? rt.stopDist[k + 1] : rt.stopDist[k], d1: rev ? rt.stopDist[k] : rt.stopDist[k + 1], T: T, Lm: Lm, v: legSpeed(Lm, T, a), dwell: dwell };
+          const stop=rev?k:(k+1)%n, end=rt.loop?-1:stop===0?0:stop===n-1?1:-1;
+          const dwell=end>=0?(rt.turnSec?.[end]??mc.turnaround):(rt.dw?.[stop]??rt.dwell??mc.dwell);
+          const leg={ k: k, rev: rev, d0: rev ? rt.stopDist[k + 1] : rt.stopDist[k], d1: rev ? rt.stopDist[k] : rt.stopDist[k + 1], T: T, Lm: Lm, v: legSpeed(Lm, T, a), dwell: dwell };
+          if(end>=0 && rt.turnKind && rt.turnKind[end]!=='normal')leg.turn=rt.turnKind[end];
+          if(end<0 && rt.passingStops){
+            const pass=rt.passingStops.find(p=>p.k===stop);
+            if(pass)changing.push({leg,pass,dwell});
+          }
+          return leg;
         };
-        if (!rt.loop) {
-          for (let k = 0; k < n - 1; k++) legs.push(mk(k, false, k + 1 === n - 1 ? mc.turnaround : (rt.dw?.[k + 1] ?? dwell)));
-          for (let k = n - 2; k >= 0; k--) legs.push(mk(k, true, k === 0 ? mc.turnaround : (rt.dw?.[k] ?? dwell)));
-        } else if (dir === 0) {
-          for (let k = 0; k < n; k++) legs.push(mk(k, false, rt.dw?.[(k + 1) % n] ?? dwell));
-        } else {
-          for (let k = n - 1; k >= 0; k--) legs.push(mk(k, true, rt.dw?.[k] ?? dwell));
-        }
+        if(!rt.loop||dir===0)for(let k=0;k<rt.legSec.length;k++)legs.push(mk(k,false));
+        if(!rt.loop||dir===1)for(let k=rt.legSec.length-1;k>=0;k--)legs.push(mk(k,true));
         let cycle = 0; for (const l of legs) cycle += l.T + l.dwell;
         const key = net.routeKey[r] + '#' + dir + '#' + legs.length;
         const og = old.get(key);
         const g = { key: key, r: r, dir: dir, rt: rt, legs: legs, cycle: cycle, lastDep: og ? og.lastDep : -1e9, count: 0 };
+        if(changing.length)g.changing=changing;
         this.groups.set(key, g);
       }
     }
@@ -175,6 +193,11 @@
     if (net) {
       const fill = this.fillPending;
       this.groups.forEach((g) => {
+        if(g.changing)for(const {leg,pass,dwell} of g.changing){
+          const active=pass.routes.some(i=>model.freqAt(i,W,g.rt.loop?g.dir:null)>0);
+          const next=dwell+(active?0:pass.sec);
+          g.cycle+=next-leg.dwell;leg.dwell=next;
+        }
         const f = model.freqAt(g.r, W, g.rt.loop ? g.dir : null);   // 环线两个方向的列车数可以不同（v2.5）
         g.h = f > 0.1 ? 3600 / f : Infinity;
         g.need = isFinite(g.h) ? Math.max(1, Math.ceil(g.cycle / g.h)) : 0;
@@ -204,7 +227,7 @@
         if (t.t < 0 && t.t + rem >= 0) t.passengers = this.legPassengers(t, L, model, W);
         if (t.t + rem >= L.T && t.nextPassengers == null) t.nextPassengers = this.legPassengers(t, g.legs[nextLeg], model, W);
         if (t.t + rem < end) { t.t += rem; rem = 0; break; }
-        rem -= end - t.t;
+        rem -= Math.max(0,end - t.t);
         t.passengers = t.nextPassengers; t.nextPassengers = null;
         t.leg++; t.t = 0;
         if (t.leg >= g.legs.length) {
@@ -217,7 +240,7 @@
         }
       }
     }
-    this.trains = this.trains.filter(function (t) { return !(t.dying && t.alpha <= 0); });
+    compactActors(this.trains);
   };
   Agents.prototype.trainPos = function (t, out) {
     const g = t.g, L = g.legs[t.leg];
@@ -257,6 +280,11 @@
   // 车门：停稳 2 秒后开启（历时 2 秒），距发车 6 秒开始关闭，发车前 4 秒已完全关闭；行驶中恒为关闭。
   const DOOR = { delay: 2, open: 2, closeLead: 6, close: 2, walk: 3, gap: 1.1 };
   Agents.DOOR = DOOR;
+  // 四分之一时间下客、四分之一时间上客，中间折返时关闭车门。
+  Agents.turnPhase=function(t){
+    const L=t?.g?.legs?.[t.leg];
+    return L?.turn ? U.clamp(2*(t.t-L.T)/L.dwell-.5,0,1) : 0;
+  };
   Agents.prototype.phase = function (t, out) {
     out = out || {};
     out.state = 'run'; out.door = 0; out.since = 0; out.until = 0;
@@ -272,6 +300,11 @@
     out.until = until;
     const op = U.clamp((out.since - DOOR.delay) / DOOR.open, 0, 1), cl = U.clamp((until - (DOOR.closeLead - DOOR.close)) / DOOR.close, 0, 1);
     out.door = Math.min(op, cl);
+    if(L.turn&&out.state==='dwell'){
+      const before=(L.dwell*.25-out.since-(DOOR.closeLead-DOOR.close))/DOOR.close;
+      const after=(out.since-L.dwell*.75-DOOR.delay)/DOOR.open;
+      out.door=Math.min(out.door,Math.max(0,before,after));
+    }
     return out;
   };
   // 代表性乘客人数：只按满载率决定（每次停站最多 8 人），不逐人模拟客流
@@ -345,6 +378,13 @@
   };
   function drawFlatTrain(ctx, R, t, z, fm, fsec, joints, nCar, look, alpha, ph, riders, batch) {
     const head = joints[0], tail = joints[nCar], night = R.th.night;
+    let doorSide=0;
+    if(ph.door>0){
+      const L=t.g.legs[t.leg],rt=t.g.rt,C=R.game.model.net.C;
+      const index=L.k+Number(!!L.rev === (ph.state==='hold'));
+      const station=C.stations[rt.stIdx[index%rt.stIdx.length]];
+      if(station)doorSide=-CM.Metro.doorSide(station,rt.lineId)*(CM.RailView?.turnDoor?.(C,rt,t)??(Agents.turnPhase(t)===1?-1:1));
+    }
     const width = U.clamp(z * 0.075, 2.4, 7.5), showWin = z >= 22, showDoor = z >= 30;
     ctx.globalAlpha = alpha;
     if (z < 7) {
@@ -408,14 +448,14 @@
         for (let k = 0; k < nCar; k++) {
           const a = joints[k], b = joints[k + 1], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
           const o0 = width / 2 - 0.5, o1 = width / 2 + 0.5 + 1.6 * ph.door;
-          for (const f of fm.doors) { const x = a.x + dx * f, y = a.y + dy * f; for (const s of [-1, 1]) { ctx.moveTo(x + nx * o0 * s, y + ny * o0 * s); ctx.lineTo(x + nx * o1 * s, y + ny * o1 * s); } }
+          for (const f of fm.doors) { const x = a.x + dx * f, y = a.y + dy * f; for (const s of [-1, 1]) { if (doorSide && s!==doorSide) continue; ctx.moveTo(x + nx * o0 * s, y + ny * o0 * s); ctx.lineTo(x + nx * o1 * s, y + ny * o1 * s); } }
         }
         ctx.stroke();
       }
       // 代表性乘客：下车（按到站区间的满载率）→ 上车（按发车区间的满载率），沿门口与站台之间走动
       if (riders.length) {
         for (const rider of riders) {
-          const a=joints[rider.car],b=joints[rider.car+1],f=rider.f,s=rider.side,board=rider.board;
+          const a=joints[rider.car],b=joints[rider.car+1],f=rider.f,s=doorSide||rider.side,board=rider.board;
           const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l * s, ny = dx / l * s, ux2 = dx / l, uy2 = dy / l;
           const x0 = a.x + dx * f + nx * (width / 2 + 0.8), y0 = a.y + dy * f + ny * (width / 2 + 0.8);
           const spread = rider.spread * width * 3, far = width / 2 + 3 + width * 0.6;
@@ -440,8 +480,8 @@
     const UD = R.underDepth;
     const joints = this._joints || (this._joints = []), jp0 = this._jp0 || (this._jp0 = {});
     const batch = !R.p3 && z < 14 ? new Map() : null;
-    const trainList=R.follow?[R.follow,...this.trains.filter(t=>t!==R.follow)]:this.trains;
-    for (const t of trainList) {
+    for (let ti=R.follow?-1:0;ti<this.trains.length;ti++) {
+      const t=ti<0?R.follow:this.trains[ti];if(ti>=0&&t===R.follow)continue;
       if (!t.g || t.alpha <= 0.01) continue;
       const rt = t.g.rt;
       this.trainPos(t, tmp);
@@ -455,7 +495,9 @@
       // 近景、跟随与上下客逐节投影，远景只取首尾。
       // 车体型式（v3.6）：铰接车按段画，各段沿轨道转弯
       const fm = Agents.formOf(t), fsec = fm.sec || 1, secLen = fm.car / fsec / CFG.CELL_M;
-      const close = R.p3 && z > 70 && CM.Settings.get('stationModels') !== false;
+      const closeSegment = !R.p3 && z>70 && CM.RailView.segment(net.C,rt,tmp.d,sp.dir)?.seg;
+      const local = closeSegment && (net.C.net.stations[closeSegment.a].design || net.C.net.stations[closeSegment.b].design);
+      const close = local || (R.p3 && z > 70 && CM.Settings.get('stationModels') !== false);
       const form = close && (R.lineFormOf(rt.lineId, net.C.net) || fm);
       const blend = close ? U.smooth(U.clamp((z - 70) / 80, 0, 1)) : 0;
       const allCars = z >= 14 && (!R.p3 || close || showPax || R.follow === t), nCar = allCars ? (t.cars || rt.cars) * fsec : 1, step = allCars ? secLen : sp.Lt;
@@ -463,7 +505,7 @@
         const dd = wrapD(k === nCar ? sp.rear : sp.head - sp.dir * k * step, sp.total, sp.loop);
         U.posAt(rt.pts, rt.cum, dd, q);
         const jp = joints[k] || (joints[k] = {});
-        const rail = close && CM.RailView.sample(net.C, rt, dd, sp.dir, form, jp);
+        const rail = close && CM.RailView.sample(net.C, rt, dd, sp.dir, form, jp, t);
         let hh = rail ? rail.h : heightAt(rt, q); if (hh < 0) hh *= under * UD;
         let x = q.x - Math.sin(q.a) * off, y = q.y + Math.cos(q.a) * off;
         if (rail) { x = U.lerp(x, rail.x, blend); y = U.lerp(y, rail.y, blend); }
@@ -560,7 +602,7 @@
       let front=null;
       for (let i=0;i<list.length;i++) { const c=list[i]; c.leader=front; if(!c.dead&&!c.frozen)front=c; }
     };
-    idx.forEach(list => { orderLane(list); for(const c of list)order.push(c); });
+    if(dtv>0)idx.forEach(list => { orderLane(list); for(const c of list)order.push(c); });
     // 不在画面里凭空消失（v3.2）：配额退休的车开到路口后拐进小路慢慢淡出，或等开出画面再移除；只有总数超出上限较多时才在画面内淡出
     this.Rref = R; let activeNow = 0; for (const c of this.cars) if (!c.dying) activeNow++;
     this.carOver = activeNow > CFG.perf.maxCars * 1.25;
@@ -641,14 +683,15 @@
       c.tunA=c.tunA==null?(inTunnel?TUN_ALPHA:1):U.lerp(c.tunA,inTunnel?TUN_ALPHA:1,1-Math.exp(-dt*8));
     }
     // 清理
-    if (this.cars.some(function (c) { return c.dead || c.alpha <= 0; })) {
-      const keep = [];
-      for (const c of this.cars) { if (c.dead || (c.dying && c.alpha <= 0)) this.idxRemove(c); else keep.push(c); }
-      this.cars = keep;
+    let keep=0;
+    for(const c of this.cars){
+      if(c.dead || (c.dying && c.alpha<=0))this.idxRemove(c);
+      else this.cars[keep++]=c;
     }
+    this.cars.length=keep;
     if (!show) { for (const c of this.cars) c.dying = true; return; }
     this.carSpawnClock=(this.carSpawnClock||0)+dt;
-    if(this.visibleRoads&&this.carSpawnClock<.2/Math.max(1,Math.sqrt(this.rate||1)))return;   // 高倍速时车穿过画面更快，生成也更勤（v3.2）
+    if(this.visibleRoads&&this.carSpawnClock<spawnInterval(this.rate))return;   // 高倍速时车穿过画面更快，生成也更勤（v3.2）
     this.carSpawnClock=0;
     // 生成：数量按路段流量；车型按地区与年代的构成，并随路边用地（商业区多出租车与公交、工业区多货车）与时段调整
     const clock = game.clock || { y: 2000, minute: 600 }, hr = Math.floor(clock.minute / 60) % 24, rk = regionKey();
@@ -698,7 +741,7 @@
     let activeCars=0;for(const c of this.cars)if(!c.dying&&++activeCars>maxCars&&c.age>18)c.retire=true;
     let total = this.cars.length;
     const step = this.frameFlip = !this.frameFlip;
-    const bk = this.carBuckets, viewKey = [Math.floor((v.x0 - margin) / bk.tile), Math.floor((v.y0 - margin) / bk.tile), Math.floor((v.x1 + margin) / bk.tile), Math.floor((v.y1 + margin) / bk.tile)].join(':');
+    const bk = this.carBuckets || (this.carBuckets=CM.Geo.buckets(road.links,8,city.W,city.H)), viewKey = [Math.floor((v.x0 - margin) / bk.tile), Math.floor((v.y0 - margin) / bk.tile), Math.floor((v.x1 + margin) / bk.tile), Math.floor((v.y1 + margin) / bk.tile)].join(':');
     if (!this.visibleRoads || this.visibleRoads.key !== viewKey) this.visibleRoads = { key: viewKey, ids: CM.Geo.query(bk, v.x0 - margin, v.y0 - margin, v.x1 + margin, v.y1 + margin).sort(function (a, b) { return a - b; }) };
     const ids=this.visibleRoads.ids,start=(this.carStart=((this.carStart||0)+37)%Math.max(1,ids.length));
     // 同一视野保持抽样比例，真实流量下降时不立即补满全局动画名额。
@@ -707,22 +750,35 @@
     const jam=function(r){return 1+1.6*(Math.min(3,Math.max(1,r))-1);}, capKm=function(L){return L.cls>=4?48:L.cls===3?36:26;};
     let wanted=0;
     const on=CM.RoadPlan.visible(city);
-    for(const id of ids){const L=road.links[id];if(L.cls<2||!L.real||!inView(L)||(L.drawWay!=null&&!on[L.drawWay]))continue;for(let dir=0;dir<2;dir++){if(L.oneDir!=null&&L.oneDir!==dir)continue;const a=2*id+dir,vol=model.arcVolAt(a,W),r=model.arcRatioAt(a,W),sp=CFG.road.speed[L.cls]/Math.min(8,r);wanted+=vol/sp*L.lenM/1000*vis*jam(r)*density;}}
+    // 同一轮先加总全视野权重，仅记录本轮要生成的半数方向，避免第二次查询客流。
+    const need=ids.length*4;
+    if(!this.carSample || this.carSample.length<need) this.carSample=new Float64Array(Math.max(need,256));
+    const samples=this.carSample;
+    for(let i=0;i<ids.length;i++){
+      const id=ids[i],L=road.links[id];
+      if(L.cls<2||!L.real||!inView(L)||(L.drawWay!=null&&!on[L.drawWay]))continue;
+      for(let dir=0;dir<2;dir++){
+        if(L.oneDir!=null&&L.oneDir!==dir)continue;
+        const a=2*id+dir,vol=model.arcVolAt(a,W),r=model.arcRatioAt(a,W),sp=CFG.road.speed[L.cls]/Math.min(8,r);
+        wanted+=vol/sp*L.lenM/1000*vis*jam(r)*density;
+        if(((id&1)===1)===step){samples[4*i+2*dir]=vol;samples[4*i+2*dir+1]=r;}
+      }
+    }
     const sampleKey=(city.uid||CM.mapId)+':'+viewKey+':'+Math.round(z/3)+':'+(R.detail?R.detail.tier:0)+':'+(W?W.p0+':'+W.p1:'preview');
     if(!this.trafficSample||this.trafficSample.key!==sampleKey)this.trafficSample={key:sampleKey,rate:Math.min(1,maxCars*.9/Math.max(1,wanted))};
     else if(wanted*this.trafficSample.rate>maxCars*1.1)this.trafficSample.rate=maxCars*.9/wanted;
 
     for (let k=0;k<ids.length;k++) {
-      const id=ids[(start+k)%ids.length];
+      const i=(start+k)%ids.length,id=ids[i];
       const L = road.links[id];
       if (L.cls < 2 || !L.real || !inView(L) || (L.drawWay!=null && !on[L.drawWay])) continue;
       if (((L.id & 1) === 1) !== step) continue;
       for (let dir = 0; dir < 2; dir++) {
         if (L.oneDir!=null && L.oneDir!==dir) continue;
         const a = 2 * L.id + dir;
-        const vol = model.arcVolAt(a, W);
+        const vol = samples[4*i+2*dir];
         if (vol < 5) continue;
-        const ratio = model.arcRatioAt(a, W);
+        const ratio = samples[4*i+2*dir+1];
         const sp = CFG.road.speed[L.cls] / Math.min(8, ratio);
         const lenKm = L.lenM / 1000;
         const target = Math.min(lenKm * capKm(L), vol / sp * lenKm * vis * jam(ratio) * density * this.trafficSample.rate);
@@ -862,7 +918,16 @@
   };
   Agents.prototype.carLaneAt=function(L,dir,lane,d,out){return this.pathAt(this.carLane(L,dir,lane),d,out);};
   Agents.prototype.syncRoad=function(road,city){
-    const old=this.roadRef,keys=new Map(road.links.map(L=>[L.key,L]));this.carIndex.clear();
+    const old=this.roadRef,keys=new Map();this.carIndex.clear();
+    // 只保留仍在画面内行驶的车、转弯目标和行人所需的旧路段。
+    if(old && (this.cars.length || this.walkers.length)) {
+      for(const c of this.cars) if(!c.frozen && !c.free){
+        keys.set(old.links[c.link].key,null);
+        if(c.turn?.active)keys.set(old.links[c.turn.arc>>1].key,null);
+      }
+      for(const w of this.walkers)if(!w.frozen)keys.set(old.links[w.link].key,null);
+      if(keys.size)for(const L of road.links)if(keys.has(L.key))keys.set(L.key,L);
+    }
     // 路网重建（v3.5 玩家反馈「很多车停在一处然后消失」）：城区长出新街区、道路通车时交通路网几乎每月重建，以前转弯中、沿真实道路行驶
     // 或路段方向翻转的车一律原地停下、0.4 秒内消失。现在：同一路段（方向翻转的按反向）接着开，转弯中的车把转出的路段也接上；
     // 沿真实道路行驶的车不依赖路网，照常开；接不上的改沿真实道路往前开，仍不行才在原地慢慢淡出
@@ -882,10 +947,7 @@
     }
     for(const w of this.walkers){if(w.frozen)continue;const L=old&&old.links[w.link],n=L&&keys.get(L.key);if(n&&L.pts.length===n.pts.length&&L.pts.every((p,i)=>p[0]===n.pts[i][0]&&p[1]===n.pts[i][1]))w.link=n.id;else{w.frozen=this.walkerWorld(w,{});w.dying=true;}}
     this.roadRef=road;this.linkInfo=null;this.visibleRoads=null;this.screenRoads=null;this.turnCache=null;
-    this.carBuckets=CM.Geo.buckets(road.links,8,city.W,city.H);
-    // 动画路口按实际绘制端点连接，不能使用被真实道路线形吸附前的格网交点。
-    this.roadEnds=new Map();const tile=.12;
-    for(const L of road.links)if(L.real&&L.cls>=2)for(let dir=0;dir<2;dir++){const p=L.pts[dir?L.pts.length-1:0],key=Math.floor(p[0]/tile)+':'+Math.floor(p[1]/tile);let a=this.roadEnds.get(key);if(!a)this.roadEnds.set(key,a=[]);a.push(2*L.id+dir);}
+    this.carBuckets=null;this.trafficSample=null;
   };
   // 水面运动必须有当前年代实际存在的桥或隧道承接，不能用直线跨过河流。
   Agents.prototype.surfaceSafe=function(city,x,y){
@@ -906,11 +968,11 @@
     const side=CM.RoadPlan.side(city,road.links[c.link].pts[0]),plan=CM.RoadPlan.geometry(city);
     if(!cache||cache.road!==road||cache.terrain!==city.terrainVer||cache.version!==city.roadVersion||cache.elevation!==plan.elevation)this.turnCache=cache={road,terrain:city.terrainVer,version:city.roadVersion,elevation:plan.elevation,items:new Map()};
     const key=(side<0?1:0)+2*(2*(2*(2*c.link+c.dir)+(c.lane||0))+(minor?1:0));if(cache.items.has(key)){const hit=cache.items.get(key);cache.items.delete(key);cache.items.set(key,hit);return hit;}
-    const L=road.links[c.link],path=this.carLane(L,c.dir,c.lane),end=L.pts[c.dir?0:L.pts.length-1],tile=.12,ix=Math.floor(end[0]/tile),iy=Math.floor(end[1]/tile);const choices=[];
-    const arcs=new Set();const node=road.arcTo[2*c.link+c.dir];
-    for(let k=road.outStart[node];k<road.outStart[node+1];k++)arcs.add(road.outArc[k]);
-    for(let j=iy-1;j<=iy+1;j++)for(let i=ix-1;i<=ix+1;i++)for(const arc of this.roadEnds?.get(i+':'+j)||[])if(road.arcFrom[arc]===node)arcs.add(arc);
-    for(const arc of arcs){
+    const L=road.links[c.link],path=this.carLane(L,c.dir,c.lane),end=L.pts[c.dir?0:L.pts.length-1],choices=[];
+    // city 构建的出边表已包含此节点的全部方向。实体端点间距与立交层级仍逐项校验。
+    const node=road.arcTo[2*c.link+c.dir];
+    for(let k=road.outStart[node];k<road.outStart[node+1];k++){
+      const arc=road.outArc[k];
       const next=road.links[arc>>1];if(next===L)continue;
       if(!next.real||next.cls<(minor?1:2))continue;
       if(next.oneDir!=null && next.oneDir!==(arc&1))continue;
@@ -1088,7 +1150,8 @@
     let out = m.get(k); if (out) return out;
     out = [];
     const s = C.stations[k], Rn = CM.Renderer;
-    if (s && Rn && Rn.platformsOf && C.net) {
+    if (s?.design?.exits?.length) out=s.design.exits.map(e=>[s.x+e.x/CFG.CELL_M,s.y+e.y/CFG.CELL_M]);
+    else if (s && Rn && Rn.platformsOf && C.net) {
       const len = DOOR_LEN[s.size] || 0.36;
       for (const p of Rn.platformsOf(C.net, s, Array.from(C.stationLines[k] || []))) {
         if (!p.lead) continue;
@@ -1119,24 +1182,35 @@
       if (p.dout) p.alpha = Math.min(p.alpha, U.clamp((p.len - p.s) / p.dout, 0, 1));
       if (p.s >= p.len) { p.s = p.len; p.dying = true; }
     }
-    this.peds = this.peds.filter(function (p) { return !(p.dying && p.alpha <= 0); });
+    compactActors(this.peds);
     this.updateWalkers(dtv, dt, game, R, show && z >= 22);
     if (!show) { for (const p of this.peds) p.dying = true; return; }
     if (!net) return;
-    this.pedSpawnClock=(this.pedSpawnClock||0)+dt;if(this.pedSpawnClock<.2/Math.max(1,Math.sqrt(this.rate||1)))return;this.pedSpawnClock=0;
+    this.pedSpawnClock=(this.pedSpawnClock||0)+dt;if(this.pedSpawnClock<spawnInterval(this.rate))return;this.pedSpawnClock=0;
     let budget = 25;
     const C = net.C, acc = net.acc;
-    const counts = new Map();
+    if(this.peds.length>=maxPeds)return;
+    const counts = this.pedCounts || (this.pedCounts=new Map());counts.clear();
     for (const p of this.peds) if (!p.dying) counts.set(p.st, (counts.get(p.st) || 0) + 1);
     let total = this.peds.length;
-    for (let k = 0; k < C.stations.length && budget > 0; k++) {
-      const s = C.stations[k];
+    // 大线网用空间索引过滤视野外车站。保留原有车站顺序，确保配额分配不变。
+    let visible=null;
+    if(C.stations.length>=128){
+      let grid=this.pedGrid;
+      if(!grid || grid.net!==net || grid.stations!==C.stations){
+        const items=C.stations.map(s=>({bbox:[s.x,s.y,s.x,s.y]}));
+        this.pedGrid=grid={net,stations:C.stations,index:CM.Geo.buckets(items,16,city.W,city.H)};
+      }
+      visible=CM.Geo.query(grid.index,v.x0,v.y0,v.x1,v.y1).sort((a,b)=>a-b);
+    }
+    for (let i=0,n=visible?visible.length:C.stations.length; i<n && budget>0 && total<maxPeds; i++) {
+      const k=visible?visible[i]:i,s=C.stations[k];
       if (s.x < v.x0 || s.x > v.x1 || s.y < v.y0 || s.y > v.y1) continue;
       {const p=R.P(s.x,s.y,0);if(p.x < -100 || p.y < -100 || p.x > R.w+100 || p.y > R.h+100)continue;}
       const tree = acc.trees[k];
       if (!tree || tree.verts.length < 2) continue;
       // 进出站人流（v3.4）：人数按这一小时的进出站客流（上限更高，大站高峰明显更密），离车站越近越密
-      const flow = model.stFlowAt(k, W, 'stIn') + model.stFlowAt(k, W, 'stOut');
+      const entries = model.stFlowAt(k, W, 'stIn'), flow = entries + model.stFlowAt(k, W, 'stOut');
       const target = flow < 30 ? 0 : Math.max(1, Math.min(56, flow * 0.007 * U.clamp(z / 30, 0.5, 1.5)));
       if ((counts.get(k) || 0) >= target || total >= maxPeds) continue;
       // 随机起点（步行 600 m 内）
@@ -1144,19 +1218,19 @@
       let q = (Math.random() * tree.verts.length) | 0;
       if (tree.dist[q] > 650 || tree.dist[q] < 40 || Math.random() > 1.15 - tree.dist[q] / 650) continue;
       // 完整回溯到本树的根；坏树或中断的路径不能用直线补到车站。
-      const raw=[],seen=new Set();let vtx=tree.verts[q],complete=false;
+      const raw=[],seen=new Set();let vtx=tree.verts[q],complete=false,stationDoor=null;
       while(vtx>=0&&seen.size<tree.verts.length){
         if(seen.has(vtx))break;seen.add(vtx);const qi=m.get(vtx);if(qi===undefined)break;
-        raw.push([city.vx[vtx],city.vy[vtx]]);vtx=tree.pred[qi];if(vtx===-1)complete=true;
+        raw.push([city.vx[vtx],city.vy[vtx]]);if(tree.pred[qi]===-1)stationDoor=tree.doors?.get(vtx);vtx=tree.pred[qi];if(vtx===-1)complete=true;
       }
       if(!complete||raw.length<2)continue;
-      const last=raw[raw.length-1];if(U.dist(...last,s.x,s.y)>1.5)continue;
+      const last=raw[raw.length-1];if(U.dist(...last,stationDoor?.x??s.x,stationDoor?.y??s.y)>1.5)continue;
       // 走到离这条路最近的出入口
-      let ent=null,ed=1e9;for(const d of this.stationDoors(C,k)){const q2=U.dist(last[0],last[1],d[0],d[1]);if(q2<ed){ed=q2;ent=d;}}
+      let ent=stationDoor?[stationDoor.x,stationDoor.y]:null,ed=1e9;if(!stationDoor)for(const d of this.stationDoors(C,k)){const q2=U.dist(last[0],last[1],d[0],d[1]);if(q2<ed){ed=q2;ent=d;}}
       raw.push(ent||[s.x,s.y]);
       const path=this.smoothPath(raw,(Math.random()-.5)*.016,.025),pts=path.pts;
       if(!this.pathSafe(city,pts))continue;
-      const inbound = Math.random() < (model.stFlowAt(k, W, 'stIn') + 1) / (flow + 2);
+      const inbound = Math.random() < (entries + 1) / (flow + 2);
       // 街道一端接上门口（v3.2）：进站的人从路边房子里走出来，出站的人最后走进房子
       const sd = Math.random() < 0.5 ? 1 : -1, door = this.doorAt(city, pts[0][0], pts[0][1], -(pts[1][1] - pts[0][1]) * sd, (pts[1][0] - pts[0][0]) * sd);
       if (door) pts.unshift(door);
@@ -1199,16 +1273,16 @@
       if(w.main)w.alpha=Math.min(w.alpha,U.clamp(w.s/w.len,0,1));else if(w.exiting)w.alpha=Math.min(w.alpha,U.clamp((w.len-w.s)/w.len,0,1));
       else if(w.goal&&!w.frozen&&!w.dying&&road){const q=this.pathAt(w.path,w.s,{});if(Math.hypot(q.x-w.goal[0],q.y-w.goal[1])<.2&&this.walkerDoor(w,road,city,w.s))w.s=0;}   // 到了目的地：走进路边的房子
     }
-    if (list.some(function (w) { return w.dying && w.alpha <= 0; })) this.walkers = list.filter(function (w) { return !(w.dying && w.alpha <= 0); });
+    compactActors(list);
     if (!show || !road || !this.visibleRoads) { for (const w of this.walkers) w.dying = true; return; }
-    this.walkSpawnClock=(this.walkSpawnClock||0)+dt;if(this.walkSpawnClock<.2/Math.max(1,Math.sqrt(this.rate||1)))return;this.walkSpawnClock=0;
+    this.walkSpawnClock=(this.walkSpawnClock||0)+dt;if(this.walkSpawnClock<spawnInterval(this.rate))return;this.walkSpawnClock=0;
     const tier = R.detail ? R.detail.tier : 0, maxW = Math.round(CFG.perf.maxWalkers * (tier === 2 ? 0.4 : tier === 1 ? 0.7 : 1));
     let active = 0;
     for (const w of this.walkers) if (!w.dying && ++active > maxW&&w.age>25) w.retire=true;
     if (this.walkers.length >= maxW) return;
     const clock = game.clock, hr = Math.floor(clock.minute / 60) % 24;
     const we = CM.Model && CM.Model.dayType ? CM.Model.dayType(clock.y, clock.m, clock.d) === 'we' : false;
-    const counts = new Map();
+    const counts = this.walkCounts || (this.walkCounts=new Map());counts.clear();
     for (const w of this.walkers) if (!w.dying) counts.set(w.link, (counts.get(w.link) || 0) + 1);
     const ids = this.visibleRoads.ids, n = ids.length, v = R.view, zf = U.clamp(R.z / 36, 0.6, 1.4);
     let budget = 6, total = this.walkers.length;

@@ -107,21 +107,81 @@ export async function checkInterchange({evaluate:E, send, until, screenshot, err
     window.testHub=id;
     R.cam.tz=R.cam.zoom=120;
     u.openObj('station',id,'build');
-    return {id,choices:u.right.querySelectorAll('.plat-levels button[aria-pressed]').length};
+    const entry=u.right.querySelector('.station-studio-entry');
+    if(!entry||u.right.querySelector('.pair-options,.size-card,.plat-levels .seg-ctl'))throw Error('Expected a single station designer');
+    entry.click();
+    return {id,history:g.draft.undo.length};
   });
-  if(state.choices!==2)throw Error('No pairing button '+JSON.stringify(state));
-  await E("CM.ui.right.querySelectorAll('.plat-levels button[aria-pressed]')[1].click();true");
+  await until('CM.StationStudio.active()&&!!document.querySelector("#station-studio [data-st=tab-transfer]")',6000);
+  await run(()=>{
+    const action=id=>{
+      const b=document.querySelector('#station-studio [data-st="'+id+'"]');
+      if(!b||b.disabled)throw Error('Station designer action unavailable: '+id+' '+document.querySelector('#station-studio').innerText.slice(-400));
+      b.click();
+    };
+    action('tab-transfer');
+    action('transfer-shared');
+    const paired=()=>document.querySelector('#station-studio [data-st=transfer-shared]')?.getAttribute('aria-pressed')==='true';
+    if(!paired()||CM.game.draft.net.stations[testHub].xp)throw Error('Pair preview changed the draft');
+    action('undo');
+    if(paired())throw Error('Undo left the platforms paired');
+    action('redo');
+    if(!paired())throw Error('Redo failed to pair the platforms');
+    action('apply');
+  });
+  await until('!CM.StationStudio.active()&&!!CM.game.draft.net.stations[testHub].xp',6000);
+  if(await E('CM.game.draft.undo.length')!==state.history+1)throw Error('Pairing must be exactly one draft edit');
   await frames();
   const result=await run(()=>{
     const s=CM.game.draft.net.stations[testHub], R=CM.R, r=CM.ui.right;
     const h=R._platHits.find(x=>x.id===testHub);
     if(!h||R.pickStation(h.x,h.y)!==testHub)throw Error('Interchange picking');
-    const btn=r.querySelector('.plat-levels button[aria-pressed=true]');
+    const btn=r.querySelector('.station-summary-block .sec-h');
+    if(!btn||!CM.StationDesign.plan(CM.game.draft.net,testHub).transfers.some(t=>t.kind==='shared'))throw Error('Missing shared layout or station details');
+    if(btn.getAttribute('aria-expanded')!=='true')btn.click();
+    if(r.querySelectorAll('.station-summary .plat-row').length!==2)throw Error('Expected a pair of platform rows');
     btn.scrollIntoView({block:'center'});
     return {xp:s.xp,width:r.clientWidth,scroll:r.scrollWidth,button:btn.innerText};
   });
   if(result.xp?.length!==2||result.scroll>result.width+2) throw Error(JSON.stringify(result));
   await screenshot('paired');
+  // Long names and the live, expanded summary must still fit after rotation.
+  await E("CM.game.edit(n=>n.stations[testHub].xp.forEach((id,i)=>{n.lines[id].name='AirportLink'+i}));true");
+  for(const [width,height] of [[320,568],[667,320],[390,844]]){
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
+    await frames();
+    const metrics=await run(async()=>{
+      const r=CM.ui.right, b=r.querySelector('.station-studio-entry'),more=r.querySelector('.station-summary-block .sec-h');
+      if(!more||!b)throw Error('Missing compact station details');
+      if(more.getAttribute('aria-expanded')!=='true')more.click();
+      const d=r.querySelector('.station-summary details');
+      if(!r.querySelector('.station-summary').textContent.includes('双岛同台换乘'))throw Error('Missing transfer times');
+      if(d)d.open=true;
+      b.scrollIntoView({block:'center',behavior:'instant'});
+      await new Promise(resolve=>setTimeout(resolve,380));
+      const rect=b.getBoundingClientRect(), at=document.elementFromPoint(rect.x+rect.width*.5,rect.y+rect.height*.5);
+      const body=r.querySelector('.station-summary-block .sec-b');
+      return {width:r.clientWidth,overflow:r.scrollWidth-r.clientWidth,inner:CM.ui.rBody.scrollWidth-CM.ui.rBody.clientWidth,
+        hidden:body.scrollHeight-body.clientHeight,hit:b.contains(at),height:rect.height};
+    });
+    await screenshot('paired-'+width);
+    if(!metrics.hit||metrics.height<40||metrics.overflow>2||metrics.inner>2||metrics.hidden>2)throw Error('Compact layout '+width+' '+JSON.stringify(metrics));
+  }
+
+  // A short screen should expose the design shortcut without horizontal scrolling.
+  await E("CM.ui.closePanel(true);CM.ui.tools.setTool('select');CM.ui.select({kind:'station',id:testHub},true);true");
+  await frames();
+  await run(()=>{
+    const btn=document.querySelector('#objBar [aria-label="设计车站"]');
+    if(!btn)throw Error('Missing station shortcut');
+    const r=btn.getBoundingClientRect(),v=CM.ui.viewport();
+    if(!r.width||r.left<v.left-1||r.right>v.right+1)throw Error('Design action is outside the visible toolbar');
+    btn.click();
+  });
+  await until('CM.StationStudio.active()',6000);
+  await E('document.querySelector("#station-studio [data-st=back]").click();true');
+  await until('!CM.StationStudio.active()',6000);
+  if(!await E("!!CM.game.draft.net.stations[testHub]?.xp"))throw Error('Closing the designer lost a draft');
   await E('CM.ui.closePanel(true);CM.NetMap.open(CM.ui);true');
   await run(()=>{
     const b=[...document.querySelectorAll('#netmap button')].find(b=>b.textContent.includes('含草案'));

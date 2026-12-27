@@ -1,0 +1,424 @@
+
+/* 地图操作台共用原主题色、语言和可视安全区。--map-* 的位置均用视口 CSS px。 */
+:root.map-shell {
+  --map-x:0px; --map-y:0px; --map-r:0px; --map-b:0px;
+  --map-w:100vw; --map-h:100dvh; --map-ceiling:78px; --map-nav:82px;
+  --map-floor:82px; --map-space:calc(100dvh - 162px);
+}
+:root.map-shell :is(#mapPopup,#mapAim)[hidden], :root.map-shell:not(.map-compact) .map-speed,
+:root.map-shell:not(.map-compact) .map-grip,
+:root.map-shell #dock > .dock-sep:first-child, :root.map-shell .br-dock.hidden { display:none !important; }
+:root.map-shell #toolbar {
+  display:grid; grid-template-columns:repeat(5,74px); --tool-gap:3px; gap:var(--tool-gap);
+  border-radius:20px; padding:5px; background:var(--surface);
+  border:1px solid var(--glass-edge); box-shadow:var(--shadow);
+}
+:root.map-shell #toolbar > .tbtn {
+  display:flex; position:relative; flex-direction:column; align-items:center; justify-content:center;
+  width:74px; height:56px; min-width:0; border-radius:15px; padding:4px; gap:4px;
+  color:var(--text); font-size:12px; font-weight:600; line-height:1.1;
+  border:0; box-shadow:none; background:transparent; zoom:1; inset:auto; transform:none;
+}
+:root.map-shell #toolbar > .tbtn:hover, .map-item:hover, #mapActions > button:hover { background:var(--hover); }
+:root.map-shell.cm-layer-active #app #dock > .layers,
+:root.map-shell #app #dock > .layers:is(.open,.on) {
+  background:linear-gradient(145deg,#3678b0,#245587); color:white;
+}
+:root.map-shell #app #dock > .layers:is(.open,.on) :is(.ico,.lb),
+:root.map-shell.cm-layer-active #app #dock > .layers :is(.ico,.lb),
+:root.map-shell #app #toolbar > .tbtn:is(.on,.open,[aria-expanded=true]) :is(.ico,.lb) { color:white; }
+:root.map-shell .br-dock .sd-dot { right:0; top:0; }
+:root.map-shell #toolbar > .tbtn .ico { width:21px; height:21px; color:inherit; }
+:root.map-shell #toolbar > .tbtn .lb { display:block; font:inherit; white-space:nowrap; }
+:root.map-shell #toolbar > .tbtn .tb-short { display:none; }
+:root.map-shell :is(#mapPopup,#mapActions) button, :root.map-shell :is(.map-speed,.map-grip) {
+  cursor:pointer; border:none; font-family:inherit; color:var(--text); background:none; touch-action:manipulation;
+}
+:root.map-shell #hudTop .cluster { border-radius:16px; padding:4px; }
+:root.map-shell #hudTop .citybar { gap:4px; }
+/* 桌面保留全部顶栏按钮。手机仍从原来的右上菜单进入设置和主题。 */
+:root.map-compact #app #hudTop .actions .hbtn.wide-only { display:none; }
+:root.map-compact .dropdown button.dd-narrow { display:flex; }
+:root.map-shell #hudTop .actions, :root.map-shell #hudTop .metrics { gap:2px; }
+:root.map-shell #rightPanel:not(.closed) {
+  max-height:calc(var(--map-space) / var(--uiz,1));
+  top:calc(var(--map-ceiling) / var(--uiz,1)); border-radius:18px;
+}
+:root.map-shell #rightPanel .p-body { min-height:0; }
+:root.map-shell #rightPanel .p-head { background:var(--surface-2); }
+:root.map-shell #buildStack { bottom:calc(var(--map-nav) / var(--uiz,1)); gap:5px; }
+:root.map-shell #buildStack > :is(#toolopts,#draftbar) { animation:none; }
+:root.map-shell #buildStack #toolopts { padding:4px; gap:6px; }
+:root.map-shell #buildStack #toolopts.map-open { padding:5px 8px 10px; }
+:root.map-shell #buildStack #toolopts:not(.map-open) > :not(#mapActions),
+:root.map-shell #buildStack #toolopts > .to-sep { display:none; }
+:root.map-shell #buildStack #toolopts.map-open { max-width:min(730px, 100%); }
+:root.map-shell #toolopts > .to-hint { margin-inline:4px; }
+#mapActions {
+  width:100%; display:flex; gap:3px; align-items:center; justify-content:center;
+  color:var(--text); min-width:0; font-size:12px;
+}
+.map-open #mapActions { padding-bottom:5px; border-bottom:1px solid var(--line); }
+:root.map-shell #mapActions > button, :root.map-shell #mapPopup .map-close {
+  height:36px; min-width:38px; width:auto; display:inline-flex; align-items:center;
+  flex-direction:row; justify-content:center; padding:3px 10px; border-radius:10px;
+  gap:4px; color:var(--text); font-size:12px; font-weight:600; white-space:nowrap;
+}
+:root.map-shell #mapActions > button .lb { display:inline; }
+:root.map-shell #mapActions > button .ico { width:16px; height:16px; }
+:root.map-shell #mapActions > button:is([aria-pressed=true],[aria-expanded=true],.on) {
+  color:var(--accent); background:var(--accent-soft);
+}
+#mapActions > .map-repeat:not([aria-pressed=true]) .ico { visibility:hidden; }
+:root.map-shell #mapActions > .map-place { display:none; }
+:root.map-shell #mapActions > [data-act="build.finish"] { background:var(--accent); color:white; }
+.map-caption { color:var(--muted); line-height:1.3; padding:0 6px; }
+:root.map-shell[data-map-tool=demolish] .map-caption { color:var(--bad); }
+:root.map-shell #mapPopup {
+  z-index:24; position:fixed; width:min(398px, calc(var(--map-w) - 12px));
+  left:calc(var(--map-x) + var(--map-w) / 2); transform:translateX(-50%);
+  bottom:var(--map-nav); max-height:calc(var(--map-h) - var(--map-nav) + var(--map-b) - 8px);
+  padding:0 10px 10px; border-radius:18px; background:var(--surface-solid);
+  overflow:auto; overscroll-behavior:contain; touch-action:pan-y; scrollbar-width:thin;
+}
+#mapPopup .map-head {
+  display:flex; justify-content:space-between; align-items:center;
+  background:var(--surface-solid); border-bottom:1px solid var(--line); padding:4px;
+  font-size:15px; position:sticky; z-index:1; top:0;
+}
+#mapPopup .map-head .lb { display:none; }
+#mapPopup .map-popup-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+:root.map-shell #mapPopup .map-popup-grid button {
+  border-radius:12px; background:var(--surface-2); display:flex; align-items:center; justify-content:center;
+  font-size:12px; font-weight:550; line-height:1.2; color:var(--text); width:auto; min-width:0;
+  min-height:54px; height:auto; padding:6px 3px; gap:4px; flex-direction:column; overflow-wrap:anywhere;
+}
+:root.map-shell #mapPopup .map-popup-grid button .lb { display:inline; }
+#mapPopup .map-popup-grid button .ico { width:18px; height:18px; color:var(--accent); }
+:root.map-shell #mapPopup .map-popup-grid button:is(.on,:hover) { background:var(--accent-soft); color:var(--accent); }
+:root.map-shell #mapPopup[data-page=speed] { top:var(--map-ceiling); bottom:auto; }
+#mapPopup[data-page=speed] .map-popup-grid { padding-top:8px; }
+#mapPopup[data-page=speed] .map-popup-grid > button:nth-child(-n+4) { font-size:16px; }
+:root.map-shell #mapPopup .map-close { min-width:44px; min-height:40px; }
+:root.map-shell #mapAim {
+  pointer-events:none; z-index:6; position:fixed; transform:translate(-50%,-50%);
+  width:30px; height:30px; border-radius:50%; border:2px solid var(--accent);
+  box-shadow:0 0 0 2px white, inset 0 0 0 2px white, 0 2px 6px #17263d50;
+}
+#mapAim i { position:absolute; inset:9px; background:var(--accent); border:2px solid white; border-radius:50%; }
+#mapAim::before, #mapAim::after { position:absolute; content:""; background:var(--accent); border-radius:4px; }
+#mapAim::before { top:12px; left:-8px; width:8px; height:2px; box-shadow:34px 0 var(--accent); }
+#mapAim::after { top:-8px; left:12px; width:2px; height:8px; box-shadow:0 34px var(--accent); }
+:root.map-shell :is(body.following,body.cinema) :is(#mapPopup,#mapAim),
+:root.map-shell:is(.cm-layers-open,.cm-legend-expanded) :is(#mapAim,#newsHost,#objBar) { display:none; }
+/* 手机主界面。用可用宽高排布，不依赖固定的状态栏高度。 */
+:root.map-compact #app :is(#hudTop,#toolbar,#buildStack,#dock,.br-dock,#rightPanel) { zoom:1; }
+:root.map-compact #app #hudTop {
+  top:calc(var(--map-y) + 5px); left:calc(var(--map-x) + 6px); right:calc(var(--map-r) + 6px);
+  display:flex; flex-flow:row nowrap; gap:4px; justify-content:space-between; align-items:stretch;
+  max-width:none; width:auto; margin:0; padding:0;
+}
+:root.map-compact #app #hudTop .cluster {
+  padding:2px; gap:0; align-items:center; margin:0; min-width:0; min-height:46px;
+  display:flex; flex-flow:row nowrap; border-radius:14px;
+}
+:root.map-compact #app #hudTop .citybar { flex:0 1 193px; min-width:148px; }
+:root.map-compact #app #hudTop .metrics { flex:1 1 90px; max-width:185px; justify-content:center; }
+:root.map-compact #app #hudTop .actions { flex:none; }
+:root.map-compact #app #hudTop .metrics .mfold:not(.off) { display:flex; flex:none; min-width:36px; }
+:root.map-compact #app #hudTop .metrics .mfold .ico { display:none; }
+:root.map-compact #app #hudTop .metrics .pill .v { min-width:0; }
+:root.map-compact.map-wrap #app #hudTop { display:grid; grid-template-columns:minmax(0,1fr) auto; pointer-events:none; }
+:root.map-compact.map-wrap #app #hudTop .cluster { pointer-events:auto; }
+:root.map-compact.map-wrap #app #hudTop .actions { order:1; }
+:root.map-compact.map-wrap #app #hudTop .citybar { flex:1 1 128px; max-width:208px; min-width:0; }
+:root.map-compact.map-wrap #app #hudTop .metrics { order:2; grid-column:1/-1; justify-self:start; width:146px; min-height:38px; }
+:root.map-compact.map-wrap #app #hudTop .metrics .pill { height:36px; }
+:root.map-compact.map-wrap #app #hudTop .actions button { width:clamp(34px,10vw,42px); }
+:root.map-compact .dropdown.mmore { max-height:var(--map-space); overflow-y:auto; }
+:root.map-compact #app #hudTop .pill { min-width:0; padding:0 3px; margin:0; height:42px; justify-content:center; }
+:root.map-compact #app #hudTop .daypill { flex:1 1 auto; }
+:root.map-compact #app #hudTop .pill .tx { text-align:center; min-width:0; overflow:hidden; }
+:root.map-compact #app #hudTop .pill .v {
+  font-size:12px; display:flex; flex-direction:column; white-space:nowrap; line-height:1.35;
+  text-align:center; font-weight:650; gap:0; font-variant-numeric:tabular-nums;
+}
+:root.map-compact #app #hudTop .pill .v small { display:inline; font-size:11px; margin:0; font-weight:500; }
+:root.map-compact #app #hudTop .pill .k, :root.map-compact #app #hudTop :is(.spacer,.jumps,.erachip,.dayring,.badge),
+:root.map-compact #app:has(.viewport-insets) #hudTop .metrics .pill:not(:first-child):not(.mfold),
+:root.map-compact #app #hudTop .speed > :not(.pz,.map-speed) { display:none; }
+:root.map-compact #app #hudTop .speed { display:flex; gap:0; padding:0; border-radius:11px; }
+:root.map-compact #app #hudTop .speed :is(.pz,.map-speed), :root.map-compact #app #hudTop .actions button {
+  display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; padding:0;
+  min-width:0; border-radius:11px; color:var(--text); font-size:13px; font-weight:700;
+}
+:root.map-compact #app #hudTop .speed .pz.on { color:var(--gold); background:var(--surface-solid); }
+:root.map-compact #app #hudTop .speed .map-speed { color:var(--accent); }
+:root.map-compact #app #hudTop .hbtn .cnt { top:0; right:0; }
+:root.map-compact.map-narrow #app #hudTop .speed :is(.pz,.map-speed),
+:root.map-compact.map-narrow #app #hudTop .actions button { width:36px; }
+:root.map-compact.map-narrow #app #hudTop .pill .v { font-size:11px; }
+:root.map-compact.map-narrow #app #hudTop .daypill[data-brief-date] .v { font-size:0; }
+:root.map-compact.map-narrow #app #hudTop .daypill[data-brief-date] { position:relative; align-items:flex-end; }
+:root.map-compact.map-narrow #app #hudTop .daypill[data-brief-date]::before {
+  content:attr(data-brief-date); position:absolute; top:6px; left:0; right:0;
+  text-align:center; font-size:11px; font-weight:700; font-variant-numeric:tabular-nums;
+}
+:root.map-compact.map-narrow #app #hudTop .daypill[data-brief-date] .tx { margin-bottom:5px; }
+:root.map-compact #app #hudTop .speed:has(.coach-target[data-act=speed2]) .map-speed { display:none; }
+:root.map-compact #app #hudTop .speed > .coach-target[data-act=speed2] {
+  display:inline-flex; align-items:center; justify-content:center; height:42px; padding:0 6px;
+}
+:root.map-compact #app #toolbar {
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); align-items:center;
+  left:calc(var(--map-x) + var(--map-w) / 2); bottom:calc(var(--map-b) + 5px); right:auto;
+  width:min(420px,calc(var(--map-w) - 12px)); min-width:0; padding:4px; --tool-gap:2px;
+  border-radius:18px; transform:translateX(-50%); max-width:none;
+}
+:root.map-compact #app #toolbar > .tbtn { width:100%; height:49px; border-radius:14px; padding:0; gap:3px; }
+:root.map-compact #app #toolbar > .tbtn .lb { font-size:11px; }
+:root.map-compact #app #dock:not(.hidden), :root.map-compact #app .br-dock:not(.hidden) {
+  left:calc(var(--map-x) + 7px); bottom:var(--map-floor); top:auto; right:auto; flex-direction:column;
+  max-width:none; max-height:none; width:46px; padding:2px; gap:0; border-radius:15px;
+  display:flex; overflow:visible;
+}
+:root.map-compact #app #dock .dockbtn { display:flex; flex-direction:column; justify-content:center; width:42px; height:44px; gap:1px; }
+:root.map-compact #app #dock .dockbtn .lb { display:block; font-size:10px; }
+:root.map-compact #app #dock .dock-sep, :root.map-compact #app #dock #zoomCtl > button:not(.compass) { display:none; }
+:root.map-compact #app #dock:not(.hidden) {
+  max-height:var(--map-space); overflow-y:auto; overflow-x:hidden; scrollbar-width:none;
+  overscroll-behavior:contain; touch-action:pan-y; justify-content:flex-start;
+}
+:root.map-compact #app #dock > * { flex:none; }
+:root.map-compact #app #dock > .dockbtn { touch-action:pan-y; }
+:root.map-compact #app #dock #zoomCtl:not(.hidden) { display:flex; padding:0; position:static; }
+:root.map-compact #app #dock #zoomCtl .compass { width:42px; height:40px; }
+:root.map-compact #app .br-dock:not(.hidden) {
+  left:auto; right:calc(var(--map-r) + 7px); padding:0; flex-direction:row; width:auto; gap:6px;
+}
+:root.map-compact #app .br-dock .sat-dock {
+  width:46px; min-width:0; height:46px; min-height:46px; padding:0; justify-content:center;
+}
+:root.map-compact #app .br-dock .sd-tx { display:none; }
+:root.map-compact #app #scaleBar {
+  left:calc((var(--map-x) + 61px) / var(--uiz,1)); bottom:calc(var(--map-floor) / var(--uiz,1));
+  right:auto; text-align:left; justify-items:start; max-width:calc((var(--map-w) - 176px) / var(--uiz,1));
+}
+/* 窄屏跟车和沉浸模式暂时收起两侧工具，操作提示避开恢复按钮。 */
+:root.map-compact body.cinema #immExit {
+  top:calc(var(--map-y) + 8px); right:calc(var(--map-r) + 8px); min-height:44px; min-width:44px;
+  background:rgba(12,20,32,.72); opacity:1;
+}
+:root.map-compact body.cinema #immExit span { max-width:none; }
+:root.map-compact body.cinema #immHint {
+  top:calc(var(--map-y) + 62px); left:calc(var(--map-x) + var(--map-w) / 2);
+  width:max-content; max-width:calc(var(--map-w) - 24px); white-space:normal; text-align:center;
+}
+:root.map-compact body:is(.following,.cinema) #app :is(#dock,.br-dock,#scaleBar,#newsHost,#objBar),
+:root.map-compact.panel-editing #app .br-dock,
+:root.map-compact #app :is(#dock.hidden,.pausechip), :root.map-compact:is(.cm-layers-open,.cm-legend-expanded,.map-popover,.map-options) #app :is(.br-dock,#scaleBar),
+:root.map-compact:is(.cm-map-detail,.map-short.map-working) #app #scaleBar,
+:root.map-compact:is(.cm-map-detail,.map-working,.map-draft,.map-popover,.map-short) #app #newsHost,
+:root.map-compact:is(.map-working,.cm-map-detail,.map-popover) #objBar { display:none !important; }
+:root.map-shell.map-compact #app #buildStack.hud:is(#buildStack) {
+  bottom:var(--map-nav); width:min(560px,calc(var(--map-w) - 12px)); max-width:none;
+  left:calc(var(--map-x) + var(--map-w) / 2); transform:translateX(-50%); right:auto;
+  display:flex !important; flex-flow:column nowrap; align-items:center; justify-content:flex-end; gap:4px;
+  max-height:calc(100dvh - var(--map-nav) - var(--map-ceiling));
+}
+:root.map-compact #app #buildStack #toolopts {
+  width:100%; max-height:100%; min-height:0; overflow:auto; padding:3px;
+  align-items:center; justify-content:space-evenly; visibility:visible;
+}
+:root.map-compact #app #buildStack #toolopts.map-open { padding:4px 7px 9px; gap:7px; scroll-padding-top:53px; }
+:root.map-compact #app #buildStack #toolopts.map-open #mapActions {
+  position:sticky; top:-4px; z-index:1; background:var(--surface-solid); border-radius:9px;
+}
+:root.map-compact #app #buildStack #toolopts.map-open :is(.seg-ctl button,.btn,select) { min-height:38px; }
+:root.map-compact #app #buildStack #toolopts .seg-ctl { flex-wrap:wrap; }
+:root.map-compact #app #buildStack #toolopts .to-grp { max-width:100%; min-width:0; flex-wrap:wrap; }
+:root.map-compact #app #buildStack #toolopts .to-grp .to-k { display:inline; font-size:12px; }
+:root.map-compact #app #mapActions { justify-content:space-evenly; }
+:root.map-compact #app #mapActions > button { min-width:42px; height:42px; padding:1px 7px; flex-shrink:0; }
+:root.map-compact #app #mapActions > .map-settings { flex-direction:column; gap:2px; font-size:10px; }
+:root.map-compact #app #mapActions > .map-place {
+  display:flex; flex-direction:column; padding:0 8px; flex:1 1 auto;
+  gap:0; color:white; background:var(--grad); line-height:1.3; overflow:hidden;
+}
+:root.map-compact #app #mapActions > .map-place .ico { display:none; }
+:root.map-compact #app #mapActions > .map-place small { font-size:10px; }
+:root.map-compact.map-options #app #mapActions > .map-place { display:none; }
+:root.map-compact #app #mapActions .map-caption { flex:1; text-align:center; }
+:root.map-compact #app #buildStack #draftbar {
+  width:100%; display:flex; flex-flow:row nowrap; align-items:center; justify-content:center; min-width:0; gap:2px;
+  padding:3px; max-width:none; overflow-x:auto; scrollbar-width:none; border-radius:15px;
+}
+:root.map-compact #app #draftbar .db-summary { display:contents; }
+:root.map-compact #app #draftbar > :is(.iconbtn,.btn), :root.map-compact #app #draftbar .db-main {
+  min-width:39px; min-height:41px; padding:0 6px; gap:3px; flex:none;
+  font-size:12px; height:auto; white-space:nowrap; display:flex; justify-content:center;
+}
+:root.map-compact #app #draftbar .db-main { flex:1; flex-direction:column; min-width:62px; }
+:root.map-compact #app #draftbar .db-main .cost { font-size:11px; text-align:center; }
+:root.map-compact #app #draftbar .db-main b { display:inline; font-size:11px; }
+:root.map-compact #app #draftbar :is(.pulse,.db-sep,.db-main .muted,.db-main .ico,.btn.primary .ico) { display:none; }
+:root.map-compact #app #draftbar .cfbadge { min-height:40px; flex:none; font-size:11px; padding:3px; }
+:root.map-compact #app #draftbar .cfbadge .ico { display:none; }
+:root.map-compact #app #draftbar:has(.cfbadge) .btn.primary .ico { display:block; }
+:root.map-compact #app #draftbar:has(.cfbadge) .btn.primary :is(.full-label,.tb-short) { display:none; }
+:root.map-compact #app #rightPanel:not(.closed) {
+  display:flex; flex-direction:column; top:auto; bottom:var(--map-floor); right:auto;
+  left:calc(var(--map-x) + 6px); width:calc(var(--map-w) - 12px); min-width:0;
+  max-width:none; max-height:var(--map-space); min-height:0; height:min(38dvh,340px);
+  transform:none; border-radius:19px; overflow:hidden;
+}
+:root.map-compact #app #rightPanel[data-stage="0"] { height:70px; }
+:root.map-compact #app #rightPanel[data-stage="0"] .p-body { display:none; }
+:root.map-compact #app #rightPanel[data-stage="2"] { height:var(--map-space); }
+:root.map-compact.map-landscape #app #rightPanel:not(.closed) {
+  left:auto; right:calc(var(--map-r) + 6px); width:min(384px,53%); height:var(--map-space);
+}
+:root.map-compact.map-landscape #app #rightPanel[data-stage="2"] { width:min(546px,calc(var(--map-w) - 12px)); }
+:root.map-compact.map-landscape #app #rightPanel[data-stage="0"] { height:70px; }
+:root.map-compact #app #rightPanel .p-head { padding:0 5px 2px; gap:5px; min-height:43px; touch-action:none; }
+:root.map-compact #app #rightPanel .p-head .iconbtn { min-width:42px; min-height:42px; }
+:root.map-compact #app #rightPanel .p-head .badge { height:30px; width:30px; }
+:root.map-compact #app #rightPanel .p-head > [style*="visibility: hidden"] { display:none; }
+:root.map-compact #app #rightPanel .map-grip {
+  height:22px; width:100%; display:flex; align-items:center; justify-content:center;
+  background:var(--surface-2); flex:none; touch-action:none; cursor:ns-resize;
+}
+#rightPanel .map-grip::before { content:""; width:42px; height:4px; border-radius:4px; background:var(--line-strong); }
+#rightPanel .map-grip .lb { display:none; }
+:root.map-compact #app #rightPanel .p-body { min-height:0; overflow:auto; padding:9px 11px 16px; }
+:root.map-compact.panel-editing #app #rightPanel:not(.closed) {
+  top:calc(var(--map-y) + 5px); bottom:auto; height:calc(var(--map-h) - 10px); max-height:none;
+}
+:root.map-compact.map-short #app #toolbar > .tbtn { height:44px; }
+:root.map-compact.map-short #app #toolbar { padding:2px; }
+:root.map-compact.map-short #app #buildStack { gap:3px; }
+:root.map-compact.map-short.cm-map-detail #app #buildStack #toolopts { display:none; }
+:root.map-compact.map-short #app #rightPanel .map-grip { height:16px; }
+:root.map-compact.map-short #app #rightPanel .p-head { min-height:36px; }
+:root.map-compact.map-short #app #rightPanel .p-head .iconbtn { min-height:35px; }
+:root.map-compact.map-short #app #rightPanel .p-body { padding-block:6px 10px; }
+:root.map-shell.map-compact.map-short.map-draft:not(.cm-map-detail) #app #buildStack.hud:is(#buildStack) {
+  width:calc(var(--map-w) - 12px); flex-flow:row nowrap; align-items:end; gap:4px;
+}
+:root.map-compact.map-short.map-draft:not(.cm-map-detail) #app #buildStack #draftbar { flex:1 1 53%; width:0; }
+:root.map-compact.map-short.map-draft:not(.cm-map-detail) #app #buildStack #toolopts { flex:1 1 47%; width:0; }
+:root.map-compact.map-short #app #buildStack #toolopts.map-open { max-height:calc(100dvh - var(--map-nav) - var(--map-ceiling)); }
+:root.map-compact #app #rightPanel { transition-property:opacity; }
+:root.map-compact #app #rightPanel.closed { display:none; }
+:root.map-shell #app #buildStack { transition:none; }
+:root.map-shell #app #hudTop .pill .v { align-items:center; }
+:root.map-compact #app #hudTop .metrics .pill:first-child { flex:1; }
+:root.map-compact #app:not(:has(.viewport-insets)) #hudTop .metrics .pill:not(:first-child) { flex:none; }
+:root.map-compact.map-short #app #dock .dockbtn { height:40px; }
+:root.map-compact.map-landscape.cm-map-detail #app #rightPanel[data-stage="2"] {
+  max-width:calc(var(--map-w) - 69px);
+}
+:root.map-compact #app #toolbar > [data-act="tool.select"] .lb { display:block; }
+:root.map-compact #app #toolbar { transition:none; }
+:root.map-compact #app #draftbar .cfbadge.warn { min-width:30px; }
+:root.map-compact #app #draftbar .cfbadge.warn .ico { display:inline-flex; }
+:root.map-compact #app #draftbar .db-main .cost { overflow-wrap:anywhere; white-space:normal; }
+:root.map-compact #app #buildStack #toolopts #mapActions .toy-touch-multi { font-size:11px; }
+:root.map-compact #app #buildStack #toolopts #mapActions .btn { padding-inline:5px; }
+:root.map-compact:not(.map-narrow,.map-short) #app #draftbar:has(.cfbadge) .btn.primary .ico { display:none; }
+:root.map-compact:not(.map-narrow,.map-short) #app #draftbar:has(.cfbadge) .btn.primary .full-label { display:inline; }
+/* 矮横屏中两栏共用一行。保持各自的触控范围，警告标志与提交按钮都留在可视区内。 */
+:root.map-compact.map-short.map-draft #app #buildStack #draftbar > :is(.iconbtn,.btn) { min-width:36px; padding-inline:4px; }
+:root.map-compact.map-short.map-draft #app #buildStack #mapActions > button { min-width:38px; padding-inline:4px; }
+:root.map-compact #app #buildStack #draftbar .db-main .cost { max-width:100%; }
+:root.map-compact #app #buildStack #draftbar .cfbadge { max-width:64px; white-space:normal; line-height:1.1; overflow-wrap:anywhere; }
+
+/* 按钮反馈只改变按钮内部，图标和色块运动时不缩小点击区域。 */
+:root.map-shell .press-anchor { position:relative; }
+:root.map-shell .rip-wrap { inset:0; overflow:hidden; border-radius:inherit; pointer-events:none; }
+:root.map-shell .ripple { animation:cmTap .32s cubic-bezier(.18,.72,.28,1) both; }
+@keyframes cmTap {
+  from { transform:scale(.14); opacity:.19; }
+  to { transform:scale(1); opacity:0; }
+}
+:root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup,#mapActions,#draftbar,.br-dock) button {
+  -webkit-tap-highlight-color:transparent;
+}
+:root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup,#mapActions,#draftbar,.br-dock) button:not(.compass) {
+  transform:none; transition:color .14s, background-color .14s, box-shadow .16s, filter .11s;
+}
+:root.map-shell :is(.btn,.iconbtn,.start-btn,.set-tab,.mc-nav,.vx-nav,.seg-ctl button,.tabs button,.ws-result,.dropdown button,.ly-fold,.ly-reset,.ly-save,.ms2-item,.fchip,.dv-tab,.fo-model,.map-mode,.mode-card):not(:disabled).cm-down,
+:root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup,#mapActions,#draftbar,.br-dock) button.cm-down:not(:disabled) {
+  filter:brightness(.89); transition-duration:60ms;
+}
+:root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup,#mapActions,#draftbar,.br-dock) button:not(.compass) > .ico {
+  transition:scale .18s cubic-bezier(.22,.82,.32,1.24), translate .17s ease-out;
+}
+:root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup,#mapActions,#draftbar,.br-dock) button.cm-down > .ico {
+  scale:.87; translate:0 1px; transition-duration:70ms;
+}
+:root.map-shell #app #toolbar > .tbtn { isolation:isolate; touch-action:manipulation; }
+/* 滑块与第一格共用网格，按格宽移动，转屏或缩放时无需测量按钮。 */
+:root.map-shell #toolbar > .tind {
+  position:absolute; grid-area:1/1/2/2; inset:0; pointer-events:none; opacity:0; border-radius:15px;
+  background:var(--grad); box-shadow:0 3px 9px var(--accent-soft);
+  transform:translateX(calc(var(--tool-slot,0) * (100% + var(--tool-gap))));
+  transition:transform .36s cubic-bezier(.24,.83,.35,1.06),opacity .12s,box-shadow .18s;
+}
+:root.map-compact #toolbar > .tind { border-radius:14px; }
+:root.map-shell #toolbar > .tind.ready { opacity:1; }
+:root.map-shell #toolbar > .tind::after {
+  content:""; position:absolute; inset:0; border-radius:inherit; background:linear-gradient(145deg,#db5053,#c52c36);
+  opacity:0; transition:opacity .16s;
+}
+:root.map-shell #toolbar > .tind.danger { box-shadow:0 3px 9px rgb(198 43 53 / .2); }
+:root.map-shell #toolbar > .tind.danger::after { opacity:1; }
+:root.map-shell #app #toolbar > .tbtn.on { background:transparent; color:white; box-shadow:none; }
+:root.map-shell #app #toolbar > .tbtn .ico,
+:root.map-shell #app :is(.hbtn,.dockbtn).on .ico { animation:none; transform:none; }
+:root.map-shell #app #toolbar > .tbtn.on:not(.cm-down) .ico { animation:cmTool .24s ease-out; }
+@keyframes cmTool {
+  from { transform:translateY(1px) scale(.92); }
+  52% { transform:translateY(-1px) scale(1.07); }
+  to { transform:none; }
+}
+:root.map-shell #app #mapActions .map-repeat .ico {
+  visibility:visible; opacity:0; scale:.7; transition:opacity .12s, scale .18s ease-out;
+}
+:root.map-shell #app #mapActions .map-repeat[aria-pressed=true] .ico { opacity:1; scale:1; }
+:root.map-shell #app #mapActions .map-settings .ico { transition:rotate .22s ease-out, scale .12s; }
+:root.map-shell #app #mapActions .map-settings[aria-expanded=true] .ico { rotate:45deg; }
+:root.map-shell #app #hudTop .map-speed[aria-expanded=true] { background:var(--accent-soft); }
+:root.map-shell #app #mapPopup:not([hidden]) .map-popup-grid,
+:root.map-shell #app #toolopts.map-open > :not(#mapActions),
+:root.map-shell #app #layerPanel .lp-row,
+:root.map-shell #app #legendCard:not(.ly-closed) .lc-body {
+  animation:cmReveal .16s ease-out;
+}
+@keyframes cmReveal { from { opacity:.52; translate:0 3px; } to { opacity:1; translate:none; } }
+:root.map-shell #app :is(button,[role=tab],[role=option]):focus-visible {
+  outline:2px solid var(--accent); outline-offset:-2px;
+}
+:root.map-shell #app :is(.tbtn.on,.lp-btn.on,.dockbtn.on,.btn.primary,.start-btn.primary):focus-visible {
+  outline:2px solid white; outline-offset:-4px;
+}
+@media (hover:hover) and (pointer:fine) {
+  :root.map-shell #app :is(#toolbar,#dock,#layerPanel,#mapActions,#hudTop) button:enabled:not(.on,.cm-down):hover > .ico {
+    translate:0 -1px;
+  }
+  :root.map-shell #app #toolbar .tbtn.danger:not(.on):hover { background:color-mix(in srgb,var(--bad) 10%,transparent); color:var(--bad); }
+}
+@media (hover:none) {
+  :root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup) button:not(.on,.cm-down,.open,.primary,[aria-expanded=true]):hover {
+    background:transparent; box-shadow:none;
+  }
+  :root.map-shell #app #toolbar > .tbtn.cm-down:not(.on) { background:var(--hover); }
+  :root.map-shell #app :is(.btn,.iconbtn,.start-btn,.set-tab,.seg-ctl button,.tabs button,.ms2-item,.mode-card):not(:disabled):hover { transform:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  :root.map-shell #app :is(button > .ico,.lp-row,.lc-body,.map-popup-grid,.rip-wrap,#mapActions button,#toolbar button,#toolopts.map-open > :not(#mapActions)) { animation:none !important; transition:none !important; }
+  :root.map-shell #app button::before { transition:none !important; }
+  :root.map-shell #toolbar > .tind, :root.map-shell #toolbar > .tind::after { transition:none !important; }
+  :root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup,#mapActions,#draftbar,.br-dock) button > .ico { scale:1 !important; translate:none !important; rotate:none !important; }
+  :root.map-shell #app #toolbar > .tbtn.on .ico { animation:none !important; }
+}

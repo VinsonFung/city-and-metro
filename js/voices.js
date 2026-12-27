@@ -45,7 +45,7 @@
   const pickEra = function (arr, seed) { return pick(eraList(arr), seed); };
   const author = function (topic, place, seed, role) { const nick = (place ? short(place) : '') + eraRole(role || pick(ROLE[topic] || ROLE.city, seed), curY); return { nick: nick, color: AVA[seed % AVA.length], ch: nick.charAt(0), handle: '@' + (HANDLE[topic] || 'rider') + '_' + (1000 + seed % 9000) }; };
   // 设施类反馈的发帖人按设施类型（医院、商圈、景点、球场、大学…）
-  const FAC_ROLE = { hosp: '带老人看病的', shop: '周末逛街的', cbd: '写字楼上班族', scenic: '来旅游的', park: '周末遛娃的', stadium: '看球的球迷', venue: '看展的', uni: '大学生' };
+  const FAC_ROLE = { industry:'分班工人',tech:'园区上班族',school:'接孩子的家长',culture:'看展的市民',theme:'来游玩的游客',civic:'办事的市民',market:'赶早市的',coach:'坐巴士的乘客', hosp: '带老人看病的', shop: '周末逛街的', cbd: '写字楼上班族', scenic: '来旅游的', park: '周末遛娃的', stadium: '看球的球迷', venue: '看展的', uni: '大学生' };
   // 反馈措辞（v3.0 玩家建议「要有活人感」）：每个话题四到六种说法，带上接孩子、加班、下雨天、拖行李这些日常细节；按对象与月份稳定选取
   // 带年代的说法（v3.7）：手机、刷剧、导航、打卡、共享单车、电动车、私家车、闸机这些只在相应年代以后出现，早年换成当时的说法
   const SAY = {
@@ -92,7 +92,7 @@
   // 生成本月的反馈（周平均日、工作日早高峰等已发布结果）；kind：bad 吐槽 / good 点赞 / idea 建议
   Voices.generate = function (g) {
     const m = g.model; if (!m.trafficReady() || !m.net) return [];
-    const key = g.ym() + ':' + g.netVersion + ':' + (g.impactReport && g.impactReport.version || 0) +
+    const key = g.ym() + ':' + g.netVersion + ':' + (g.fleet?.ver||0) + ':' + (g.urbanState?.last||0) + ':' + (g.impactReport && g.impactReport.version || 0) +
       (g.city.buildArea ? ':' + g.city.lockVer + ':' + g.city.terrainVer + ':' + !!g.city.unlockAll : '');
     if (Voices.cache && Voices.cache.g === g && Voices.cache.key === key) return Voices.cache.list;
     const out = [], C = m.net.C, acc = m.net.acc, ym = g.ym(), sd = m.stDailyWk || m.stDaily;
@@ -163,20 +163,25 @@
     }
     // 重要设施：到访量大但乘地铁比例很低
     if (m.fn && CM.Tasks) {
+      // 只向可建设、可接驳的地区征集意见，开业消息只在当月出现一次。
+      const opening=g.clock?.m===1 && m.fn.list.find(f=>f.life && f.open===curY && CM.Tasks.facServable(g.city,f,m.fn));
+      if(opening){
+        const stats=CM.Tasks.facShareOf(m,opening,CM.Tasks.facBasis(opening));
+        post('idea','fac',opening.name+' · 新启用'+(opening.peak?' · '+opening.peak:''),Math.max(1,stats?.vol||1),{fac:opening.id},['新设施'],'',FAC_ROLE[opening.t],null,{opening:true,x:opening.name});
+      }
       const fs = [];
-      for (const f of m.fn.list) { if (f.T.hub) continue; const r = CM.Tasks.facShareOf(m, f, CM.Tasks.facBasis(f)); if (r && r.vol > 4000 && r.share < 0.08 &&
-        (!g.city.buildArea || (g.city.inBuildArea(f.x, f.y) && CM.Tasks.facServable(g.city, f, m.fn)))) fs.push([f, r.vol, r.share]); }
+      for (const f of m.fn.list) { if (f===opening || f.T.hub) continue; const r = CM.Tasks.facShareOf(m, f, CM.Tasks.facBasis(f)); if (r && r.vol > 4000 && r.share < 0.08 &&
+        (!g.city.buildArea || g.city.inBuildArea(f.x, f.y)) && CM.Tasks.facServable(g.city, f, m.fn)) fs.push([f, r.vol, r.share]); }
       fs.sort(function (a, b) { return b[1] - a[1]; });
       // 设施步行 10 分钟内已有运营车站时，不说「附近没有地铁站」，改说到访者住处离地铁远
       const acc = m.net.acc, C2 = m.net.C;
       for (const x of fs.slice(0, 2)) {
         const k2 = m.fn.list.indexOf(x[0]);
         const nearby = acc && k2 >= 0 && acc.NZ === m.fn.NZ ? acc.zl[m.Z + k2] : null;
-        const nb = nearby && nearby.find(function (o) {
-          return o.w <= 10 && ((C2.stationRoutes && C2.stationRoutes[o.s]) || []).some(function (r) {
-            return m.resultsFor('wd').per.some(function (p) { return CM.Model.boardFreq(p, m.net, r) > 0; });
-          });
-        });
+        const basis = CM.Tasks.facBasis(x[0]);
+        const periods = m.resultsFor(basis === 'we' ? 'we' : 'wd')?.per || [];
+        const nb = nearby?.find(o => o.w <= 10 && (C2.stationRoutes?.[o.s] || []).some(r =>
+          periods.some(p => p && CM.Model.boardFreq(p, m.net, r) > 0)));
         const ns = nb && C2.stations[nb.s];
         if (ns) post('idea', 'fac', fill(say(SAY.facnear, hash(x[0].id) + ym), { x: x[0].name, s: ns.name }), x[1], { fac: x[0].id }, ['覆盖'], '', FAC_ROLE[x[0].t], ['fac', { x: short(x[0].name) }], { x: short(x[0].name), vol: x[1], share: x[2], s: ns.name, w: Math.max(1, Math.round(nb.w)) });
         else post('idea', 'fac', fill(say(SAY.fac, hash(x[0].id) + ym), { x: x[0].name }), x[1], { fac: x[0].id }, ['接驳'], '', FAC_ROLE[x[0].t], ['fac', { x: short(x[0].name) }], { x: short(x[0].name), vol: x[1], share: x[2] });
@@ -187,6 +192,19 @@
     else if (g.econ.sat < 45) post('bad', 'city', pickEra(SAY.satlow, ym), 5000, null, ['建议'], CM.DATA.city, null, null, { sat: g.econ.sat, share: d.metroShare || 0 });
     out.sort(function (a, b) { return b.likes - a.likes; });
     const list = out.slice(0, 14);
+    for(const t of g.urbanState?.updates||[]){
+      const st=g.net.stations[t.id];
+      if(!st||t.ym!==ym||!CM.Urban?.station(g,t.id)?.active)continue;
+      post('good','city',t.text,t.vol,{station:t.id},['城市发展'],st.name,null,null,{urban:true});
+      list.splice(2,0,out.pop());if(list.length>14)list.pop();
+      break;
+    }
+    if (CM.MobilityUI && CM.Mobility) {
+      const before = out.length;
+      CM.MobilityUI.feedback(g,post);
+      if (out.length > before) { list.splice(2,0,out.pop()); if (list.length>14) list.pop(); }
+    }
+    if(CM.DevelopmentNeeds) CM.DevelopmentNeeds.posts(g,list);
     // 配图：按动态固定约三成带图，同一种涂鸦只出现一次；靠前的几条里至少一条带图
     const usedPic = new Set();
     for (const p of list) if (p.dd && p.id % 10 < 4 && !usedPic.has(p.dd[0])) { p.pic = p.dd; usedPic.add(p.dd[0]); }
@@ -231,7 +249,6 @@
   // 评论区（v2.3）：每条动态两三条回复，内容引用同一份模拟数据（片区人口与最近车站、车站负荷、换乘步行、线路满载率、
   // 道路拥堵指数、设施到访与地铁比例、票价……），运营方账号对其中一部分作出说明。按动态固定，不随机
   const RP = {
-    facnear: ['{x}每天约 {vol}人次到访，坐地铁来的只有 {share}。', '{s}站离{x}步行约 {w} 分钟，可到访的人多数住得离地铁站很远，线网铺开以后会好起来。'],
     cover: ['{p}这一片住着约 {pop}人，离最近的「{st}」站直线还有 {km} km。', '+1，每天出门光走到车站就要二十多分钟。'],
     coverOff: '已收到。{p}的居住人口与通勤需求已经记录，线网规划会优先研究这一带。',
     newst: ['{s}站开通后，日均进出站约 {flow}人次，比想象中热闹。', '在这里还能换乘 {lines}，方便多了。', '终于不用再转两趟公交了！'],
@@ -278,7 +295,15 @@
       out.push({ id: sd, who: official ? off : (who || author(p.topic, null, sd)), text: fillN(tpl, v), ago: Math.max(1, p.ago - sd % Math.max(1, p.ago)), likes: Math.max(1, Math.round(p.likes * (0.04 + (sd % 30) / 100))), official: !!official, op: who === p.who, to: to || null });
     };
     const pct = function (v) { return U.fmtPct(v, 0); }, ppl = function (v) { return U.fmtPeople(v); };
+    if(M.urban){
+      add(CM.I18n?.get()==='en'?'Open the station panel to see changes within 800 m. Metro effects are estimates.':'车站详情可以查看周围 800 米的变化，地铁带动的净迁入是估算值。',{},true);
+      return out;
+    }
     switch (p.topic) {
+      case 'mobility': {
+        if (M.inn>0) add(CM.I18n?.get()==='en' ? 'About {n} daily entries here. See Riders for estimated origins and access modes.' : '本站日均约有 {n} 人次进站。打开车站的客流页，可以查看乘客来源和接驳方式。', {n:ppl(M.inn)},true);
+        break;
+      }
       case 'cover': { const nr = M.near || {}; const v = { p: M.p || p.place, pop: ppl(M.pop || 0), st: nr.name || '', km: nr.km != null ? U.fmtNum(nr.km, 1) : '?' }; if (nr.name) add(RP.cover[0], v); add(RP.cover[1], v); add(RP.coverOff, v, true); break; }
       case 'newst': { const v = { s: M.s, flow: ppl(M.flow || 0), lines: (M.lines || []).join('、') }; add(RP.newst[0], v); if ((M.lines || []).length > 1) add(RP.newst[1], v); add(RP.newst[2], v); break; }
       case 'xfer': if (M.passage) { add('每天约 {xf}人次使用这条换乘通道。', { xf: ppl(M.xf || 0) }, true); } else if (M.levels) { const v = { s: M.s, xf: ppl(M.xf || 0) }; add(RP.level[0], v); add(RP.level[1], v); } else { const v = { s: M.s, t: M.t, m: M.m, min: Math.ceil((M.m || 0) / CFG.walk.mPerMin), xf: ppl(M.xf || 0) }; add(curY < 1965 ? RP.xferOld : RP.xfer[0], v); add(RP.xfer[1], v); add(RP.xferOff, v, true); } break;
@@ -286,7 +311,12 @@
       case 'line': if (M.l) { const v = { l: M.l, riders: ppl(M.riders || 0), lf: pct(M.lf || 0) }; add(RP.lineGood[0], v); add(RP.lineGood[1], v); } else { const v = { share: pct(M.share || 0), add: ppl(Math.max(0, M.add || 0)) }; add(RP.impact[0], v); add(RP.impact[1], v); } break;
       case 'fare': { const v = { fu: M.fu || (M.f ? M.f + ' ' + CFG.money.unit : '') }; if (v.fu) add(RP.fare[0], v); add(RP.fare[1], v); add(RP.fare[2], v, true); break; }
       case 'road': { const v = { r: M.r, ci: (M.ci || 1).toFixed(2) }; if (M.ok) { add(RP.roadOk[0], v); add(RP.roadOk[1], v); } else { add(RP.road[0], v); add(RP.road[1], v); } break; }
-      case 'fac': { const v = { x: M.x, vol: ppl(M.vol || 0), share: pct(M.share || 0), s: M.s || '', w: M.w || 0 }, R2 = M.s ? RP.facnear : RP.fac; add(R2[0], v); add(R2[1], v); break; }
+      case 'fac': {
+        if(M.opening){
+          add(CM.I18n?.get()==='en'?'Check the facility layer for weekday and weekend visits.':'打开设施出行需求图层，能对比工作日和周末的到访情况。',{},true);
+          return out;
+        }
+        const v = { x: M.x, vol: ppl(M.vol || 0), share: pct(M.share || 0), s: M.s || '', w: M.w || 0 }, R2 = M.s ? RP.facnear : RP.fac; add(R2[0], v); add(R2[1], v); break; }
       default: { const v = { sat: Math.round(M.sat || g.econ.sat), share: pct(M.share || 0) }; add(RP.city[0], v); add(RP.city[1], v); }
     }
     // 路人闲聊插在第二条，有时回复的是楼上；约三分之一的帖子楼主接一句（官方说明保持在最后）
@@ -331,7 +361,20 @@
     const back = h('div', { class: 'vx-back', onclick: function () { close(); } });
     const app = h('div', { class: 'vx-app', role: 'dialog', 'aria-modal': 'true', 'aria-label': '地铁圈 · 乘客之声', tabindex: '-1' });
     const search = h('input', { type: 'search', class: 'vx-q', placeholder: '搜索动态、地点或 #话题', 'aria-label': '搜索动态', autocomplete: 'off' });
-    search.addEventListener('input', function () { st.topic = ''; st.q = search.value.trim(); drawFeed(); });
+    // 探索页也能从故事、导航等子页进入。搜索时不能把原子页直接替换成动态列表。
+    search.addEventListener('input', function () {
+      st.topic = ''; st.q = search.value.trim();
+      if (st.view === 'feed') { drawFeed(); tl.scrollTop = 0; }
+    });
+    const submitQuery = () => {
+      st.topic = ''; st.q = search.value.trim(); st.f = 'all'; search.blur();
+      setView('feed');
+    };
+    search.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault(); e.stopPropagation(); submitQuery();
+      }
+    });
     const tl = h('main', { class: 'vx-tl' }), head = h('div', { class: 'vx-head' }), feed = h('div', { class: 'vx-feed' }), side = h('aside', { class: 'vx-side' });
     tl.append(head, feed);
     // 关闭 App 后再执行（定位、打开详情），地图不被窗口挡住
@@ -345,6 +388,7 @@
       navs.home.classList.toggle('on', st.root === 'feed'); navs.fol.classList.toggle('on', st.root === 'following'); navs.sat.classList.toggle('on', st.root === 'sat');
       navs.story.classList.toggle('on', st.root === 'stories'); navs.route.classList.toggle('on', st.root === 'nav');
       app.classList.remove('side-open'); draw(); tl.scrollTop = top || 0;
+      rail.querySelector('.vx-nav.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
     const setView = function (v) { st.root = v; st.hist = []; show({ view: v }); };
     const open = function (s) { st.hist.push({ view: st.view, post: st.post, user: st.user, top: tl.scrollTop }); if (st.hist.length > 20) st.hist.shift(); show(s); };
@@ -380,6 +424,11 @@
     const locateFn = function (at) {
       if (!at) return null;
       return then(function () {
+        if (at.mobility && g.net.stations[at.station]) {
+          const s = g.net.stations[at.station];
+          self.openObj('station',at.station,'mobility'); self.flyTo(s.x,s.y,Math.max(self.R.cam.zoom,22)); return;
+        }
+        if(at.development && CM.DevelopmentNeeds?.focus(g,at.development))return;
         if (at.station) { const s = g.net.stations[at.station]; if (s) { self.select({ kind: 'station', id: at.station }); self.flyTo(s.x, s.y, Math.max(self.R.cam.zoom, 22)); } }
         else if (at.zone != null) self.locateZone(at.zone);
         else if (at.line) self.openPage('line', at.line);
@@ -588,7 +637,8 @@
     // ---------------- 市民故事与导航（v3.4） ----------------
     const J = CM.Journey, FK = CM.Folks;
     const WALK = SVG('<circle cx="13.5" cy="4.6" r="1.7"/><path d="M10.6 21l1.7-6-2.2-2.4.9-4.4 3.3 2.5 2.6.4"/><path d="M12.3 15l2.7 2.3.9 3.7"/><path d="M11 8.6l-3.2 1.7-.9 3.3"/>');
-    const modeIcon = function (mode, s) { return mode === 'walk' ? h('span', { class: 'fk-walk', html: WALK }) : ic(mode === 'metro' ? 'metro' : mode === 'bus' ? 'bus' : 'car', s || 16); };
+    const BIKE = SVG('<circle cx="5.5" cy="16" r="4"/><circle cx="18.5" cy="16" r="4"/><path d="M5.5 16l4-8 4 8h-8m4-8h7l-3 8m5 0-3-11h-3M7 6h3"/>');
+    const modeIcon = function (mode, s) { return mode === 'bike' ? h('span',{class:'fk-walk',html:BIKE}) : mode === 'walk' ? h('span', { class: 'fk-walk', html: WALK }) : ic(mode === 'metro' ? 'metro' : mode === 'bus' ? 'bus' : 'car', s || 16); };
     const fmtM = function (v) { return J.fmtMin(v); };
     // 标记上的字：中文用「家 / 工 / 学 / 医 / 去 / 起 / 终」，英文界面用字母（单字没法翻译）
     const PIN = { home: ['家', 'H'], work: ['工', 'W'], school: ['学', 'S'], hosp: ['医', '+'], go: ['去', 'G'], a: ['起', 'A'], b: ['终', 'B'] };
@@ -599,6 +649,7 @@
     // 选中方式的路线：地铁用各段，开车 / 公交用道路路线，步行用一条直线
     const tripRoute = function (P, mode) {
       if (mode === 'metro' && P.metro) return { legs: P.metro.legs };
+      if (mode==='bike') return {legs:[{k:'bike',pts:P.bike?.pts || [[P.from.x,P.from.y],[P.to.x,P.to.y]]}]};
       if ((mode === 'car' || mode === 'bus') && P.car && P.car.pts) return { legs: [{ k: 'car', pts: P.car.pts }] };
       return { legs: [{ k: 'walk', pts: [[P.from.x, P.from.y], [P.to.x, P.to.y]] }] };
     };
@@ -607,14 +658,25 @@
     };
     const legRow = function (L) {
       let icon, title, sub;
-      if (L.k === 'walk') { icon = h('span', { class: 'fk-walk', html: WALK }); title = L.to ? '步行到' + L.to + '站' : '步行到终点'; sub = Math.round(L.m) + ' 米'; }
+      if (L.k === 'walk') { icon = h('span', { class: 'fk-walk', html: WALK }); title = L.to ? '步行到' + L.to + '站' : '步行到终点'; sub = Math.round(L.m) + ' 米';
+        if (L.inside) {
+          title = isEnglish() ? (L.exit ? 'Walk to exit' : 'Walk to platform') : (L.exit ? '出站步行' : '进站步行');
+          sub = L.st + (isEnglish() ? ' station' : '站');
+        } else if (L.door) sub += ' · ' + (isEnglish() ? (L.to?'Entrance ':'Exit ') + L.door : L.door + ' 口');
+      }
+      else if (L.k === 'feed') {
+        const mode = L.mode === 'drive' ? 'car' : L.mode, name = J.modeName[mode];
+        icon = modeIcon(mode,15);
+        title = isEnglish() ? CM.I18n.text(name) + (L.to ? ' to ' + CM.I18n.text(L.to) : ' from ' + CM.I18n.text(L.from)) : (L.to ? name + '到' + L.to + '站' : '从' + L.from + '站' + name + '到终点');
+        sub = (isEnglish()?'Feeder · ':'接驳 · ') + U.fmtNum(L.m/1000,1) + ' km';
+      }
       else if (L.k === 'delay') { icon = ic('clock', 15); title = L.label; sub = L.st + ' · ' + '排队'; }
       else if (L.k === 'wait') { icon = ic('clock', 15); title = '在' + L.st + '站候车'; sub = L.label; }
       else if (L.k === 'ride') { icon = ic('metro', 15); title = '乘坐 ' + L.label; sub = L.from + ' → ' + L.to + ' · ' + L.stops + ' 站'; }
       else { icon = ic('route', 15); title = L.inSt ? '在' + L.st + '站换乘' : L.passage ? '从' + L.st + '站经换乘通道到' + L.to + '站' : '从' + L.st + '站步行到' + L.to + '站换乘'; sub = L.inSt ? (L.label || '站内通道') : Math.round(L.m || 0) + ' 米'; }
-      return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, (L.k === 'xfer' || L.k === 'delay' ? U.fmtNum(L.min, 1) : fmtM(L.min)) + ' 分钟'));
+      return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, (L.k === 'xfer' || L.k === 'delay' || L.inside ? U.fmtNum(L.min, 1) : fmtM(L.min)) + ' 分钟'));
     };
-    // 四种方式的对比：最快的标「最快」，chosen 为这位市民实际选的方式
+    // 多种方式的对比：最快的标「最快」，chosen 为这位市民实际选的方式
     const optList = function (P, chosen, noCar) {
       const rows = [];
       const opt = function (mode, min, sub, off) {
@@ -628,7 +690,8 @@
       rows.push(opt('metro', m ? m.min : null, m ? ((m.xfers > 0 ? '换乘 ' + m.xfers + ' 次' : '直达') + ' · 票价约 ' + money(U.cur(m.fare))) : (P.why || '暂时无法乘坐'), !m));
       if (P.bus) rows.push(opt('bus', P.bus.min, (P.bus.name ? P.bus.name : '路面公交') + ' · 含候车 ' + Math.round(P.bus.wait || 0) + ' 分钟', false));
       if (P.car) rows.push(opt('car', P.car.min, noCar ? '家里没有车' : '含停车取车 ' + Math.round(P.car.park) + ' 分钟 · 油费停车约 ' + money(U.cur(P.car.cost)), !!noCar));
-      rows.push(opt('walk', P.walk.min, U.fmtNum(P.km * 1.3, 1) + ' km', P.walk.min > 90));
+      if (P.bike) rows.push(opt('bike', P.bike.min, U.fmtNum(P.bike.km ?? P.km, 1) + ' km', false));
+      rows.push(opt('walk', P.walk.min, U.fmtNum(P.walk.km ?? P.km * 1.3, 1) + ' km', P.walk.min > 90));
       return h('div', { class: 'nv-opts' }, rows);
     };
     const openFolk = function (id) { open({ view: 'folk', user: id }); };
@@ -661,7 +724,7 @@
         const seen = S.seen;
         nodes.push(h('section', { class: 'fk-castbox' },
           h('div', { class: 'fk-cast' }, S.list.map(castItem)),
-          h('div', { class: 'fk-legend' }, ['metro', 'bus', 'car', 'walk'].map(function (k) { return h('span', { class: 'm-' + k }, h('i'), J.modeName[k]); }), h('span', { class: 'grow' }), h('small', null, '点头像，看他每天怎么走'))));
+          h('div', { class: 'fk-legend' }, ['metro', 'bus', 'car', 'bike', 'walk'].map(function (k) { return h('span', { class: 'm-' + k }, h('i'), J.modeName[k]); }), h('span', { class: 'grow' }), h('small', null, '点头像，看他每天怎么走'))));
         const ps = FK.posts(g);
         let yr = null;
         for (const p of ps.slice(0, 80)) {
@@ -677,18 +740,18 @@
       feed.replaceChildren.apply(feed, nodes);
       I18(head); I18(feed);
     };
-    // 四种方式并排对比：他选的那种高亮，最快的加一个小标，坐不了、开不了的画成灰色
+    // 多种方式并排对比：他选的那种高亮，最快的加一个小标，坐不了、开不了的画成灰色
     const cmpRow = function (P, chosen, noCar) {
-      const can = [['metro', P.metro && P.metro.min], ['bus', P.bus && P.bus.min], ['car', !noCar && P.car && P.car.min], ['walk', P.walk.min <= 90 && P.walk.min]].filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return a[1] - b[1]; }), fast = can.length ? can[0][0] : null;
+      const can = [['metro', P.metro && P.metro.min], ['bus', P.bus && P.bus.min], ['car', !noCar && P.car && P.car.min], ['bike', P.bike && P.bike.min], ['walk', P.walk.min <= 90 && P.walk.min]].filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return a[1] - b[1]; }), fast = can.length ? can[0][0] : null;
       const it = function (mode, min, off, note) {
         return h('div', { class: 'fk-cmp-i' + (chosen === mode ? ' on' : '') + (off ? ' off' : '') }, h('span', { class: 'fk-cmp-ic m-' + mode }, modeIcon(mode, 15)), h('small', null, J.modeName[mode]),
           h('b', null, off ? '—' : fmtM(min)), h('em', null, note || (off ? '' : (fast === mode ? '最快' : '分钟'))));
       };
-      return h('div', { class: 'fk-cmp' }, it('metro', P.metro && P.metro.min, !P.metro, !P.metro ? '坐不了' : null), it('bus', P.bus && P.bus.min, !P.bus), it('car', P.car && P.car.min, noCar || !P.car, noCar ? '没有车' : null), it('walk', P.walk.min, P.walk.min > 90, P.walk.min > 90 ? '太远' : null));
+      return h('div', { class: 'fk-cmp' }, it('metro', P.metro && P.metro.min, !P.metro, !P.metro ? '坐不了' : null), it('bus', P.bus && P.bus.min, !P.bus), it('car', P.car && P.car.min, noCar || !P.car, noCar ? '没有车' : null), P.bike ? it('bike', P.bike.min, false) : null, it('walk', P.walk.min, P.walk.min > 90, P.walk.min > 90 ? '太远' : null));
     };
     // 他没选最快的那种时说明原因（与 folks.js choose 的取舍一致：地铁准点略偏好，开车要找车位、付油费，30 分钟以内能走到宁可走路）
     const whyNotFastest = function (P, chosen, noCar) {
-      const can = [['metro', P.metro && P.metro.min], ['bus', P.bus && P.bus.min], ['car', !noCar && P.car && P.car.min], ['walk', P.walk.min <= 90 && P.walk.min]].filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return a[1] - b[1]; });
+      const can = [['metro', P.metro && P.metro.min], ['bus', P.bus && P.bus.min], ['car', !noCar && P.car && P.car.min], ['bike', P.bike && P.bike.min], ['walk', P.walk.min <= 90 && P.walk.min]].filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return a[1] - b[1]; });
       const fast = can.length ? can[0][0] : null; if (!fast || fast === chosen) return '';
       if (fast === 'walk') return '走路虽然最快，但要走半个小时以上，他嫌累，不走。';
       if (fast === 'car') return '开车快一点，但要找车位、付油费和停车费，快不了多少时他不开车。';
@@ -698,11 +761,11 @@
     };
     // 地铁各段的分钟：彩色分段条 + 图例
     const segLegend = function (m) {
-      const parts = [['walk', '步行', m.walk], ['wait', '候车', m.wait], ['delay', '换乘额外耗时', m.delay], ['ride', '乘车', m.ride], ['xfer', '换乘', m.xfer]].filter(function (x) { return x[2] >= (x[0] === 'delay' ? 0.05 : 0.5); });
+      const parts = [['walk', '步行', m.walk], ['feed', '接驳', m.feed], ['wait', '候车', m.wait], ['delay', '换乘额外耗时', m.delay], ['ride', '乘车', m.ride], ['xfer', '换乘', m.xfer]].filter(function (x) { return x[2] >= (x[0] === 'delay' ? 0.05 : 0.5); });
       const r0 = m.legs.find(function (L) { return L.k === 'ride'; });
       return h('div', { class: 'fk-segs' }, legBar(m), h('div', { class: 'fk-segl' }, parts.map(function (x) { return h('span', { class: 'k-' + x[0] }, h('i', x[0] === 'ride' && r0 ? { style: { background: r0.color } } : null), h('span', null, x[1]), ' ' + (x[0] === 'xfer' || x[0] === 'delay' ? U.fmtNum(x[2], 1) : fmtM(x[2]))); }), h('span', { class: 'grow' }), h('small', null, '分钟')));
     };
-    // 市民主页：他是谁、住哪、去哪；每天的路（路线条、地图、各段分钟、换乘步骤与四种方式对比）、孩子上学、历年通勤时间与他的动态
+    // 市民主页：他是谁、住哪、去哪；每天的路（路线条、地图、各段分钟、换乘步骤与多种方式对比）、孩子上学、历年通勤时间与他的动态
     const folkView = function () {
       const c = FK && FK.byId(g, st.user), ym = g.ym();
       head.replaceChildren(h('div', { class: 'vx-ht' }, backBtn(), h('div', { class: 'vx-nm' }, h('b', null, c ? c.nick : '市民'), h('small', null, c ? c.role : ''))));
@@ -771,13 +834,13 @@
     };
     // 导航搜索（v3.4 玩家反馈）：车站、设施与地名，按名称（英文界面也认译名）查找；选中后设为当前要选的起点或终点
     const navIndex = function (N) {
-      const key = [g.netVersion, g.city.terrainVer, g.ym(), CM.I18n && CM.I18n.get()].join(':');
+      const key = [g.netVersion, g.city.terrainVer, g.ym(), CM.I18n && CM.I18n.get(), g.city.lockVer, !!g.city.unlockAll].join(':');
       if (N.idx && N.idx.key === key) return N.idx.list;
       const list = [], seen = new Map(), S = CM.I18n && CM.I18n.search ? CM.I18n.search : function (s) { return String(s).toLowerCase(); };
       // 同名、相距 1.5 km 以内的车站、设施与地名只留一条（按车站、设施、地名的顺序取先到的）
       const add = function (name, x, y, kind) { if (!name || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= g.city.W || y >= g.city.H) return; const l = seen.get(name); if (l && l.some(function (q) { return Math.hypot(q.x - x, q.y - y) < 6; })) return; const it = { name: name, x: x, y: y, kind: kind, key: S(name).normalize('NFC') }; if (l) l.push(it); else seen.set(name, [it]); list.push(it); };
       for (const id in g.net.stations) { const s = g.net.stations[id]; if (!s.virtual) add(s.name, s.x, s.y, 'st'); }
-      for (const f of CM.Fac ? CM.Fac.list(g.city) : []) if (!f.ext && f.t !== 'event') add(f.label || f.name, f.x, f.y, 'fac');
+      for (const f of CM.Fac ? CM.Fac.list(g.city) : []) if (!f.ext && f.t !== 'event' && (!(f.life||f.gen) || CM.Fac.active(f,g.year(),g.city))) add(f.label || f.name, f.x, f.y, 'fac');
       for (const p of CM.DATA.places || []) add(p[0], p[1], p[2], 'pl');
       N.idx = { key: key, list: list }; return list;
     };
@@ -854,21 +917,22 @@
         else {
           const best = P.best;
           res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '居民会怎么走'), h('small', null, '直线 ' + U.fmtNum(P.km, 1) + ' km')));
-          if (P.share != null) res.appendChild(h('p', { class: 'nv-share' }, '这两个地方之间，约 ' + U.fmtPct(P.share, 0) + ' 的人会坐地铁，其余开车、坐公交或步行。'));
+          if (P.modeShares && CM.MobilityUI) res.appendChild(CM.MobilityUI.navigation(P.modeShares));
+          else if (P.share != null) res.appendChild(h('p', { class: 'nv-share' }, isEnglish() ? 'About '+U.fmtPct(P.share, 0)+' of trips between these places use the metro.' : '这两个地方之间，约 ' + U.fmtPct(P.share, 0) + ' 的人会坐地铁。'));
           res.appendChild(optList(P, null, false));
           if (P.metro) {
-            res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '地铁路线'), h('small', null, '步行 ' + fmtM(P.metro.walk) + ' · 候车 ' + fmtM(P.metro.wait) + ' · 乘车 ' + fmtM(P.metro.ride) + (P.metro.xfer > 0.05 ? ' · 换乘 ' + U.fmtNum(P.metro.xfer, 1) : '') + (P.metro.delay >= 0.05 ? ' · 换乘额外耗时 ' + U.fmtNum(P.metro.delay, 1) : '') + ' 分钟')));
+            res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '地铁路线'), h('small', null, isEnglish() ? [['Walk',P.metro.walk],['Feeder',P.metro.feed],['Wait',P.metro.wait],['Ride',P.metro.ride],['Transfer',P.metro.xfer],['Delay',P.metro.delay]].filter(x=>x[1]>=.05).map(x=>x[0]+' '+U.fmtNum(x[1],1)).join(' · ')+' min' : '步行 ' + fmtM(P.metro.walk) + (P.metro.feed > 0 ? ' · 接驳 ' + fmtM(P.metro.feed) : '') + ' · 候车 ' + fmtM(P.metro.wait) + ' · 乘车 ' + fmtM(P.metro.ride) + (P.metro.xfer > 0.05 ? ' · 换乘 ' + U.fmtNum(P.metro.xfer, 1) : '') + (P.metro.delay >= 0.05 ? ' · 换乘额外耗时 ' + U.fmtNum(P.metro.delay, 1) : '') + ' 分钟')));
             res.appendChild(legBar(P.metro));
             res.appendChild(h('div', { class: 'nv-legs' }, P.metro.legs.map(legRow)));
           }
-          const route = tripRoute(P, P.metro ? 'metro' : (best === 'walk' ? 'walk' : 'car'));
+          const route = tripRoute(P, P.metro ? 'metro' : (best || 'walk'));
           if (P.car && P.car.pts && P.metro) route.car = P.car;
           mv.setRoute(Object.assign({ showCar: !!P.metro }, route, { car: P.car }));
           if (N.fitPending) { N.fitPending = false; requestAnimationFrame(function () { mv.fit(true, true); }); }
-          res.appendChild(h('div', { class: 'fk-mapbar' }, h('small', { class: 'muted' }, P.metro ? '彩色线是地铁路线，灰线是开车路线' : '灰线是开车路线'), h('span', { class: 'grow' }),
+          res.appendChild(h('div', { class: 'fk-mapbar' }, h('small', { class: 'muted' }, P.metro ? (P.metro.feed > 0 ? '橙色虚线为接驳，彩色实线为乘车，灰线为驾车' : '彩色线是地铁路线，灰线是开车路线') : (best==='walk' ? '虚线为步行路线' : best==='bike' ? '虚线为骑行路线' : best==='bus' ? '灰线为公交路线' : '灰线是开车路线')), h('span', { class: 'grow' }),
             h('button', { class: 'btn sm', onclick: then(function () { J.showOnMap(self, route, pins(), N.a.name + ' → ' + N.b.name); }) }, ic('locate', 13), '在城市地图上看')));
         }
-      } else res.appendChild(h('div', { class: 'vx-empty nv-tip' }, ic('route', 26), h('b', null, N.a ? '再点一下选择终点' : '先点一下选择起点'), h('span', null, '可拖动地图，用双指或滚轮缩放。结果按本月的交通模型计算：步行进站、候车、乘车、换乘，并和开车、公交、步行对比。')));
+      } else res.appendChild(h('div', { class: 'vx-empty nv-tip' }, ic('route', 26), h('b', null, N.a ? '再点一下选择终点' : '先点一下选择起点'), h('span', null, '可拖动地图，用双指或滚轮缩放。结果按本月的交通模型计算：进出站接驳、候车、乘车和换乘，并与驾车、公交、骑行、步行对比。')));
       nodes.push(res);
       feed.replaceChildren.apply(feed, nodes);
       I18(head); I18(feed);
@@ -890,7 +954,7 @@
       const hot = Object.entries(topics).sort(function (a, b) { return b[1].likes - a[1].likes; }).slice(0, 6);
       // 原生 replaceChildren 会把空值转成文字，先过滤隐藏的可选卡片。
       side.replaceChildren.apply(side, [
-        h('label', { class: 'vx-search' }, ic('search', 16), search),
+        h('div', { class: 'vx-search' }, ic('search', 16), search, h('button', { class: 'ws-find-feed', 'aria-label': '搜索动态', onclick: submitQuery }, ic('chev', 16))),
         st.view === 'sat' ? null : h('section', { class: 'vx-card vx-sat ' + sk },
           h('h4', null, '居民满意度'),
           h('div', { class: 'vx-score' }, h('span', { class: 'vx-face' }, ic(sk, 24)), h('b', null, String(Math.round(sat))), h('span', null, '/ 100' + (sf ? ' · 目标 ' + Math.round(sf.target) : ''))),

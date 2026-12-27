@@ -5,7 +5,7 @@ const load=async f=>vm.runInContext(await fs.readFile(new URL(f,root),'utf8'),c,
 for(const[,f]of(await fs.readFile(new URL('index.html',root),'utf8')).matchAll(/<script src="([^"]+)"/g)){await load(f);if(f==='js/save.js')break;}
 const C=c.CM,M=C.Metro,copy=x=>JSON.parse(JSON.stringify(x)),sum=a=>a.reduce((s,n)=>s+n,0);C.UI=function(){};
 for(const f of ['settings','icons','pages','corp','fleet','opsapp','native-mesh','native-parcels','native-estates','native-sites','site-walks','sites','render-core','render','scenery'])await load('js/'+f+'.js');
-assert.equal(C.CFG.GAME_VERSION,'3.6.0');assert.ok(C.CFG.RULES_REVISION>=15);assert.equal(C.MAP_ORDER.length,23);assert.equal(C.Fleet.MODELS.length,123);assert.ok(C.MAPS.sg&&C.MAPS.ny&&!C.Achievements&&!C.Desktop);
+assert.equal(C.CFG.GAME_VERSION,'3.7.0');assert.ok(C.CFG.RULES_REVISION>=15);assert.equal(C.MAP_ORDER.length,24);assert.equal(C.Fleet.MODELS.length,128);assert.ok(C.MAPS.sg&&C.MAPS.ny&&!C.Achievements&&!C.Desktop);
 C.useMap('tutorial');const g=C.Game.create({mode:'free',tutorial:true,seed:20000101}),F=C.Fleet;F.ensure(g);let fixture;
 for(let y=5;y<g.city.H-5&&!fixture;y++)for(let x=5;x<g.city.W-22&&!fixture;x++){
  if([0,4,8,12,16].some(d=>!M.checkSite(g.city,x+d,y,'underground').ok))continue;
@@ -85,11 +85,14 @@ try{
  const t={type:'facShare',fac:'later',deadline:[2000,1]};C.Tasks.alignFacDeadline(t);assert.equal(JSON.stringify(t.deadline),'[2001,10]');assert.ok(t.facDelay.includes('2001 年 7 月'));assert.equal(new C.Tasks().evaluate({...t,target:.5},g).wait,true);
  const T=new C.Tasks();T.nextDyn=g.ym()+1000;T.offerMonthly=()=>[];g.tasks=T;g.econ.fare={mode:'flat',flat:1};const q={id:'fare',kind:'hist',type:'facShare',fac:'open',target:.5,fare0:10,reward:100,title:'Fare',issuedAt:[2000,1],deadline:[2000,1],status:'active'};T.active=[q];
  for(let m=1;m<=3;m++){g.clock.m=m;T.monthly(g);assert.equal(q.fareWait,m);assert.equal(T.failed.length,0);assert.ok(q.graced.includes('票价'));}
- g.clock.m=4;T.monthly(g);assert.equal(T.failed.length,1);assert.ok(q.fareWhy);const saved=copy(T.serialize());assert.ok(C.Tasks.restore(saved).failed[0].fareWhy);
+ const mods=copy(g.econ.mods),sat=g.econ.sat;
+ g.clock.m=4;T.monthly(g);assert.equal(T.failed.length,0);assert.equal(q.status,'expired');
+ assert.equal(g.econ.sat,sat);assert.deepEqual(copy(g.econ.mods),mods);
+ assert.ok(q.fareWhy);const saved=copy(T.serialize());assert.ok(C.Tasks.restore(saved).adjusted[0].fareWhy);
  g.clock.m=5;const q2={...q,id:'recover',status:'active',fareWait:0,deadline:[2000,5]};delete q2.evaluatedYM;T.active=[q2];T.monthly(g);assert.equal(q2.fareWait,1);g.econ.fare={mode:'flat',flat:10};g.clock.m=6;T.monthly(g);assert.equal(q2.status,'done');const n=T.done.length;T.monthly(g);assert.equal(T.done.length,n);
  const mock={city:{W:1,H:1,landMax:[1],lockState:()=>({mask:[1],year:[2006]})}};assert.equal(C.Tasks.anchorsOpenBy(mock,[{x:.5,y:.5,r:.2}],2004*12),false);mock.city.lockState=()=>({mask:[1],year:[2003]});assert.equal(C.Tasks.anchorsOpenBy(mock,[{x:.5,y:.5,r:.2}],2004*12),true);
 }finally{C.Fac.byId=byId;g.model.facIndex=facIndex;g.model.facStats=facStats;g.model.trafficReady=ready;g.model.trafficVerified=verified;g.clock=clock;g.econ.fare=fare;}
-console.log('PASS facility deadlines and waiting, three fare deferrals, recovery, persisted failure reasons and buildable task anchors');
+console.log('PASS facility deadlines and waiting, three fare deferrals, recovery, no expiry penalties, saved reasons and buildable anchors');
 
 // Waiving a retired core facility must not award partial completion for unmet remaining goals.
 {
@@ -100,7 +103,7 @@ console.log('PASS facility deadlines and waiting, three fare deferrals, recovery
   const task=(id,target,extra=[])=>({id,kind:'hist',type:'combo',title:id,status:'active',issuedAt:[g.clock.y,g.clock.m],deadline:[g.clock.y,g.clock.m],reward:100,parts:[{core:true,type:'facShare',fac:'retired-core',target:.5},{type:'coverage',target},...extra]});
   const unmet=task('retired-core-unmet',2),met=task('retired-core-met',0),partial=task('live-core-met',2,[{core:true,type:'coverage',target:0}]);T.active=[unmet,met,partial];
   assert.equal(T.evaluate(unmet,g).coreOk,false);const funds=g.econ.funds;T.monthly(g);
-  assert.equal(unmet.status,'failed');assert.equal(met.status,'done');assert.ok(!met.partial);assert.equal(partial.status,'done');assert.equal(partial.partial,true);assert.equal(g.econ.funds,funds+160);
+  assert.equal(unmet.status,'expired');assert.equal(T.failed.length,0);assert.equal(met.status,'done');assert.ok(!met.partial);assert.equal(partial.status,'done');assert.equal(partial.partial,true);assert.equal(g.econ.funds,funds+160);
   T.monthly(g);assert.equal(g.econ.funds,funds+160);
  }finally{C.Fac.byId=prevById;g.tasks=prevTasks;g.econ.mode=prevMode;g.model.trafficReady=prevReady;g.model.trafficVerified=prevVerified;}
 }
@@ -114,9 +117,9 @@ assert.ok(C.Fac.extNear(f,st)>=0);let acc=model.computeAccess(g.compiled);assert
 delete f.ext;f.x=st.x+3;model.fn.cells=[[city.cellAt(st.x+1,st.y)]];city.waterDistAt=x=>x>st.x+2?-1:1;assert.ok(model.computeAccess(g.compiled).zl[model.Z]?.some(a=>a.s===0));model.fn.cells=[[city.cellAt(f.x,f.y)]];assert.ok(!model.computeAccess(g.compiled).zl[model.Z]?.some(a=>a.s===0));
 console.log('PASS roadless external-airport access, strict border portals and nearest dry facility entrance');
 
-const ui=new C.UI();ui.g=()=>g;ui.R={};ui.markUnsaved=()=>{};ui.scheduleAutosave=()=>{};g.econ.mode='challenge';g.econ.funds=1e8;g.model.solveNow(3);
+const ui=new C.UI();ui.g=()=>g;ui.R={};ui.markUnsaved=()=>{};ui.scheduleAutosave=()=>{};g.econ.mode='challenge';g.econ.income("reward",1e8-g.econ.funds);g.model.solveNow(3);
 const quote=ui.batchTodQuote([ids[0],ids[1],ids[0]],2);assert.equal(quote.items.length,2);const cash=g.econ.funds;assert.equal(ui.applyBatchTod(quote).n,2);assert.equal(g.econ.funds,cash-quote.cost);assert.equal(g.net.stations[ids[0]].tod,2);
-const after=g.econ.funds;assert.ok(ui.applyBatchTod(quote).error);assert.equal(g.econ.funds,after);const q3=ui.batchTodQuote([ids[2]],3);g.econ.funds=0;assert.ok(ui.applyBatchTod(q3).error);assert.equal(g.net.stations[ids[2]].tod||0,0);g.econ.funds=after;
+const after=g.econ.funds;assert.ok(ui.applyBatchTod(quote).error);assert.equal(g.econ.funds,after);const q3=ui.batchTodQuote([ids[2]],3);g.econ.spend('ops',after);assert.ok(ui.applyBatchTod(q3).error);assert.equal(g.net.stations[ids[2]].tod||0,0);g.econ.income('reward',after);
 g.edit(n=>{n.stations[ids[0]].name='Draft station';});const beforeDecor=g.econ.funds;ui.applyBatchDecor([ids[0]],{art:'mural'});assert.equal(g.net.stations[ids[0]].decor.art,'mural');g.cancelDraft();assert.equal(g.net.stations[ids[0]].decor.art,'mural');assert.equal(g.econ.funds,beforeDecor);
 console.log('PASS batch development quote, one-time atomic spending, insufficient funds, duplicate selection and decoration through draft cancellation');
 

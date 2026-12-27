@@ -95,33 +95,17 @@ assert.equal(opening.lockState().ym[0],U.ymIndex(2005,8));
 assert.equal(C.Tasks.anchorsOpenBy({city:opening},[eventPoint],U.ymIndex(2006,7)),false);
 assert.equal(C.Tasks.anchorsOpenBy({city:opening},[eventPoint],U.ymIndex(2006,8)),true);
 
-const taskRules = C.Tasks;
-const eventFixture = { clock: { y: 2005, m: 7 }, city: opening, econ: { mode: 'free', grantQuota: () => 100 } };
-const eventTasks = new taskRules();
-eventTasks.generate = () => null;
-eventTasks.offerMonthly = () => [];
-eventTasks.evaluate = () => ({ ok: false });
+// 新版仍要验证真实的目标半径和开放月份，但地图史实不再触发强制连通任务。
 opening.regionOpen[1] = 1;
 opening.lockVer = 1;
-const savedGate = taskRules.gate, savedPlace = taskRules.placeOf, savedEvents = C.DATA.events;
-try {
-  taskRules.gate = () => ({ check: () => ({ ok: true }) });
-  taskRules.placeOf = () => ({ x: eventPoint.x, y: eventPoint.y });
-  C.DATA.events = [{ y: 2005, m: 7, title: 'Opening test',
-    task: { id: 'opening-test', type: 'connect', months: 12, anchors: [['Opening test', eventPoint.r]] } }];
-  assert.equal(eventTasks.monthly(eventFixture).length, 0, 'an open cell outside the task radius does not release it early');
-  assert.equal(eventTasks.issued['evw:opening-test'], U.ymIndex(2005, 7));
-  eventFixture.clock.m = 8;
-  opening.openRegion(0, 2005, 8);
-  const [issued] = eventTasks.monthly(eventFixture);
-  assert.equal(issued.type, 'issued');
-  assert.equal(issued.task.anchors[0].r, eventPoint.r);
-} finally {
-  taskRules.gate = savedGate;
-  taskRules.placeOf = savedPlace;
-  C.DATA.events = savedEvents;
-}
-console.log('PASS monthly event release preserves the named anchor radius and waits for the opening month');
+const eventFixture = { clock:{y:2005,m:7}, city:opening, econ:{mode:'free'}, tasks:new C.Tasks() };
+assert.equal(C.Tasks.anchorsOpenBy(eventFixture,[eventPoint],U.ymIndex(2005,7)),false,'旁边可建不能替代锁区内的锚点');
+opening.openRegion(0,2005,8);
+eventFixture.clock.m=8;
+assert.equal(C.Tasks.anchorsOpenBy(eventFixture,[eventPoint],U.ymIndex(2005,8)),true);
+assert.equal(eventFixture.tasks.monthly(eventFixture).length,0,'青湾不发强制项目');
+assert.equal(eventFixture.tasks.active.length,0);
+console.log('PASS exact opening area, no forced projects in the tutorial');
 
 const first = g.compiled.routes[0];
 g.edit(n => { M.setHall(n.stations[st[0]], 'L'); n.stations[st[0]].pf = 'spanish'; });

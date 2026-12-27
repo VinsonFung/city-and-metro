@@ -1,7 +1,7 @@
 'use strict';
 // Browser presentation and lifecycle; browser chrome, shortcuts and small-screen layout stay in ui.js.
 (function (CM) {
-  const UI = CM.UI, U = CM.U, CFG = CM.CFG, D = CM.DATA, h = U.h, ic = CM.icon;
+  const UI = CM.UI, U = CM.U, h = U.h, ic = CM.icon;
   UI.ERA_COLORS = ['#2f9e8f', '#3a7bd5', '#c2410c', '#7c4dff', '#d6336c', '#0f8a5f', '#b7791f', '#5b6b8c'];
   UI.prototype.updateEraChip = function (g) {
     const E = CM.Eras, chip = this.eraChip;
@@ -165,7 +165,6 @@
 
 
 
-  UI.LAYERS.push({ id: 'dev', group: 'city', name: '城市发展', icon: 'chart', color: '#0f8a5f', desc: '本阶段以来人口、岗位与新开发用地的变化' });
   const chrome = UI.prototype.buildChrome;
   UI.prototype.buildChrome = function () {
     chrome.apply(this, arguments);

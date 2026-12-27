@@ -6,8 +6,11 @@
   CM.Geo = Geo;
 
   // 增量编码折线 → Float32Array [x0,y0,x1,y1,…]
+  // 道路解码复用小型工作区。每条折线只保留精确长度的独立数组，避免持有整幅地图的缓冲区。
+  const scratch = new Float32Array(4096);
   function dec(s, from) {
-    const out = [];
+    const out = s.length + 2 <= scratch.length ? scratch : new Float32Array(s.length + 2);
+    let n = 0;
     let i = from || 0, x = 0, y = 0;
     while (i < s.length) {
       let r = 0, sh = 0, b;
@@ -16,9 +19,9 @@
       r = 0; sh = 0;
       do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
       y += (r & 1) ? ~(r >> 1) : (r >> 1);
-      out.push(x / 64, y / 64);
+      out[n++] = x / 64; out[n++] = y / 64;
     }
-    return new Float32Array(out);
+    return out.slice(0, n);
   }
   Geo.dec = dec;
   Geo.bbox = function (p) { return bboxOf(p); };

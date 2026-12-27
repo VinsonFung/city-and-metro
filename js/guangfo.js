@@ -10,7 +10,7 @@
   const on = () => CM.mapId === 'gf' && !!CM.DATA.guangfo;
   const empty = (y, m) => ({ y, m, grant: 0, fare: 0, ops: 0, build: 0, reward: 0, commerce: 0, todCost: 0, debt: 0 });
 
-  G.seed = function (e, saved, source) {
+  G.seed = function (e, saved, source, credit) {
     if (!on()) return;
     const y = e.cur.y, m = e.cur.m, cur = saved?.cur;
     const fsShare = CM.DATA.guangfo.funds.fs / CFG.economy.startFunds;
@@ -18,7 +18,7 @@
     const fsCash = e.isFree() ? 0 : sourceIsGuangzhou ? CM.DATA.guangfo.funds.fs : e.funds * ratio;
     const fsCapex = e.capex * ratio;
     if (sourceIsGuangzhou && !e.isFree()) {
-      e.funds += fsCash;
+      credit(fsCash);
       if (!e.cur.closed) { e.cur.start += fsCash; }
     }
     const period = id => {
@@ -83,13 +83,13 @@
     return { gz: total * w.gz / sum * Math.max(CFG.economy.grantModFloor || 0.6, factor('gz')),
       fs: total * w.fs / sum * Math.max(CFG.economy.grantModFloor || 0.6, factor('fs')) };
   };
-  G.repayArrears = function (e, when) {
+  G.repayArrears = function (e, when, debit) {
     const A = e.cityAccounts, P = e.odParts(); G.align(e);
     for (const id of ids) {
       const pay = (k, due) => {
         const v = Math.min(Math.max(0, A.cash[id]), Math.max(0, due));
         if (v > 0) {
-          G.booking(e, 'debt', v, false, id); e.funds -= v; P[k] -= v; e.overdue -= v;
+          G.booking(e, 'debt', v, false, id); debit(v); P[k] -= v; e.overdue -= v;
           e.cur[k] += v; e.log('repay', -v, 'gen', names[id] + '偿还逾期', when);
         }
         return v;

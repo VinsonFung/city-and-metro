@@ -27,6 +27,7 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       await send('Input.dispatchMouseEvent',{type:'mouseReleased',...p,button:'left',buttons:0,clickCount:1,modifiers});
     }
   };
+  const fit=async()=>{await settle();await E('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');};
   const checked=[];
   for(const [width,height,touch,language] of [[1100,800,false,'zh-CN'],[390,844,true,'zh-TW'],[568,320,true,'en']]){
     await send('Emulation.setTouchEmulationEnabled',{enabled:touch});
@@ -72,12 +73,14 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
     await until('!CM.R.cam.fly');
     await settle();
     if(touch){
-      await tap('#toolopts .to-fold');
-      if(!await E('CM.tools.chain==='+JSON.stringify(loc.start)+'&&CM.ui.toolopts.querySelector(".to-fold").getAttribute("aria-expanded")==="false"&&!CM.ui.toolopts.querySelector("select").getClientRects().length'))
+      // Wait for a painted, stable frame after the construction panel changes its height.
+      const settings='#mapActions .map-settings';
+      await tap(settings);await fit();
+      if(!await E('CM.tools.chain==='+JSON.stringify(loc.start)+'&&CM.ui.mapShell.options&&CM.ui.toolopts.querySelector("[data-point=virtual]").getClientRects().length'))
+        throw Error('Opening settings did not preserve the line');
+      await tap(settings);await fit();
+      if(!await E('CM.tools.chain==='+JSON.stringify(loc.start)+'&&!CM.ui.mapShell.options&&!CM.ui.toolopts.querySelector("[data-point=virtual]").getClientRects().length'))
         throw Error('Folding construction settings interrupted the line or left options visible');
-      await tap('#toolbar [data-act="tool.line"]');
-      if(!await E('CM.tools.chain==='+JSON.stringify(loc.start)+'&&CM.ui.toolopts.querySelector("select").getClientRects().length'))
-        throw Error('Tapping the active tool did not restore settings and preserve the line');
       await tap('[data-point=bend]');
     }
     await clickWorld(loc.x-1.5,loc.y,touch?{touch}:{modifiers:8});
@@ -86,7 +89,9 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       await tap('[data-bend-undo]');
       if(!await E('CM.tools.bends.length===0')) throw Error('Touch undo did not remove the pending bend');
       await clickWorld(loc.x-1.5,loc.y,{touch});
-      await tap('[data-point=virtual]');
+      await tap('#mapActions .map-settings');await fit();
+      await tap('[data-point=virtual]');await fit();
+      await tap('#mapActions .map-settings');await fit();
     }
     await clickWorld(loc.x,loc.y,touch?{touch}:{modifiers:2});
     const before=await E('(()=>{const g=CM.game,T=CM.tools,net=g.draft.net,seg=Object.values(net.segments)[0];return{line:seg?.line,id:T.chain,virtual:net.stations[T.chain]?.v,points:seg?.pts.length,can:g.canConfirm().ok,unfinished:seg&&CM.Metro.lineTopo(net,seg.line).virtualEnd}})()');

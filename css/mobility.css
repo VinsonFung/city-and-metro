@@ -1,0 +1,45 @@
+/* 客流详情沿用侧栏的字色、动态字号与浅深两套主题。 */
+.mob-root,.mob-box,.mob-dist{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:10px}
+.mob-box{background:var(--surface-2);border:1px solid var(--line);border-radius:13px;padding:12px;line-height:1.45;margin:10px 0}
+.mob-root .mob-box{margin:0}
+.mob-heading,.mob-keys>div,.mob-tip,.mob-btn,.mob-tabs,.mob-strip,.mob-rank{display:flex;align-items:center;min-width:0;gap:6px}
+.mob-heading{justify-content:space-between;flex-wrap:wrap}
+.mob-heading strong{font-size:14px;font-weight:650;letter-spacing:.02em}
+.mob-heading small,.mob-stat span,.mob-note,.mob-rank small{font-size:12px;color:var(--muted)}
+.mob-heading small{font-weight:500}
+.mob-tabs{gap:3px;padding:3px;background:var(--surface-3);border-radius:10px;flex-wrap:wrap}
+.mob-btn,.mob-rank{font:inherit;color:var(--text);background:none;border:0;cursor:var(--cur-pointer,pointer);overflow-wrap:anywhere;white-space:normal}
+.mob-btn{font-size:12px;line-height:1.25;font-weight:600;border-radius:8px;padding:6px;min-height:31px;justify-content:center;color:var(--muted)}
+.mob-tabs>.mob-btn{flex:1 1 auto}
+.mob-btn.on,.mob-btn:hover,.mob-heading .mob-btn{background:var(--surface-solid);color:var(--accent);box-shadow:var(--shadow-sm)}
+.mob-stats,.mob-keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.mob-stat{display:grid;gap:2px;align-content:start;overflow-wrap:anywhere;line-height:1.25}
+.mob-stat b{font-size:16px;font-variant-numeric:tabular-nums}
+.mob-stat+.mob-stat{border-left:1px solid var(--line);padding-left:10px}
+.mob-tip{border-radius:8px;padding:8px;background:var(--accent-soft);font-size:12px}
+.mob-tip .ico{flex:none}
+.mob-strip{height:7px;overflow:hidden;gap:0;border-radius:5px}
+.mob-strip i{height:100%}
+.mob-keys{grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr));gap:6px 14px;font-size:12px}
+.mob-keys i{width:8px;height:8px;flex:none;border-radius:50%}
+.mob-keys span{overflow-wrap:anywhere}
+.mob-keys b{font-variant-numeric:tabular-nums;margin-left:auto;white-space:nowrap}
+.mob-rank{width:100%;padding:7px 6px;border-radius:7px;text-align:left;font-size:13px;line-height:1.35}
+.mob-rank+.mob-rank{border-top:1px solid var(--line)}
+.mob-rank b{flex:none;border-radius:50%;width:19px;height:19px;line-height:19px;background:var(--mob-hue);font-size:12px;color:white;text-align:center}
+.mob-rank span{flex:1}
+.mob-rank strong,.mob-rank small{font-variant-numeric:tabular-nums}
+.mob-rank small{min-width:3.1em;text-align:right}
+.mob-rank:hover,.mob-rank.on{background:var(--accent-soft)}
+@media(pointer:coarse){.mob-btn,.mob-rank{min-height:38px}}
+@media(max-width:420px),(max-height:500px){.mob-box{padding:9px;gap:8px}.mob-btn{padding:5px}.mob-stat b{font-size:15px}}
+.vx-app .m-bike{--ring:#1d9486}
+.vx-app .fk-legend{flex-wrap:wrap}
+.vx-app .fk-cmp{grid-template-columns:repeat(auto-fit,minmax(min(85px,100%),1fr))}
+.vx-app .nv-bar i.k-feed,.vx-app .fk-segl .k-feed i{background:#e68a22}
+.vx-app .nv-leg.k-feed .nv-li{color:#e68a22}
+@media(max-width:760px){
+  body:has(#rightPanel:not(.closed) .mob-box) .sat-dock{visibility:hidden}
+}
+#legendCard .legend .seg-ctl:has(>button:nth-child(4)){flex-wrap:wrap}
+#legendCard .legend .seg-ctl:has(>button:nth-child(4)) button{flex:1 1 auto}

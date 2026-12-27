@@ -135,6 +135,7 @@
     if (CM.Follow) CM.Follow.stop(true);
     if (CM.Tutorial) CM.Tutorial.detach();
     if (CM.game && CM.game !== g && CM.game.model) CM.game.model.retired = true;   // 旧进度的交通求解不再占用工作线程
+    CM.Economy.bindGame(g);
     CM.game = g;
     if (CM.Fleet) CM.Fleet.ensure(g, isNew);   // 车队（v2.5）：新局的既有线路与旧存档按当前运营所需建立车队，并接入模拟
     R.closeSceneError();
@@ -164,8 +165,8 @@
       CM.Tutorial.attach(ui, g);
     } else if (isNew) {
       ui.doAutosave();
-      // 开局简报：这座城市当时的交通格局（东京为接管银座线）；关闭后打开任务面板
-      const tip = function () { ui.toast('游戏已暂停：先规划线路，再按' + (CM.Keys.hint('pause') ? ' ' + CM.Keys.hint('pause') + ' 或' : '') + ' ▶ 开始。', 'info', { label: '怎么玩？', fn: function () { ui.openPage('guide', 'start', { root: true }); } }); ui.openPage('tasks', null, { root: true }); };
+      // 开局简报：这座城市当时的交通格局（东京为接管银座线），由玩家自行选择是否进入城市发展
+      const tip = function () { ui.toast('游戏已暂停：先规划线路，再按' + (CM.Keys.hint('pause') ? ' ' + CM.Keys.hint('pause') + ' 或' : '') + ' ▶ 开始。', 'info', { label: '怎么玩？', fn: function () { ui.openPage('guide', 'start', { root: true }); } }); };
       if (CM.DATA.briefing && ui.showBriefing) ui.showBriefing(tip); else tip();
     } else {
       ui.markSaved(g, Date.now());
@@ -256,7 +257,7 @@
             return;
           }
           job.waitAt = null;
-          if (performance.now() - t0 >= 8) { job.timer = setTimeout(step, 0); return; }
+          if (performance.now() - t0 >= (budget.small ? 5 : 8)) { job.timer = setTimeout(step, 0); return; }
         }
       } catch (e) {
         try { if (job.gen) job.gen.return(); } catch (closeError) { console.error(closeError); }
@@ -363,9 +364,21 @@
     sampleStart = t; intervals.length = 0;
     ui.updateRenderStats();
   }
-  let idleN = 0, uiDt = 0, inputAt = 0;
-  for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, function () {
+  const budget = CM.frameBudget = new CM.FrameBudget();
+  let uiDt = 0, inputAt = 0, gestureAt = -Infinity, agentDt = 0;
+  function resetFrameClock() {
+    budget.reset(); last = inputAt = performance.now();
+    uiDt = agentDt = 0; gestureAt = -Infinity; R.lastFrameMs = null;
+    if (document.hidden && budget.touch && CM.game) {
+      R.dropThemeStash(); R.evict((R.cacheLimit?.() ?? CFG.perf.cacheMaxPx) * .5, R.frame);
+      CM.Analysis?.release?.(R);
+    }
+  }
+  document.addEventListener('visibilitychange',resetFrameClock);
+  window.addEventListener('pageshow', resetFrameClock);
+  for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, function (e) {
     inputAt = performance.now();
+    if (ev !== 'pointermove' || e.buttons) gestureAt = inputAt;
     if (ev === 'pointerdown' || ev === 'keydown') ui.lastActionAt = inputAt;
   }, { capture: true, passive: true });
   const isStill = function (g, t) {
@@ -379,32 +392,50 @@
     const dt = Math.min(0.1, Math.max(0, (t - last) / 1000));
     last = t;
     // 新进度载入中（地图数据已切换到新城市）：暂停模拟与绘制，画面停在载入界面下的最后一帧
-    if (loading || R.scenePaused || R.contextLost) return;
+    if (document.hidden || loading || R.scenePaused || R.contextLost) return;
     const g = CM.game;
+    if (g && CM.StationStudio?.active?.()) {
+      // 设计器覆盖全屏，底图、手势和引导休眠。原有求解可继续，不推进游戏时钟。
+      budget.begin(t, gestureAt, false);
+      try { g.update(0); } catch (e) { console.error(e); }
+      agentDt = uiDt = 0;
+      return;
+    }
+    let simulated = 0;
     if (g) {
+      budget.begin(t, gestureAt, !!(R.interacting || tools.ptr || tools.pinch || tools.keys?.size || R.cam.fly));
       try { g.update(dt); } catch (e) { console.error(e); }
-      try { CM.agents.update(dt, g, R); } catch (e) { console.error(e); }
+      simulated = performance.now() - workStarted;
+      const parked = isStill(g,t);
+      agentDt += dt;
+      if (!parked || agentDt >= .08) {
+        try { CM.agents.update(parked ? Math.min(agentDt,.1) : dt, g, R); } catch (e) { console.error(e); }
+        agentDt = 0;
+      }
       try { CM.Follow.tick(dt); } catch (e) { console.error(e); }
       try { CM.Tutorial.tick(dt); } catch (e) { console.error(e); }
       try { tools.tick(dt); } catch (e) { console.error(e); }
     } else return;
     // 推进或月结时降低地图重绘频率，状态和输入仍走正常的界面循环。
     const overlay = CM.NetMap && CM.NetMap.isOpen();
-    const paintInterval = g.jumping ? CFG.perf.jumpRenderMs : g.pending ? CFG.perf.settlementRenderMs : 0;
+    const paintInterval = g.jumping ? CFG.perf.jumpRenderMs : g.pending && !budget.active ? CFG.perf.settlementRenderMs : 0;
     const hold = overlay || (paintInterval && t - lastTimePaint < paintInterval);
-    // 静止画面降频（v2.5 性能）：暂停、没有操作、没有待补的地图块和动画时每 6 帧才重绘一次，把 CPU 与 GPU 省下来
+    // 按实际时间降低静止画面的刷新频率，手势、补图与未完成的过渡动画不等待。
     const still = !hold && isStill(g, t);
-    idleN = still ? idleN + 1 : 0;
-    const paint = !hold && (!still || idleN % (ui.roadFlow?.animate ? 2 : 6) === 0);
+    const paint = !hold && (!still || budget.idlePaint(t, ui.roadFlow?.animate));
     if (paint) { lastTimePaint = t; try { R.render(dt, ui); if (!R.scenePaused && !R.contextLost) recordPaint(t); } catch (e) { if (R.is3D()) R.fail3D(e); else R.suspendScene(e); } }
     // 界面与环境音是低优先级任务：镜头移动时约 20 次/秒，其余时间每帧（dt 累计，不丢时间）
     uiDt += dt;
-    if (!R.interacting || uiDt >= 0.05) {
+    if (uiDt >= (still ? .08 : R.interacting ? .05 : 0)) {
       try { CM.Soundscape.tick(uiDt); } catch (e) { console.error(e); }
       try { ui.tick(uiDt); } catch (e) { console.error(e); }
       uiDt = 0;
     }
-    if (paint) R.noteFrameTime(performance.now() - workStarted);   // 暂停期间的空帧不计入画质自适应
+    if (paint) {
+      const ms = performance.now() - workStarted;
+      if (!still && !g.pending && !g.jumping) budget.finish(ms, simulated);
+      R.noteFrameTime(ms);
+    }
   }
   // 月结可能跨多帧。阻止修改存档状态的界面操作插入尚未提交的账目。
   for (const ev of ['click', 'input', 'change', 'submit', 'keydown']) {

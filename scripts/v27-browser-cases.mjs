@@ -80,7 +80,7 @@ export async function runV27Checks({evaluate:E,send,until,screenshot,delay,task,
   await E('CM.newGame({map:"hk",mode:"challenge",seed:198307});true');
   await until('!CM.isLoading() && CM.game?.mapId === "hk" && !CM.game.pending');
   await close();
-  await E('CM.game.clock.y=1983; CM.game.clock.m=7; CM.game.econ.funds=1e8; CM.ui.openOpsApp("takeover");true');
+  await E('CM.game.clock.y=1983; CM.game.clock.m=7; CM.game.econ.income("reward",1e8-CM.game.econ.funds); CM.ui.openOpsApp("takeover");true');
   await until('document.querySelector(".tk-svg [data-stop=hh]") && document.querySelector(".tk-bgc")?.width>0',15000);
   const accelerated = await E('!!document.querySelector(".tk-bgc").getContext("webgl2")');
   if (accelerated) {

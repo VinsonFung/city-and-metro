@@ -29,10 +29,10 @@
   // 沿线直达的通勤：起点小区与终点小区分别靠近本次线路上的不同车站（通勤需求表 t[0]）
   function directCommute(model, stations) {
     const od = model.od; if (!od || !od.t || !stations.length) return null;
-    const Z = model.Z, near = new Int32Array(Z).fill(-1);
-    for (let z = 0; z < Z; z++) {
+    const Z = model.Z, N = Z + (model.fn?.list?.length || 0), near = new Int32Array(N).fill(-1);
+    for (let z = 0; z < N; z++) {
       let best = WALK, k = -1;
-      for (let i = 0; i < stations.length; i++) { const d = U.dist(model.zCx[z], model.zCy[z], stations[i].x, stations[i].y); if (d < best) { best = d; k = i; } }
+      for (let i = 0; i < stations.length; i++) { const d = U.dist(z<Z?model.zCx[z]:model.fn.nx[z], z<Z?model.zCy[z]:model.fn.ny[z], stations[i].x, stations[i].y); if (d < best) { best = d; k = i; } }
       near[z] = k;
     }
     let tot = 0, direct = 0;
@@ -42,7 +42,7 @@
       for (let k = od.start[z]; k < od.start[z + 1]; k++) {
         const d = od.dest[k], v = t0[k] || 0; if (!(v > 0)) continue;
         tot += v;
-        if (d < Z && near[d] >= 0 && near[d] !== near[z]) direct += v;
+        if (d < N && near[d] >= 0 && near[d] !== near[z]) direct += v;
       }
     }
     return tot > 0 ? { share: direct / tot, trips: direct } : null;

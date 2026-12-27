@@ -90,10 +90,13 @@
   // 项目范围内尚未开发的格改为项目的规划用地（只影响乡村格的开发容量；已有城区不变）。按格号取固定的随机数，读档后结果相同
   function applyLU(city) {
     const P = city.simPlan, LU = CM.LU; if (!P || !LU || !city.plan) return;
+    const js = CM.Juris?.cells?.(city);
     for (const it of P.items) {
       if (it.k !== 'proj') continue;
       const K = KINDS[it.kind]; if (!K) continue;
+      const side = js ? js[Math.floor(it.y)*city.W+Math.floor(it.x)] : 0;
       for (const c of disk(city, it.x, it.y, it.r)) {
+        if ((js && js[c] !== side) || city.protectedId?.[c]) continue;
         const p = city.plan[c], L = city.lu[c];
         const k = city.region[c], rg = city.regions[k];
         if (L !== LU.RURAL || p === LU.WATER || p === LU.PARK || p === LU.HILL || p === LU.AIRPORT || !city.regionOpen[k] || rg.scenic || rg.empty || rg.hub || rg.passOnly || city.cellLocked(c)) continue;
@@ -139,6 +142,7 @@
     for (const it of g.plan.items) if (it.status !== 'done' || it.k === 'proj') avoid.push([it.x, it.y, it.k === 'proj' && it.kind === kind && it.status !== 'done' ? 24 : PACE.sep]);
     for (const f of D.foresight || []) if (isFinite(f.x) && isFinite(f.y) && U.ymIndex(f.ym[0], f.ym[1]) > g.ym()) avoid.push([f.x, f.y, PACE.sep]);
     const same = K.fac ? facs.filter(function (f) { return f.t === K.fac.t && !f.ext; }) : [];
+    const js = CM.Juris?.cells?.(city);
     let best = null, bs = 0;
     for (let y = R; y < H - R; y += 3) for (let x = R; x < W - R; x += 3) {
       const cx = x + 0.5, cy = y + 0.5, c0 = city.cellAt(cx, cy); if (c0 < 0) continue;
@@ -150,6 +154,7 @@
       let n = 0, land = 0, ra = 0, pj = 0;
       for (const c of disk(city, cx, cy, R)) {
         n++;
+        if ((js && js[c] !== js[c0]) || city.protectedId?.[c]) continue;
         const L = city.lu[c], k = city.region[c], rg = city.regions[k];
         if (city.landMax[c] < 0.5 || L === LU.WATER || L === LU.HILL || L === LU.PARK || L === LU.AIRPORT || L === LU.LANDMARK || !city.regionOpen[k] || rg.scenic || rg.empty || K.noPlans.indexOf(rg.plan || 'res') >= 0 || city.cellLocked(c)) continue;
         land++; if (RA[c]) ra++; pj += city.pop[c] + city.jobs[c];
@@ -265,7 +270,7 @@
   // 活动结果：配套任务记录的观众乘地铁比例（活动期间的最好一个月）
   const eventShare = function (g, it) {
     const id = it.task && it.task.id; if (!id) return null;
-    const T = g.tasks, t = T.active.concat(T.done, T.failed, T.adjusted || []).find(function (q) { return q.id === id; });
+    const T = g.tasks, t = T.active.concat(T.done, T.failed, T.adjusted || [], T.development?.history || []).find(function (q) { return q.id === id; });
     return t && t.best != null ? t.best : null;
   };
 
@@ -307,7 +312,7 @@
 
   // ---------------- 城市增长：启用后的项目从全城迁入人口与岗位（全城总量不变） ----------------
   // 迁入量按启用后的月份递减（前几年多），已提前通地铁的项目多三成。迁入落在范围内有道路通达、还有容量的格，越靠近中心越多，
-  // 单月不超过这些格剩余容量的 8%；等量从范围以外的全城各格按比例减去。返回有变化的格（城市化与楼高随之更新）
+  // 单月不超过这些格剩余容量的 8%；等量从范围以外、同一城市的各格按比例减去。返回有变化的格（城市化与楼高随之更新）
   let markBuf = null;
   SP.grow = function (city, year, capR, capJ, RA) {
     const P = city.simPlan; if (!P) return null;
@@ -323,30 +328,52 @@
     const N = city.N;
     if (!markBuf || markBuf.length !== N) markBuf = new Uint8Array(N);
     const mark = markBuf, changed = [], touched = [];
+    // 项目在所属城市内盘活存量。先汇总可迁出的基数，同月多个项目共享 2% 的上限。
+    const js = CM.Juris?.cells?.(city);
+    const pools = Array.from({length: js ? CM.Juris.list().length : 1}, () => ({pop:0, jobs:0, addP:0, addJ:0}));
     for (const q of list) {
-      const it = q.it; q.cells = disk(city, it.x, it.y, it.r);
+      const it = q.it;
+      q.side = js ? js[Math.floor(it.y)*city.W+Math.floor(it.x)] : 0;
+      q.cells = disk(city, it.x, it.y, it.r).filter(c => !js || js[c] === q.side);
       for (const c of q.cells) if (!mark[c]) { mark[c] = 1; touched.push(c); }
     }
-    let oP = 0, oJ = 0, addP = 0, addJ = 0;
-    for (let c = 0; c < N; c++) if (!mark[c]) { oP += city.pop[c]; oJ += city.jobs[c]; }
-    for (const { it, cells, dp, dj } of list) {
-      const wR = [], wJ = [];
+    for (let c = 0; c < N; c++) if (!mark[c]) {
+      const p = pools[js ? js[c] : 0];
+      p.pop += city.pop[c]; p.jobs += city.jobs[c];
+    }
+    for (const { it, cells, dp, dj, side } of list) {
+      const p = pools[side], wR = [], wJ = [];
+      if (!p) continue;
       let sR = 0, sJ = 0;
       for (const c of cells) {
         const near = 1 - 0.6 * U.dist((c % city.W) + 0.5, ((c / city.W) | 0) + 0.5, it.x, it.y) / it.r;
         const rr = RA[c] ? Math.max(0, capR[c] - city.pop[c]) * near : 0, rj = RA[c] ? Math.max(0, capJ[c] - city.jobs[c]) * near : 0;
         wR.push(rr); wJ.push(rj); sR += rr; sJ += rj;
       }
-      const ap = Math.min(dp, sR * 0.08, Math.max(0, oP * 0.02 - addP));
-      const aj = Math.min(dj, sJ * 0.08, Math.max(0, oJ * 0.02 - addJ));
+      const ap = Math.min(dp, sR * 0.08, Math.max(0, p.pop * 0.02 - p.addP));
+      const aj = Math.min(dj, sJ * 0.08, Math.max(0, p.jobs * 0.02 - p.addJ));
       cells.forEach(function (c, i) {
         const vp = sR > 0 ? ap * wR[i] / sR : 0, vj = sJ > 0 ? aj * wJ[i] / sJ : 0;
-        if (vp + vj > 0) { city.pop[c] += vp; city.jobs[c] += vj; changed.push(c); }
+        if (vp + vj > 0) {
+          const pop = city.pop[c], jobs = city.jobs[c];
+          city.pop[c] += vp; city.jobs[c] += vj; changed.push(c);
+          p.addP += city.pop[c]-pop; p.addJ += city.jobs[c]-jobs;
+        }
       });
-      addP += ap; addJ += aj;
     }
-    const fp = oP > 0 ? 1 - addP / oP : 1, fj = oJ > 0 ? 1 - addJ / oJ : 1;
-    if (fp < 1 || fj < 1) for (let c = 0; c < N; c++) if (!mark[c]) { city.pop[c] *= fp; city.jobs[c] *= fj; }
+    // 按实际接收量分摊，余数随下一个来源格结清，避免浮点误差随月份累积。
+    for (let c = 0; c < N; c++) if (!mark[c]) {
+      const p = pools[js ? js[c] : 0];
+      const pop = city.pop[c], jobs = city.jobs[c];
+      if (pop > 0 && p.addP > 0) {
+        city.pop[c] = Math.max(0, pop - p.addP * pop / p.pop);
+        p.pop -= pop; p.addP -= pop-city.pop[c];
+      }
+      if (jobs > 0 && p.addJ > 0) {
+        city.jobs[c] = Math.max(0, jobs - p.addJ * jobs / p.jobs);
+        p.jobs -= jobs; p.addJ -= jobs-city.jobs[c];
+      }
+    }
     for (const c of touched) mark[c] = 0;
     return changed;
   };

@@ -58,10 +58,10 @@
       { icon: 'pencil', label: '改名', fn: function (b) { popRename('station', id, b); } },
       { icon: 'route', label: '从这里绘线', fn: function (b) { popDraw(id, b); } },
     ];
+    if (!s.portal && CM.StationStudio) acts.splice(1,0,{ icon: 'hammer', label: CM.I18n?.get?.()==='en'?'Design station':'设计车站', fn: function () { CM.StationStudio.open(ui,id); } });
     const cuts = splitLines(id);
     if (cuts.length) acts.push({ icon: 'scissors', label: '在此拆开线路', fn: function (b) { popSplit(id, cuts, b); } });
     acts.push({ icon: 'passage', label: '修换乘通道', fn: function () { ui.tools.startLink(id); } });   // v3.7：车站之间不再自动步行换乘
-    acts.push({ icon: 'layers', label: '站厅与站台', fn: function () { ui.openObj('station', id, 'build'); } });
     // 运营车站的商业开发与装修主题（v2.3）：在小气泡里直接完成，不必进详情页
     if (game().net.stations[id]) {
       if (ui.todInfo(id)) acts.push({ icon: 'bag', label: '商业开发（TOD）', fn: function (b) { popTod(id, b); } });
@@ -96,6 +96,7 @@
     closePop();
     const g = game();
     if (!g || !sel || (sel.kind !== 'station' && sel.kind !== 'seg') || ui.tools.tool !== 'select') { Q.hide(); return; }
+    if (cur?.kind !== sel.kind || cur?.id !== sel.id) bar.scrollLeft=0;
     cur = { kind: sel.kind, id: sel.id };
     const T = ui.tools, n = net();
     if (sel.kind === 'station') { const s = n.stations[sel.id]; at = s ? [s.x, s.y] : null; }

@@ -293,13 +293,16 @@ window.CM = window.CM || {};
   U.ymIndex = function (y, m) { return y * 12 + (m - 1); };
 
   // ---------- 编码 ----------
+  // 新运行时直接处理当前字节视图，旧 WebView 保留分段兼容路径。
   U.bytesToB64 = function (u8) {
+    if (typeof u8.toBase64 === 'function') return u8.toBase64();
     let s = '';
     const CH = 0x8000;
     for (let i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
     return btoa(s);
   };
   U.b64ToBytes = function (b64) {
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
     const s = atob(b64);
     const u8 = new Uint8Array(s.length);
     for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
@@ -316,7 +319,7 @@ window.CM = window.CM || {};
     if (!T) throw new Error('未知数组类型');
     const bytes = U.b64ToBytes(o.b);
     if (bytes.length !== o.n * T.BYTES_PER_ELEMENT) throw new Error('数组长度不匹配');
-    return new T(bytes.buffer.slice(0));
+    return new T(bytes.buffer, bytes.byteOffset, o.n);
   };
   U.fnv = function (str) {
     let h = 0x811c9dc5;

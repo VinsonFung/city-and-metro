@@ -61,10 +61,12 @@
     const PLN = { S: 'M', M: 'L' };
     const plat = function (s) { const nx = PLN[M.platLen(s)]; return nx ? (M.stationCost(s.type, s.size, y, nx) - M.stationCost(s.type, s.size, y, M.platLen(s))) * 1.2 : 0; };
     if (x.kind === 'station') {
-      const s = g.net.stations[x.id]; if (!s) return { ok: false, text: '车站已不存在' };
+      const s = (g.draft?.net||g.net).stations[x.id]; if (!s) return { ok: false, text: '车站已不存在' };
       const m = g.model, C = m.net && m.net.C, k = C ? C.sIndex.get(s.id) : undefined, bn = k !== undefined ? CM.Model.stBottleneck(m.stDailyWk || m.stDaily, k, C) : null, kind = bn ? bn.worst.kind : 'gate';
       if (kind === 'plat') {
         if (PLN[M.platLen(s)]) return { ok: true, steps: [{ type: 'plat', ids: [s.id] }], cost: plat(s), text: '加长站台' };
+        if(s.xp)return {ok:false,text:CM.I18n?.get?.()==='en'?'Keep the shared platform. Adjust the layout in Design station.':'同台换乘需保留双岛，建议在「设计车站」中调整布局'};
+        if(s.design?.platforms?.some(q=>q.track==='passing'))return {ok:false,text:CM.I18n?.get?.()==='en'?'Keep the passing tracks. Run an express service or add a parallel line.':'越行站须保留双岛四线，可加开快车或增建平行线路分流'};
         if (M.platForm(s) !== 'spanish') return { ok: true, steps: [{ type: 'form', ids: [s.id] }], cost: M.stationCost(s.type, s.size, y, M.platLen(s)) * (0.1 + Math.max(0, M.pfCostK('spanish', s.type) - M.pfCostK(M.platForm(s), s.type))) * 1.2, text: '站台改为一岛两侧' };
         return { ok: false, text: '站台已最长、已是一岛两侧：需要分流，例如修平行线路' };
       }
@@ -100,9 +102,9 @@
     if (!moved && !bought) {
       const C = g.compiled, rts = C.routes.filter(function (r) { return r.lineId === lid && !r.svc; }), SY = M.sysOf(L), CB = SY && SY.carsBySize || CFG.metro.carsBySize, top = CB.L || 8, min = rts.reduce(function (a, r) { return Math.min(a, r.cars); }, top);
       if (min < top) {
-        const ids = []; for (const r of rts) if (r.cars === min) for (const sid of r.stIds) { const s = g.net.stations[sid]; if (s && CB[M.platLen(s)] === min && ids.indexOf(sid) < 0) ids.push(sid); }
+        const ids = []; for (const r of rts) if (r.cars === min) for (const sid of r.stIds) { const s = g.net.stations[sid]; if (s && CB[M.platLen(s,lid)] === min && ids.indexOf(sid) < 0) ids.push(sid); }
         for (const sid of ids) cost += plat(g.net.stations[sid]);
-        steps.push({ type: 'plat', ids: ids }); parts.push('加长 ' + ids.length + ' 座车站的站台以加长编组');
+        steps.push({ type: 'plat', ids: ids, line:lid }); parts.push('加长 ' + ids.length + ' 座车站的站台以加长编组');
       }
     }
     if (!steps.length) return { ok: false, text: '发车频率与编组都到上限：需要分流，例如修平行线路或加开交路' };
@@ -120,7 +122,7 @@
       else if (st.type === 'buy') { const r = F.buy(g, st.line, st.svc, st.model, st.cars, st.n); if (r.error) return r; }
       else if (st.type === 'hall' || st.type === 'plat' || st.type === 'form' || st.type === 'upgrade') {
         const PLN = { S: 'M', M: 'L' };
-        const had = !!g.draft, r = g.edit(function (n) { for (const id of st.ids) { const s = n.stations[id]; if (!s) continue; if (st.type === 'plat') { if (PLN[M.platLen(s)]) M.setPlatLen(s, PLN[M.platLen(s)]); } else if (st.type === 'form') s.pf = 'spanish'; else if (sizeNext[s.size]) M.setHall(s, sizeNext[s.size]); } });
+        const had = !!g.draft, r = g.edit(function (n) { for (const id of st.ids) { const s = n.stations[id]; if (!s) continue; if (st.type === 'plat') { const pl=PLN[M.platLen(s,st.line)]; if(pl)M.setPlatLen(s,pl,st.line||s.design?.platforms[0]?.lid); } else if (st.type === 'form') { if(s.xp)continue;if(!s.design)s.pf='spanish'; else if(!s.design.platforms.some(q=>q.track==='passing'))s.design.platforms[0].pf=s.pf='spanish'; } else if (sizeNext[s.size]) M.setHall(s, sizeNext[s.size]); } });
         if (r.error) return r;
         if (had) drafted = true;
         else { const c = g.canConfirm(); if (c.ok) g.confirmDraft(); else drafted = true; }
@@ -432,7 +434,12 @@
     const stateEl = h('div', { class: 'mc-state' });
     const count = function (b, n, alert) { const e = b.querySelector('em'); e.textContent = n ? String(n) : ''; e.className = alert ? 'alert' : ''; e.style.display = n ? '' : 'none'; };
     const drawRail = function () {
-      for (const k in navs) navs[k].classList.toggle('on', st.root === k);
+      for (const k in navs) {
+        const active = st.root === k, btn = navs[k];
+        if (active && !btn.classList.contains('on')) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        btn.classList.toggle('on', active);
+        btn.setAttribute('aria-current', active ? 'page' : 'false');
+      }
       const al = A.active(g).length;
       count(navs.home, al, true); count(navs.lines, Object.keys(g.net.lines).length); count(navs.stations, Object.keys(g.net.stations).filter(function (sid) { return !g.net.stations[sid].v; }).length);
       if (navs.fleet) count(navs.fleet, g.fleet.trains.length);
@@ -646,9 +653,9 @@
       const need = rows.reduce(function (a, r) { return a + r.need; }, 0), avail = rows.reduce(function (a, r) { return a + r.avail; }, 0), on = CM.Settings.get('opsPop') !== false;
       const hist = g.history, hl = hist[hist.length - 1], hp = hist.length > 1 ? hist[hist.length - 2] : null;
       const kpis = h('div', { class: 'mc-kpis' },
-        kpi('日客运量', d.metro ? U.fmtPeople(d.metro) : '—', hp ? deltaEl(hl.riders, hp.riders, true) : '人次（周平均）'),
-        kpi('地铁分担率', d.metroShare != null ? U.fmtPct(d.metroShare, 1) : '—', hp ? deltaEl(hl.share, hp.share, true) : '全部出行'),
-        kpi('满意度', String(Math.round(g.econ.sat)), hp ? deltaEl(hl.sat, hp.sat, true) : '满分 100'),
+        kpi('日客运量', d.metro != null ? U.fmtPeople(d.metro) : '—', hp ? deltaEl(hl.riders, hp.riders, true) : '人次（周平均）', '', function () { close(() => CM.Stats.open(self, 'overview')); }),
+        kpi('地铁分担率', d.metroShare != null ? U.fmtPct(d.metroShare, 1) : '—', hp ? deltaEl(hl.share, hp.share, true) : '全部出行', '', function () { close(() => CM.Stats.open(self, 'traffic')); }),
+        kpi('满意度', String(Math.round(g.econ.sat)), hp ? deltaEl(hl.sat, hp.sat, true) : '满分 100', '', function () { close(() => self.openVoicesApp('sat')); }),
         kpi('线路', String(rows.length), U.fmtNum(km, 1) + ' km', '', function () { setRoot('lines'); }),
         kpi('车站', String(srows.length), srows.filter(function (r) { return r.lines.length > 1; }).length + ' 座换乘', '', function () { setRoot('stations'); }),
         g.fleet ? kpi('列车', String(fl.length), '配属 ' + avail + ' / 需要 ' + need, need > avail ? 'warn' : '', function () { setRoot('fleet'); }) : null);
@@ -755,8 +762,10 @@
         const routes = mnet ? mnet.C.routes.map(function (r, i) { return [r, i]; }).filter(function (a) { return a[0].lineId === lid; }) : [];
         if (routes.length) nodes.push(h('section', { class: 'mc-card' }, cardHead('早高峰各区段满载率', '工作日早高峰 · 任务和排行用的都是这组数据'), h('div', { class: 'mc-pad' }, self.crowdTable(lid, 12))));
         for (const it of routes) {
-          const f = g.model.freqAt(it[1], W);
-          nodes.push(h('section', { class: 'mc-card' }, cardHead(it[0].label, f > 0.05 ? '间隔 ' + U.fmtNum(60 / f, 1) + ' 分钟 · 周转 ' + Math.round(it[0].cycleSec / 60) + ' 分钟' : '当前无列车运行'), h('div', { class: 'mc-pad' }, self.loadChart(it[0], it[1], W))));
+          const f = g.model.freqAt(it[1], W), rt=it[0];
+          let cycle=rt.cycleSec;
+          if(rt.passingStops)for(const p of rt.passingStops)if(!p.routes.some(i=>g.model.freqAt(i,W)>0))cycle+=p.sec*(rt.loop?1:2);
+          nodes.push(h('section', { class: 'mc-card' }, cardHead(it[0].label, f > 0.05 ? '间隔 ' + U.fmtNum(60 / f, 1) + ' 分钟 · 周转 ' + U.fmtNum(cycle/60,1) + ' 分钟' : '当前无列车运行'), h('div', { class: 'mc-pad' }, self.loadChart(it[0], it[1], W))));
         }
         if (!routes.length) nodes.push(h('section', { class: 'mc-card' }, empty('train', '还没有运营数据', '线路开通后在这里看各区段的客流。')));
       }

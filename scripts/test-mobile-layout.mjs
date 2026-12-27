@@ -55,8 +55,8 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
  await E('window.layoutStation=Object.keys(CM.game.net.stations)[0];CM.game.edit(n=>{const s=n.stations[layoutStation];s.size=s.size==="L"?"M":"L"});true');
  if(!inputOnly)for(const lang of langs)for(const scale of [1,1.15])for(const[w,h]of sizes){
   await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",'+scale+');CM.ui.closePanel(true);CM.ui.toasts.replaceChildren();CM.ui.tools.setTool("line");true');await wait();await audit([lang,scale,w,h,'draft'].join('/'),'#hudTop button,#toolbar button,.br-dock button,#draftbar button,#toolopts button','#toolbar button,.br-dock button,#draftbar button');
-  await E('CM.ui.openPage("station",layoutStation,{root:true});true');await wait();await audit([lang,scale,w,h,'station drawer'].join('/'),'#toolbar button,.br-dock button,#draftbar button,#rightPanel .p-head button','#toolbar button,.br-dock button,#draftbar button');
-  await E('CM.ui.closePanel(true);CM.ui.toggleLayerPanel(true);true');await wait();await audit([lang,scale,w,h,'layers'].join('/'),'#toolbar button,.br-dock button,#draftbar button,#layerPanel button','#toolbar button,.br-dock button,#draftbar button');await E('CM.ui.layerPanel.scrollTop=CM.ui.layerPanel.scrollHeight;true');await audit('layer tools at bottom','#layerPanel button');await E('CM.ui.toggleLayerPanel(false);true');
+  await E('CM.ui.openPage("station",layoutStation,{root:true});true');await wait();await audit([lang,scale,w,h,'station drawer'].join('/'),'#toolbar button,#draftbar button,#rightPanel .p-head button','#toolbar button,#draftbar button,#rightPanel .p-head button:last-child');
+  await E('CM.ui.closePanel(true);CM.ui.toggleLayerPanel(true);true');await wait();await audit([lang,scale,w,h,'layers'].join('/'),'#toolbar button,#draftbar button,#layerPanel button','#toolbar button,#draftbar button');await E('CM.ui.layerPanel.scrollTop=CM.ui.layerPanel.scrollHeight;true');await audit('layer tools at bottom','#layerPanel button');await E('CM.ui.toggleLayerPanel(false);true');
  }
  if(!inputOnly)console.log('PASS draft, details and layers');
  await E('CM.game.cancelDraft();CM.ui.tools.setTool("select");CM.ui.closePanel(true);true');
@@ -85,7 +85,7 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
   await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
   await wait();await delay(300);
   await audit('following controls '+width,'#followCard button','#followCard .fc-acts .fc-ib');
-  if(await E('!!CM.ui.brDock.offsetHeight'))throw Error('App dock covers train controls');
+  if(await E('!!(CM.ui.brDock.offsetHeight||CM.ui.dock.offsetHeight)'))throw Error('Map controls cover train card');
   const track=await E('(()=>{const card=document.querySelector("#followCard"),stops=[...card.querySelectorAll(".fp-st")],x=parseFloat(card.querySelector(".fp-train")?.style.left);return {n:stops.length,x,overflow:card.scrollWidth>card.clientWidth+1,here:!!card.querySelector(".fp-st.here,.fp-st.next")}})()');
   if(track.n<2||track.n>9||!(track.x>=0&&track.x<=100)||track.overflow||!track.here)throw Error('Train display '+width+JSON.stringify(track));
  }
@@ -101,6 +101,7 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
  await tap('document.querySelector("#followCard .fc-restore")');await wait();
  await tap('document.querySelector("#followCard .fc-acts button:first-child")');await wait();
  if(await E('CM.Follow.active()||!!document.getElementById("followCard")'))throw Error('Exit follow failed');
+ if(!await E('CM.ui.brDock.offsetHeight>0&&CM.ui.dock.offsetHeight>0'))throw Error('Map controls missing after exiting train follow');
  await send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true});
  for(const view of ['line','station']){
   await E('CM.ui.openOpsApp("'+view+'s", Object.keys(CM.game.net.'+view+'s)[0]);true');await wait();
@@ -109,7 +110,11 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
   await audit('management actions '+view,'.mc-dh .iconbtn','.mc-dh .iconbtn');
   await E('CM.ui.opsApp.close(null,true);true');await wait();
  }
- await E('CM.ui.toggleImmersive(true);true');await wait();await audit('immersive restore','#immExit','#immExit');if(await E('!!CM.ui.brDock.offsetHeight'))throw Error('Footer visible in immersive mode');await E('CM.ui.toggleImmersive(false);true');await wait();await audit('restored HUD');
+ await E('CM.ui.toggleImmersive(true);true');await wait();await audit('immersive restore','#immExit','#immExit');
+ if(await E('!!(CM.ui.brDock.offsetHeight||CM.ui.dock.offsetHeight)'))throw Error('Footer visible in immersive mode');
+ if(!await E('CM.ui.immHintEl.getBoundingClientRect().top>=CM.ui.immExit.getBoundingClientRect().bottom&&CM.ui.immExit.lastElementChild.scrollWidth<=CM.ui.immExit.lastElementChild.clientWidth+1'))throw Error('Immersive hint overlaps or clips restore button');
+ await tap('CM.ui.immExit');await wait();await audit('restored HUD');
+ console.log('PASS train follow, unobstructed controls, immersive mode and touch restore');
 
  // Native input with the game's normal animation preference.
  await E('document.getElementById("mobile-test-motion").remove();CM.Settings.set("language","zh-CN");CM.ui.closePanel(true);true');await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait();await delay(500);
@@ -249,7 +254,8 @@ async function runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,repo
 
 async function runBuildOptionsChecks({E,send,tap,wait,audit,delay}) {
  const opts='CM.ui.toolopts', finish='#toolopts [data-act="build.finish"]';
- const essentials='#toolbar button,.br-dock button,#draftbar button,#rightPanel .p-head button:last-child,'+finish;
+ const settings='#mapActions .map-settings',essentials='#toolbar button,#draftbar button,'+settings+','+finish;
+ const toggle=async()=>{await tap('document.querySelector('+JSON.stringify(settings)+')');await wait()};
  await E(`(()=>{
   const g=CM.game,ui=CM.ui,t=ui.tools,id=Object.keys(g.net.stations)[0];
   CM.Settings.set("language","en");CM.Settings.set("uiScale",1.15);CM.Settings.set("grid",true);
@@ -260,23 +266,26 @@ async function runBuildOptionsChecks({E,send,tap,wait,audit,delay}) {
  for(const [width,height,mobile] of [[1000,650,false],[320,568,true],[896,428,true],[568,250,true]]){
   await send('Emulation.setTouchEmulationEnabled',{enabled:mobile});
   await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});await wait();
+  await E('CM.ui.openPage("station",Object.keys(CM.game.net.stations)[0],{root:true});true');await wait();
+  const exit='#rightPanel .p-head button:last-child';
+  await audit('details with draft '+width,exit+',#draftbar button',exit+',#draftbar button');
+  await tap('document.querySelector('+JSON.stringify(exit)+')');await wait();
+  await audit('drawing actions '+width,essentials,essentials);
+  await toggle();
+  if(!await E('CM.ui.mapShell.options&&CM.ui.tools.chain'))throw Error('Lost drawing state');
   const size=await E(`(()=>{
    const e=${opts},r=e.getBoundingClientRect(),toolbar=CM.ui.toolbar.getBoundingClientRect(),draft=CM.ui.draftbar.getBoundingClientRect();
-   const rows=e.lastElementChild.getBoundingClientRect().top-e.firstElementChild.getBoundingClientRect().top;
+   const rows=Math.max(...Array.from(e.children).filter(n=>n.offsetWidth).map(n=>n.getBoundingClientRect().top))-e.firstElementChild.getBoundingClientRect().top;
    const cost=CM.ui.draftbar.querySelector('.cost'),amount=cost.getBoundingClientRect();
    const amountFits=cost.scrollWidth<=cost.clientWidth+1&&amount.left>=draft.left&&amount.right<=draft.right;
    return {amountFits,width:e.clientWidth,height:r.height,extraWidth:e.scrollWidth-e.clientWidth,extraHeight:e.scrollHeight-e.clientHeight,rowSpan:rows,
-    overlap:draft.bottom>r.top+1&&draft.left<r.right-1,toolbarGap:toolbar.top-r.bottom,
+    overlap:draft.bottom>r.top+1&&draft.top<r.bottom-1&&draft.left<r.right-1&&draft.right>r.left+1,toolbarGap:toolbar.top-r.bottom,
     hud:[...CM.ui.top.children].map(x=>[x.className,x.getBoundingClientRect().height]),hudBottom:CM.ui.top.getBoundingClientRect().bottom,
     optsTop:r.top,draft:[draft.top,draft.height],panel:[CM.ui.right.getBoundingClientRect().top,CM.ui.right.getBoundingClientRect().bottom]};
   })()`);
   if(!size.amountFits||!size.width||size.height<34||size.extraWidth>1||size.overlap||size.toolbarGap<4||(!mobile&&size.extraHeight>1)||size.rowSpan<20)throw Error('Construction toolbar layout '+width+'×'+height+' '+JSON.stringify(size));
-  await audit('construction with station details '+width+'×'+height+' '+JSON.stringify(size),'#hudTop button,'+essentials,essentials);
-  if(mobile){
-   const targets='#toolopts .to-fold'+(width>height?',#dock .layers':'');
-   await audit('construction shortcuts '+width+'×'+height,targets,targets);
-  }
-  for(const selector of ['#toolopts select','#toolopts [data-act="view.gridSnap"]']){
+  await audit('open construction options '+width+'×'+height+' '+JSON.stringify(size),'#hudTop button,'+essentials,essentials);
+  for(const selector of ['#toolopts [data-point=virtual]','#toolopts [data-act="view.gridSnap"]']){
    await E(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:"nearest"});true`);
    await audit('lower construction option '+width+'×'+height,selector,selector);
   }
@@ -292,6 +301,8 @@ async function runBuildOptionsChecks({E,send,tap,wait,audit,delay}) {
    if(!await E(`${opts}.scrollTop>8`))throw Error('Updating a construction option reset its scroll position');
    await E(`${opts}.scrollTop=0;true`);
   }
+  await toggle();
+  if(!await E('!CM.ui.mapShell.options&&!!CM.ui.tools.chain'))throw Error('Closing options interrupted drawing');
  }
  await tap(`document.querySelector(${JSON.stringify(finish)})`);
  if(await E('!!CM.ui.tools.chain'))throw Error('Finishing from the wrapped toolbar did not end the drawing chain');
@@ -315,6 +326,7 @@ async function runGestureChecks({E,send,tap,wait,audit,delay,until}) {
  await until('!CM.R.cam.fly&&!CM.R.cam.tween',45000);
  const handle=await E('(()=>{const h=CM.ui.tools.extendHandles()[0],el=document.elementFromPoint(h.sx,h.sy);if(el!==CM.R.cv)throw Error("Extension test handle is covered "+JSON.stringify([h.sx,h.sy,el?.outerHTML.slice(0,150)]));return {x:h.sx,y:h.sy,id:11}})()');
  await touch('touchStart',[handle]);await touch('touchEnd',[]);
+ await E('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
  if(!await E('CM.ui.tools.tool==="line"&&!!CM.ui.tools.chain'))throw Error('Extension tap lost its start station');
  await audit('finish drawing is reachable','#toolopts [data-act="build.finish"]','#toolopts [data-act="build.finish"]');
  await tap('document.querySelector(\'[data-act="build.finish"]\')');
@@ -366,7 +378,7 @@ async function runGestureChecks({E,send,tap,wait,audit,delay,until}) {
  await tap('document.querySelector('+JSON.stringify(lineChoice)+')');
  if(!await E('CM.ui.tools.lineChoice===Object.keys(CM.game.net.lines)[0]&&CM.ui.tools.lineLock&&!CM.ui.linePicker')) throw Error('Touch could not select a line to extend');
  await E('CM.ui.tools.endChain(true);CM.ui.tools.setTool("select");true');
- await E('CM.ui.showMapSelect("bj");true');await wait();
+ await E('CM.ui.showHUD(false);CM.ui.showMapSelect("bj");true');await wait();
  const picker='.ms2-actbar .free-toggle';
  await E('document.querySelector(".ms2-actbar .free-toggle").scrollIntoView({block:"nearest"});true');
  await audit('map actions in short landscape',picker,picker);
@@ -387,6 +399,8 @@ async function runGestureChecks({E,send,tap,wait,audit,delay,until}) {
  await send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
  await E('document.documentElement.style.removeProperty("--safe-left");document.documentElement.style.removeProperty("--safe-bottom");CM.ui.showMapSelect("bj");true');await wait();
  await send('Emulation.setDeviceMetricsOverride',{width:320,height:568,deviceScaleFactor:1,mobile:true});await wait();
+ await tap('document.querySelector(".ms2-search .ws-filter")');await wait();
+ if(!await E('document.querySelector(".ms2-filters").offsetHeight>0&&document.querySelector(".ms2-frow:last-child .fchips").offsetWidth>0'))throw Error('Year filters failed to open');
  if(!await E('Array.from(document.querySelectorAll(".ms2-frow:last-child .fchip:not([data-v=all])")).every(b=>b.textContent.trim()===b.dataset.v+"s")')) throw Error('Map era filters were not translated');
  await E('document.querySelector(".ms2-frow:last-child .fchips").scrollLeft=0;true');
  const chips=await E('(()=>{const e=document.querySelector(".ms2-frow:last-child .fchips"),r=e.getBoundingClientRect();return{x:r.right-24,y:r.y+r.height/2}})()');
@@ -394,7 +408,7 @@ async function runGestureChecks({E,send,tap,wait,audit,delay,until}) {
  for(let i=1;i<=5;i++)await touch('touchMove',[{x:chips.x-i*23,y:chips.y,id:11}]);
  await touch('touchEnd',[]);await delay(320);
  if(!await E('document.querySelector(".ms2-frow:last-child .fchips").scrollLeft>30&&CM.ui._mapFilter.era==="all"'))throw Error('Swiping the year filters did not reveal options or filtered the list accidentally');
- await E('CM.ui.closeScreen();CM.ui.closePanel(true);CM.ui.toasts.replaceChildren();true');
+ await E('CM.ui.closeScreen();CM.ui.showHUD(true);CM.ui.closePanel(true);CM.ui.toasts.replaceChildren();true');
  console.log('PASS native map and diagram gestures, Metro Core search, short landscape actions and filter swipe');
 }
 
@@ -477,7 +491,8 @@ async function runSharedInteractionChecks({E,send,tap,wait,audit,delay,until}) {
  await send('Emulation.setTouchEmulationEnabled',{enabled:false});
  await E('CM.ui.openNetMap();true');await wait();
  await E('(()=>{const strip=document.querySelector(".nm-chips");window.stripClicks=0;for(let i=0;i<12;i++){const b=document.createElement("button");b.className="nm-chip";b.textContent="Test line "+i;b.addEventListener("click",()=>stripClicks++);strip.append(b)}return true})()');
- const start=await E('(()=>{const s=document.querySelector(".nm-chips"),r=s.getBoundingClientRect(),x=r.left+Math.min(170,r.width-20),y=r.top+14;window.stripEvents=[];for(const type of ["pointerdown","pointermove","pointerup"])s.addEventListener(type,e=>stripEvents.push([e.type,e.pointerType,e.buttons,e.clientX]));if(s.scrollWidth<=s.clientWidth||!s.contains(document.elementFromPoint(x,y)))throw Error("Line strip fixture not reachable: "+JSON.stringify([s.clientWidth,s.scrollWidth,x,y,document.elementFromPoint(x,y)?.className]));return {x,y}})()');
+ await E('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+ const start=await E('(()=>{const s=document.querySelector(".nm-chips"),r=s.getBoundingClientRect(),x=r.left+Math.min(170,r.width-20),y=r.top+14;window.stripEvents=[];for(const type of ["pointerdown","pointermove","pointerup","lostpointercapture","click"])s.addEventListener(type,e=>stripEvents.push([e.type,e.pointerType,e.buttons,e.clientX,e.target.className,s.scrollLeft,s.scrollWidth,s.clientWidth]));if(s.scrollWidth<=s.clientWidth||!s.contains(document.elementFromPoint(x,y)))throw Error("Line strip fixture not reachable: "+JSON.stringify([s.clientWidth,s.scrollWidth,x,y,document.elementFromPoint(x,y)?.className]));return {x,y}})()');
  await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...start});
  await send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'none',buttons:1,x:start.x-90,y:start.y});
  await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,x:start.x-90,y:start.y});

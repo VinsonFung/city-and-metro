@@ -127,7 +127,7 @@
     grant: function () {
       const P = pen('grant');
       const box = function (x, label, sub, cls) { return P.rect(x, 58, 62, 46, 'sk-ink', cls || 'sk-paper') + P.caption(x + 2, 59, 58, 22, label, 'sk-b sk-compact') + P.caption(x + 2, 81, 58, 22, sub, 'sk-muted'); };
-      let s = box(6, '基础额度', '城市与年代') + P.text(74, 86, '×', 'sk-t sk-b') + box(82, '财力', '城市经济') + P.text(150, 86, '×', 'sk-t sk-b') + box(158, '满意度', '乘客评价', 'sk-home') + P.text(226, 86, '×', 'sk-t sk-b') + box(234, '任务', '完成或未完成');
+      let s = box(6, '基础额度', '城市与年代') + P.text(74, 86, '×', 'sk-t sk-b') + box(82, '财力', '城市经济') + P.text(150, 86, '×', 'sk-t sk-b') + box(158, '满意度', '乘客评价', 'sk-home') + P.text(226, 86, '×', 'sk-t sk-b') + box(234, '信誉', '政府合同');
       s += P.text(160, 30, '每月拨款 =', 'sk-t sk-b sk-accent');
       s += P.circle(189, 140, 14, 'sk-ink', 'sk-gold') + P.line(182, 137, 184, 137, 'sk-ink', 0.3) + P.line(194, 137, 196, 137, 'sk-ink', 0.3) + '<path class="sk-ink" d="M182 144 Q189 150 196 144"/>';
       s += P.caption(207, 125, 108, 34, '满意度越高拨款越多');
@@ -294,6 +294,7 @@
   const stadiumB = function (P, cx, y) { return '<path class="sk-ink sk-stone-s" d="M' + (cx - 66) + ' ' + y + 'q0 -36 66 -36t66 36z"/><path class="sk-ink sk-green-s" d="M' + (cx - 40) + ' ' + y + 'q0 -16 40 -16t40 16z"/>' + P.line(cx - 66, y, cx + 66, y, 'sk-ink', 0.5); };
   const spark = function (x, y, r) { let d = ''; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; d += 'M' + (x + Math.cos(a) * r * 0.35).toFixed(1) + ' ' + (y + Math.sin(a) * r * 0.35).toFixed(1) + 'L' + (x + Math.cos(a) * r).toFixed(1) + ' ' + (y + Math.sin(a) * r).toFixed(1); } return '<path class="sk-spark" d="' + d + '"/>'; };
   const TRAIT_ART = {
+    dualCity: function (P) { return towerB(P, 24, 92, 28, 52) + towerB(P, 56, 92, 22, 34, 'sk-home') + towerB(P, 238, 92, 30, 62, 'sk-stone') + towerB(P, 272, 92, 24, 40) + dash(160, 18, 160, 152, 'sk-dash-bad') + P.line(14, 118, 148, 118, 'sk-ink', 0.5) + P.line(172, 118, 306, 118, 'sk-ink', 0.5) + G('tr-a-run', P.train(30, 96, 70)) + P.train(200, 96, 60) + sign(P, 136, 118) + sign(P, 184, 118) + G('tr-a-pulse', P.arrow(124, 66, 196, 66, 'sk-ink')); },
     cityLink: function (P) { return '<path class="sk-water" d="M138 84h44v52h-44z"/><path class="sk-wave" d="M146 104q7 -5 14 0t14 0"/>' + towerB(P, 34, 84, 26, 40, 'sk-stone') + towerB(P, 68, 84, 24, 28, 'sk-home') + towerB(P, 226, 84, 24, 34, 'sk-home') + towerB(P, 258, 84, 28, 46, 'sk-stone') + ground(P, 84, 14, 138) + ground(P, 84, 182, 306) + dash(160, 24, 160, 78, 'sk-dash-bad') + tube(P, 118, 24, 296) + G('tr-a-run', P.train(90, 108, 64)); },
     conserve: function (P) { return '<rect class="sk-zone" x="14" y="24" width="292" height="88" rx="10"/>' + domeB(P, 34, 112, 52, 38) + gable(P, 98, 112, 24, 26) + gable(P, 126, 112, 24, 34) + gable(P, 154, 112, 24, 24) + P.rect(190, 56, 18, 56, 'sk-ink', 'sk-stone') + P.poly([[186, 56], [199, 34], [212, 56]], 'sk-ink', 'sk-gold', true) + gable(P, 222, 112, 26, 30) + gable(P, 254, 112, 26, 24) + ground(P, 112) + tube(P, 130, 30, 290); },
     guard: function (P) { return pagodaB(P, 160, 112, 4) + tree(P, 92, 112) + tree(P, 232, 112, 8) + '<ellipse class="sk-guard" cx="160" cy="112" rx="86" ry="20"/>' + ground(P, 112) + tube(P, 134, 50, 270); },

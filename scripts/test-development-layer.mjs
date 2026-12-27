@@ -30,7 +30,8 @@ for(let y=5;y<g.city.H-5&&!net;y++)for(let x=6;x<g.city.W-10&&!net;x++){
   M.addSegment(n,l,a,b,[],'underground');if(!M.evaluate(n,g.net,g.city,g.clock.y).conflicts.length)net=n;
 }
 assert.ok(net);g.edit(n=>Object.assign(n,net));assert.equal(g.confirmDraft().ok,true);
-for(const s of Object.values(g.net.stations))s.built=[1996,1];
+// 已运营四年的车站。在孤站接入路网前，建成年份不再代表首个运营月。
+for(const s of Object.values(g.net.stations)) {s.built=[1996,1];s.serviceSince=[1996,1];}
 for(let c=0;c<g.city.N;c++)if(g.city.lu[c]!==C.LU.WATER){g.city.pop[c]+=500;g.city.jobs[c]+=400;}
 for(let b=0;b<g.startBase.d.length;b++)g.startBase.d[b]=Math.max(0,g.startBase.d[b]-4);
 g.eraBase=JSON.parse(JSON.stringify(g.startBase));g.city.version++;

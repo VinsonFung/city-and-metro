@@ -31,10 +31,10 @@
       const ev = t.progress || null, ok = !!(ev && ev.ok), p = ev && isFinite(ev.value) ? U.clamp(ev.value, 0, 1) : null;
       out.push({ key: 't:' + t.id, level: ok ? 'info' : (left <= 3 ? 'urgent' : 'warn'), icon: 'flag', cat: '任务', title: t.title,
         sub: ok ? CM.Tasks.timingText(t) : (left > 0 ? '还剩 ' + left + ' 个月' : '本月到期') + (p != null ? ' · 完成约 ' + Math.round(p * 100) + '%' : ''), p: ok ? null : p,
-        acts: [['查看任务', goTasks(ui, 'active'), true]] });
+        acts: [['查看委托', goTasks(ui, 'ppp'), true]] });
     }
     // 待接受的可选挑战
-    for (const o of T.offers || []) out.push({ key: 'o:' + o.id, level: 'warn', icon: 'trophy', cat: '可选挑战', title: '可接受的挑战：' + o.title, sub: o.expiresYM != null ? '还可接受 ' + Math.max(0, o.expiresYM - ym) + ' 个月' : '', acts: [['查看挑战', goTasks(ui, 'active'), true]] });
+    for (const o of T.offers || []) out.push({ key: 'o:' + o.id, level: 'warn', icon: 'trophy', cat: '可选挑战', title: '可接受的挑战：' + o.title, sub: o.expiresYM != null ? '还可接受 ' + Math.max(0, o.expiresYM - ym) + ' 个月' : '', acts: [['查看挑战', goTasks(ui, 'ppp'), true]] });
     // 地铁芯的过载提醒：自动处理、定位处理或一年内不提醒
     const A = CM.OpsAlerts;
     if (A) for (const x of A.active(g)) {
@@ -83,7 +83,7 @@
   // 「任务 → 待办」分页
   Todo.render = function (ui, g, body) {
     const list = Todo.collect(g, ui);
-    if (!list.length) body.appendChild(h('div', { class: 'tk-empty td-empty' }, ic('check', 26), h('b', null, '没有需要处理的事'), h('span', { class: 'tiny muted' }, '任务临期、线路过载、招标与财政预警会出现在这里')));
+    if (!list.length) body.appendChild(h('div', { class: 'tk-empty td-empty' }, ic('check', 26), h('b', null, '没有需要处理的事'), h('span', { class: 'tiny muted' }, '委托临期、线路过载、招标与财政预警会出现在这里')));
     let lvl = null, sec = null;
     for (const x of list) {
       if (x.level !== lvl) { lvl = x.level; const L = LEVEL[lvl]; sec = h('div', { class: 'td-sec lv-' + lvl }, h('div', { class: 'td-sec-h' }, ic(L[1], 13), L[0], h('em', null, String(list.filter(function (y) { return y.level === lvl; }).length)))); body.appendChild(sec); }

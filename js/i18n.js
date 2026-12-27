@@ -51,6 +51,18 @@
     if(trie)return;trie=new Map();
     for(const [source,target]of Object.entries(en)){if(!source||!hasHan(source))continue;addToTrie(trie,source,target);}
   }
+  // 帖子可在切换语言前生成。动态地名按当前地图读音处理，人数复用游戏的本地化格式。
+  function templateValue(key, value){
+    if(key==='placeName' && hasHan(value)){
+      const stem=value.replace(/一带$/,'');
+      if(stem && !/^\d+\s*号线/.test(stem))return mapNames()?.[stem] || en[stem] || (stem.endsWith('社区') && stem.length>2 ? nameEnglish(stem.slice(0,-2))+' Community' : nameEnglish(stem));
+    }
+    if(key==='headcount' && CM.U?.fmtPeople){
+      const m=/^([\d,]+(?:\.\d+)?)\s*万$/.exec(value);
+      if(m)return CM.U.fmtPeople(Number(m[1].replace(/,/g,''))*10000);
+    }
+    return text(value);
+  }
   function english(s){
     const own=mapNames();if(own&&own[s]!==undefined)return own[s];
     if(en[s]!==undefined)return en[s];
@@ -58,7 +70,7 @@
     const core=s.trim();if(core&&core!==s)return (/^\s/.test(s)?' ':'')+english(core)+(/\s$/.test(s)?' ':'');
     initNames();if(names.has(s)){let v=names.get(s);if(!v){v=nameEnglish(s);names.set(s,v);}return v;}initTrie();
     if(!templates)templates=Object.entries(en).filter(([k])=>/\{[\w.]+\}/.test(k)).map(([key,target])=>{const core=key.trim();if(core!==key){key=core;target=target.trim();}const keys=[];let last=0,pattern='^';for(const m of key.matchAll(/\{([\w.]+)\}/g)){pattern+=key.slice(last,m.index).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(.+?)';keys.push(m[1]);last=m.index+m[0].length;}pattern+=key.slice(last).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$';return {re:new RegExp(pattern),keys,target,weight:key.replace(/\{[\w.]+\}/g,'').length};}).sort((a,b)=>b.weight-a.weight);
-    for(const t of templates){const m=t.re.exec(s);if(m)return t.target.replace(/\{([\w.]+)\}/g,(_,k)=>text(m[t.keys.indexOf(k)+1]));}
+    for(const t of templates){const m=t.re.exec(s);if(m)return t.target.replace(/\{([\w.]+)\}/g,(_,k)=>templateValue(k,m[t.keys.indexOf(k)+1]));}
     // 不先改写整句中的数字，否则会破坏含线路号 / 日期的完整短语。仅在没有更长译文时处理数字前缀。
     const numbered=function(t){let m;
       const money=/^(-?\d[\d,]*(?:\.\d+)?)\s*(亿|万)?(新台币|新法郎|欧元|法郎|人民币|日元|港币|新元|美元|澳元|元)/.exec(t);

@@ -427,7 +427,7 @@
   function drawAuto(ctx, R, kind, P, halo, night) {
     const g = R.game, t = g.year(), zw = U.clamp(R.z * 0.05, 1, 3.2), far = R.z < 10, rad = Math.hypot(R.w, R.h) / R.z * (R.cam.view > 0.5 ? 2.4 : 1.1), cx = R.cam.cx, cy = R.cam.cy;
     const stroke = function (w, col, dash) { ctx.setLineDash(dash || []); ctx.strokeStyle = halo; ctx.lineWidth = w + 3; ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]); };
-    ctx.globalAlpha = 0.95;
+    ctx.globalAlpha = (0.95) * (CM.Analysis?.opacity(R,'bgt') ?? 1);
     if (kind === 'ferry') {
       for (const f of BgNet.ferries(t, true)) {
         ctx.beginPath(); f.pts.forEach(function (p, i) { const q = P(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
@@ -450,7 +450,7 @@
   // 车站、码头与接驳关系（所有地图同一画法）：已接驳的画绿色实心并连到地铁站，放大后写带来的客流；没接驳的是空心点
   function drawStops(ctx, R, kind, P, halo, night) {
     const g = R.game, zw = U.clamp(R.z * 0.05, 1, 1.6), G = LINK_GREEN, LS = BgNet.linkStats(g, kind), showName = R.z >= 14;
-    ctx.globalAlpha = 1; ctx.font = '600 11px system-ui, "Microsoft YaHei", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.globalAlpha = (1) * (CM.Analysis?.opacity(R,'bgt') ?? 1); ctx.font = '600 11px system-ui, "Microsoft YaHei", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     for (const e of LS.items) {
       const a = P(e.stop.x, e.stop.y), b = P(e.st.x, e.st.y);
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.setLineDash([4, 3]); ctx.lineWidth = 2 * zw; ctx.strokeStyle = G; ctx.stroke(); ctx.setLineDash([]);
@@ -486,7 +486,7 @@
       if (pts.length < 2) return;
       ctx.beginPath(); let q = P(pts[0][0], pts[0][1]); ctx.moveTo(q[0], q[1]);
       for (let i = 1; i < pts.length; i++) { q = P(pts[i][0], pts[i][1]); ctx.lineTo(q[0], q[1]); }
-      ctx.globalAlpha = alpha == null ? 1 : alpha; ctx.setLineDash(dash || []);
+      ctx.globalAlpha = (alpha == null ? 1 : alpha) * (CM.Analysis?.opacity(R,'bgt') ?? 1); ctx.setLineDash(dash || []);
       ctx.strokeStyle = halo; ctx.lineWidth = w + 3; ctx.stroke();
       ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]);
     };
@@ -509,7 +509,7 @@
           poly([a, ...segs[j], b], w, FERRY_INK, [Math.max(6, w * 2), Math.max(5, w * 1.6)], 0.95); continue;
         }
         if (segs[j].length < 2) continue;
-        ctx.globalAlpha = 0.95; ctx.beginPath(); let q = P(segs[j][0][0], segs[j][0][1]); ctx.moveTo(q[0], q[1]);
+        ctx.globalAlpha = (0.95) * (CM.Analysis?.opacity(R,'bgt') ?? 1); ctx.beginPath(); let q = P(segs[j][0][0], segs[j][0][1]); ctx.moveTo(q[0], q[1]);
         for (let i = 1; i < segs[j].length; i++) { q = P(segs[j][i][0], segs[j][i][1]); ctx.lineTo(q[0], q[1]); }
         railStroke(ctx, w, false, night, halo);
       }

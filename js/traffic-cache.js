@@ -50,7 +50,7 @@
     if(hw!==null)return hw;
     try{
       const src='onmessage=async e=>{const d=e.data;let hex=null;try{const h=await crypto.subtle.digest("SHA-256",d.buf);hex=Array.from(new Uint8Array(h)).map(v=>v.toString(16).padStart(2,"0")).join("");}catch(err){}postMessage({id:d.id,hex:hex,buf:d.buf},[d.buf]);};';
-      const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));hw=new Worker(url);URL.revokeObjectURL(url);
+      const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));try{hw=new Worker(url);}finally{URL.revokeObjectURL(url);}
       hw.onmessage=e=>{const w=hwait.get(e.data.id);if(w){hwait.delete(e.data.id);w(e.data);}};
       hw.onerror=e=>{if(e&&e.preventDefault)e.preventDefault();failHash();};
       hw.onmessageerror=failHash;
@@ -66,7 +66,17 @@
   async function keyFor(body){try{return await digest(new TextEncoder().encode(body));}catch(e){return null;}}
   const metaDigest=(meta,dataHash)=>digest(new TextEncoder().encode(JSON.stringify(meta)+':'+dataHash));
   const roadGuards=new WeakMap(),metroGuards=new WeakMap();
-  const arrayGuards=arrays=>arrays.map(a=>CM.U.fnv(Array.from(a).join(',')));
+  // 保持原有十进制指纹及顺序，不再同时分配普通数组、完整分隔字符串。
+  function arrayGuard(a) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < a.length; ++i) {
+      if (i) h = Math.imul(h ^ 44, 0x01000193);
+      const part = a[i] == null ? '' : '' + a[i];
+      for (let j = 0; j < part.length; ++j) h = Math.imul(h ^ part.charCodeAt(j), 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+  const arrayGuards = arrays => arrays.map(arrayGuard);
   function guard(g){
     const m=g.model,r=m.road,n=m.net,rd=m.roadData;
     // These graph arrays are immutable for a road/network version. Cache only

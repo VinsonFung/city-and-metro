@@ -90,41 +90,35 @@ C.DATA.events=[
   {y:2000,m:1,title:'Deferred',task:{...remote,id:'later',months:12,title:'Deferred connection'}},
   {y:2000,m:1,title:'Expires',task:{...remote,id:'expires',months:2,title:'Expired connection'}},
 ];
+// The development system converts prior challenges to optional cards.
+// Event definitions still drive the city, but cannot impose a fresh contract.
+C.DATA.tutorial=false;
+g.noTasks=false;
 g.tasks=new T();
-const issued=g.tasks.monthly(g).filter(o=>o.type==='issued');
-assert.equal(issued.length,1);
-const t=issued[0].task;
-assert.equal(t.cause,'Opening');
-assert.equal(t.reward,g.econ.grantQuota(2000,1));
-assert.equal(g.tasks.monthly(g).filter(o=>o.type==='issued').length,0);
-assert.equal(g.tasks.issued['ev:earlier'],1);
-assert.equal(g.tasks.issued['evw:later'],g.ym());
-assert.equal(g.tasks.issued['evw:expires'],g.ym());
-g.tasks=T.restore(JSON.parse(JSON.stringify(g.tasks.serialize())));
-const restoredTask=g.tasks.active.find(task=>task.id===t.id);
-restoredTask.optional='scenic';
-restoredTask.deadline=[2000,2];
-g.clock.m=2;
-const mods=JSON.stringify(g.econ.mods);
-assert.ok(g.tasks.monthly(g).some(o=>o.type==='lapsed'&&o.task.id===t.id));
+const grant=g.econ.grantQuota(2000,1), mods=JSON.stringify(g.econ.mods),initialFunds=g.econ.funds;
+g.tasks.active=[{...remote,id:'later',kind:'dyn',title:'Deferred connection',cause:'Deferred',
+  issuedAt:[2000,1],deadline:[2000,2],reward:grant,status:'active'}];
+C.Development.restore(g);
+const legacy=()=>g.tasks.development.needs.filter(t=>t.id==='legacy-later');
+assert.equal(legacy().length,1);
+assert.equal(legacy()[0].deadline,undefined);
+assert.equal(legacy()[0].reward,grant);
+assert.equal(legacy()[0].source.cause,'Deferred');
+for (const m of [1,2,3,5]) {
+  g.clock.m=m;
+  assert.ok(!g.tasks.monthly(g).some(o=>o.type==='issued'));
+  assert.equal(g.tasks.active.length,0);
+  assert.equal(legacy().length,1);
+  assert.equal(g.tasks.failed.length,0);
+  g.tasks=T.restore(JSON.parse(JSON.stringify(g.tasks.serialize())));
+  C.Development.restore(g);
+}
 assert.equal(JSON.stringify(g.econ.mods),mods);
-assert.equal(g.tasks.failed.length,0);
-g.clock.m=3;
-assert.ok(!g.tasks.monthly(g).some(o=>o.type==='issued'));
-assert.equal(g.tasks.issued['ev:expires'],1);
-assert.equal(g.tasks.issued['evw:expires'],undefined);
-g.clock.m=5;
-// A completed extension brings the outlying anchor into range, without making the objective complete.
-const initialCompiled=g.compiled;
-g.compiled={...initialCompiled,segs:[{g:{lenM:150000}}]};
-const posted=g.tasks.monthly(g).filter(o=>o.type==='issued');
-assert.equal(posted.length,1);
-assert.equal(posted[0].task.cause,'Deferred');
-assert.equal(posted[0].task.issuedAt[1],5);
-assert.equal(g.tasks.issued['evw:later'],undefined);
-assert.equal(g.tasks.monthly(g).filter(o=>o.type==='issued').length,0);
-g.compiled=initialCompiled;
-console.log('PASS distance and population gates, deferred event save/restore and expiry, legacy retirement');
+assert.equal(g.econ.funds,initialFunds);
+assert.equal(legacy().length,1);
+assert.equal(C.Development.action(g,'dismiss','legacy-later').ok,true);
+assert.equal(legacy().length,0);
+console.log('PASS distance and population gates, no forced event, legacy contract migration and expiry without penalties');
 
 const city=g.city, n=M.empty();
 const station=(x,y,size,type)=>M.addStation(n,x,y,{size,type},city);

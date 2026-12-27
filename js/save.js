@@ -147,7 +147,33 @@
   Save.available = function () {
     try { const k = P + '__t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; }
   };
-  Save.envelope = function (game) {
+  // 存档请求当场冻结正文。只有定时自动保存会后台计算校验值与转义外层，
+  // 直接保存、退出及小存档仍立即执行。Worker 无响应或受限时用原正文回退。
+  function wrapSnapshot(env) {
+    const fallback = () => { env.checksum = U.fnv(env.body); return JSON.stringify(env); };
+    if (env.body.length < 262144 || typeof Worker !== 'function' || globalThis.document?.hidden) return fallback();
+    return new Promise((resolve, reject) => {
+      let worker, timer, url, done = false;
+      function finish(text) {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        if (worker) worker.terminate();
+        if (url) URL.revokeObjectURL(url);
+        try { resolve(text || fallback()); } catch (error) { reject(error); }
+      }
+      try {
+        const source = 'const checksum = ' + U.fnv.toString() + '; onmessage = e => {const env=e.data; env.checksum=checksum(env.body); postMessage(JSON.stringify(env));};';
+        url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        worker = new Worker(url);
+        worker.onmessage = e => finish(typeof e.data === 'string' && e.data.length > env.body.length ? e.data : null);
+        worker.onerror = worker.onmessageerror = e => { e.preventDefault?.(); finish(); };
+        timer = setTimeout(finish, 1500);
+        worker.postMessage(env);
+      } catch (_) { finish(); }
+    });
+  }
+  Save.envelope = function (game) { return snapshotEnvelope(game, false); };
+  function snapshotEnvelope(game, background) {
     const payload = game.serialize();
     for (const state of saveStates(payload)) {
       const map = saveMap(state);
@@ -157,13 +183,14 @@
       if (missingLedgerDate(state.econ)) throw new Error('存档当月账本日期不完整');
     }
     const body = JSON.stringify(payload);
-    return { format: CFG.SAVE_FORMAT, version: CFG.SAVE_VERSION, gameVersion: CFG.GAME_VERSION, savedAt: Date.now(), checksum: U.fnv(body), body: body };
-  };
+    return { format: CFG.SAVE_FORMAT, version: CFG.SAVE_VERSION, gameVersion: CFG.GAME_VERSION, savedAt: Date.now(), checksum: background ? null : U.fnv(body), body: body };
+  }
   // kind: 'auto' | 'manual'；opts: { slotId（覆盖）, label }。返回 Promise<{ok, error, slotId}>
   Save.save = function (game, kind, opts) {
     opts = Object.assign({}, opts);
     let env, trafficSnapshot;
-    try { env = Save.envelope(game); } catch (e) { return Promise.resolve({ ok: false, error: '序列化失败：' + errMsg(e) }); }
+    const background = kind === 'auto' && opts.background === true;
+    try { env = snapshotEnvelope(game, background); } catch (e) { return Promise.resolve({ ok: false, error: '序列化失败：' + errMsg(e) }); }
     const cache = CM.TrafficCache;
     try { trafficSnapshot = cache?.capture(game); } catch (e) { /* 交通缓存可以重算。 */ }
     // 请求时即冻结快照及索引摘要；排队期间时间推进、切图或改名不改写本次快照。
@@ -171,7 +198,7 @@
       date: [game.clock.y, game.clock.m, game.clock.d], stations: game.compiled.stations.length, funds: game.econ.isFree() ? null : game.econ.funds };
     const pending = { gameId: snap.id, slotId: opts.slotId, cancelled: false, name: null };
     pendingWrites.add(pending);
-    return queueWrite(function () {
+    return queueWrite(async function () {
       if (pending.cancelled) return { ok: false, error: '该进度或存档已被删除，本次写入已取消' };
       const idx = readIndex(true); let slotId = opts.slotId;
       if (kind === 'auto') {
@@ -186,7 +213,7 @@
       pending.slotId = slotId;
       if (old && old.gameId !== snap.id) return { ok: false, error: '不能覆盖其他进度的存档' };
       const key = P + 'slot.' + slotId + '.' + uniqueWriteId();
-      env.savedAt = savedAt(env.savedAt); let str = JSON.stringify(env);
+      env.savedAt = savedAt(env.savedAt); let str = background ? await wrapSnapshot(env) : JSON.stringify(env);
       const meta = { slotId: slotId, key: key, gameId: snap.id, kind: kind, label: opts.label || (kind === 'auto' ? '自动存档' : '手动存档'),
         date: snap.date, savedAt: env.savedAt, size: str.length, mode: snap.mode, name: snap.name, map: snap.map, stations: snap.stations, funds: snap.funds };
       // 写入串行化，使额度、轮换和覆盖均依据上一次已提交的索引；失败不覆盖旧数据。
@@ -463,7 +490,11 @@
       return putVerified(key, text).then(function (where) {
         let idx2; try { idx2 = readIndex(true); } catch (e) { store.del(key, where); throw e; }
         if (!idx2.games[meta.gameId] || !idx2.slots[meta.slotId]) { store.del(key, where); return { ok: false, error: '原存档已被删除，备份已取消' }; }
-        idx2.slots[slotId] = Object.assign({}, meta, { slotId: slotId, key: key, store: where, kind: 'backup', label: '升级前备份（v' + from + '）', savedAt: meta.savedAt, size: text.length });
+        if (idx2.slots[meta.slotId].key !== meta.key || idx2.slots[slotId]?.key !== old?.key) {
+          store.del(key, where);
+          return { ok: false, error: '原存档或备份已更新，请重试载入' };
+        }
+        idx2.slots[slotId] = Object.assign({}, meta, { name: idx2.games[meta.gameId].name ?? meta.name, slotId: slotId, key: key, store: where, kind: 'backup', label: '升级前备份（v' + from + '）', savedAt: meta.savedAt, size: text.length });
         try { writeIndex(idx2); } catch (e) { store.del(key, where); throw e; }
         // 新副本及索引提交后才清理旧备份；不删除原档或其他槽仍引用的数据。
         if (old && old.kind === 'backup' && old.gameId === meta.gameId && old.key !== meta.key && old.key !== key && !Object.values(idx2.slots).some(function (s) { return s.key === old.key; })) store.del(old.key, old.store);
@@ -500,7 +531,7 @@
   Save.fileName = function (meta) {
     const d = meta.date || [0, 0];
     const t = CM.I18n ? CM.I18n.text : function (s) { return s; };
-    return t('城市与地铁') + '_' + (meta.name || t('存档')).replace(/[\\/:*?"<>|]/g, '_') + '_' + U.fileDate(d[0], d[1]) + '.cmsave.json';
+    return t('城市与地铁') + '_' + Array.from(String(meta.name || t('存档'))).slice(0, 46).join('').replace(/[\u0000-\u001f\u007f]/g, '_').replace(/[\\/:*?"<>|]/g, '_') + '_' + U.fileDate(d[0], d[1]) + '.cmsave.json';
   };
   Save.download = function (text, filename) {
     const blob = new Blob([text], { type: 'application/json' });
@@ -535,13 +566,15 @@
   // 导入：校验通过后作为新的手动存档保存，不覆盖已有进度。返回 Promise
   Save.importText = function (text) {
     let r;
-    try { r = Save.parseEnvelope(text); } catch (e) { return Promise.reject(e); }
+    try { r = Save.parseEnvelope(text.replace(/^\uFEFF/, '')); } catch (e) { return Promise.reject(e); }
     return queueWrite(function () {
       const idx = readIndex(true);
       const p = r.payload;
       delete p.__mapMigratedFrom;   // 导入即为新副本（原文件仍在玩家手中），不再另建升级前备份；迁移结果随副本保存
       if (p.mapUpgrade) p.mapUpgrade.imported = true;
       let gameId = p.meta.gameId, name = p.meta.name;
+      if (typeof gameId !== 'string' || !gameId.trim()) gameId = p.meta.gameId = U.uid('g');
+      if (typeof name !== 'string' || !name.trim()) name = p.meta.name = CM.MAPS[p.meta.map || 'gz']?.name || '存档';
       if (idx.games[gameId]) { gameId = U.uid('g'); name = name + '（导入）'; p.meta.gameId = gameId; p.meta.name = name; }
       const body = JSON.stringify(p);
       const env = { format: CFG.SAVE_FORMAT, version: CFG.SAVE_VERSION, gameVersion: CFG.GAME_VERSION, savedAt: savedAt(), checksum: U.fnv(body), body: body };
@@ -550,6 +583,11 @@
       const key = P + 'slot.' + slotId + '.' + uniqueWriteId();
       return putVerified(key, str).then(function (where) {
         let idx2; try { idx2 = readIndex(true); } catch (e) { store.del(key, where); throw e; }
+        // 写入正文期间另一个窗口可能已导入相同进度。不能把两个不同的副本合并到同一索引。
+        if (idx2.games[gameId] || idx2.slots[slotId]) {
+          store.del(key, where);
+          throw new Error('此进度已在其他窗口写入，请重试导入');
+        }
         idx2.games[gameId] = { gameId: gameId, name: name, mode: p.meta.mode, map: p.meta.map || 'gz', createdAt: p.meta.createdAt, updatedAt: env.savedAt };
         idx2.slots[slotId] = { slotId: slotId, key: key, store: where, gameId: gameId, kind: 'manual', label: '导入的存档', date: [p.clock.y, p.clock.m, p.clock.d], savedAt: env.savedAt, size: str.length, mode: p.meta.mode, map: p.meta.map || 'gz', name: name, stations: Object.values(p.net.stations || {}).filter(st => st && !st.v).length, funds: p.econ.mode === 'free' ? null : p.econ.funds };
         try { writeIndex(idx2); } catch (e) { store.del(key, where); throw new Error(errMsg(e)); }

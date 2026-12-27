@@ -2087,7 +2087,7 @@
 
   // ---------------- 城市发展（每月） ----------------
   // ctx: { year, monthIndex, zoneAccess (Float32Array 0..1), cellWalk (Float32Array m), coverage, econ, pull }
-  // pull（v2.3 地铁带动发展，可空）：{ field 每格的车站吸引, M 线网成熟度 0–1, w 车站吸引的权重 }，见 Game.metroPull
+  // pull 为本月开通服务产生的区位倍率、影响强度和城市目标上浮，缺省时按基准增长。
   // econ（城市经济，可空）：popGrowth 人口增速系数、jobs 就业水平系数、com 商业发展系数。只调整增速与就业水平，
   // 长期人口仍回到本城的人口曲线；地铁覆盖对人口的吸引（boost）不经过经济系数，避免重复计算
   // 城区居住密度上限（v4.1，CFG.growth.densCap）：开局生成后，超出「居住容量 × 年代系数」的人口按比例分到同一座城市里没有超出的格（总量不变），
@@ -2127,222 +2127,287 @@
     }
     return work;
   }
+  // 地铁影响量按本月实际分配与同额度、同地块、同市场条件下去掉站区倾斜的分配差计算。
+  // ledPop / ledJobs 还包括迁居的正负两端。数组下月复用，纳入历史时只累计当月增量。
+  // 同步调用者与分帧结算共用一套公式，所有人口与岗位写入在最后一段一起完成。
   City.prototype.growMonth = function (ctx) {
-    const N = this.N, W = this.W, year = ctx.year;
-    const tot = this.totals();
-    const E = ctx.econ || null, egp = E ? E.popGrowth : 1, ejf = E ? E.jobs : 1, ecom = E ? E.com : 1;
-    const boost = 1 + CFG.growth.metroBoostMax * U.clamp((ctx.coverage || 0) / 0.5, 0, 1);
-    const target = U.interp(CFG.growth.popCurve, year + 1 / 12) * boost;
-    const targetNow = U.interp(CFG.growth.popCurve, year) * boost;
-    let dP = (target - targetNow) * egp + 0.04 * (targetNow - tot.pop);
-    dP = Math.max(dP, -0.002 * tot.pop);
-    const tJ = target * U.interp(CFG.growth.jobsRatio, year + 1 / 12) * ejf;
-    let dJ = (tJ - tot.jobs) * 0.12 + Math.max(0, dP) * U.interp(CFG.growth.jobsRatio, year) * 0.3;
-    dJ = Math.max(dJ, -0.002 * tot.jobs);
-    const eraMul = eraMulAt(year);
-    // 两城各自的人口岗位曲线（v3.9，juris list[k].pop / jobs）：两城各按自己的曲线增长，迁出的人口岗位留在原来的城市里重新分配
-    const SC = CM.Juris && CM.Juris.sideCurves ? CM.Juris.sideCurves(year) : null, JS = SC ? CM.Juris.cells(this) : null;
-    const mvP = SC ? new Float64Array(SC.length) : null, mvJ = SC ? new Float64Array(SC.length) : null;
-    const mv = JS ? function (c, vp, vj) { mvP[JS[c]] += vp; mvJ[JS[c]] += vj; } : function () {};
-    // 历史发展阶段（v2.2，eras.js）：片区增长权重与疏解。疏解把成熟片区的一小部分岗位 / 人口放回本月的分配量，
-    // 总量不变（就业中心迁移、旧城疏解），再按增长权重分配到其他地方
-    const EF = CM.Eras && CM.Eras.enabled() ? CM.Eras.regionFactors(this, year) : null;
-    if (EF) {
-      let mJ = 0, mP = 0;
-      for (let c = 0; c < N; c++) {
-        const k = this.region[c], rj = EF.relocJ[k], rp = EF.relocP[k];
-        if (rj > 0 && this.jobs[c] > 0) { const v = this.jobs[c] * rj; this.jobs[c] -= v; mJ += v; mv(c, 0, v); }
-        if (rp > 0 && this.pop[c] > 0) { const v = this.pop[c] * rp; this.pop[c] -= v; mP += v; mv(c, v, 0); }
-      }
-      dJ += mJ; dP += mP;
-    }
-    // 地铁带动发展（v2.3）：线网越成熟，增长越多地跟着车站与枢纽走（吸引权重 pw），历史阶段预设的片区权重越弱（flat）；
-    // 车站周边可容纳的人口与岗位随之提高。只改变增长落在哪里，全城总量仍按人口曲线
-    const PL = ctx.pull || null, GL = CFG.metroLed, pw = PL ? PL.w : 0, flat = PL ? 1 - GL.flatten * PL.M : 1;
-    // 增长倍率（v2.9，地图数据）：growOut = { box: [x, y, 宽, 高]（扩图前的原范围）, pop, jobs }（数或 [[年, 倍率]…]）作用在原范围以外，
-    // 让扩图新增的郊区按史实长起来；片区的 growK = [人口, 岗位] 是该片区固定的增长倍率。只改变增长落在哪里，全城总量仍按人口曲线
-    const GO = D.growOut, gb = GO && GO.box, curveAt = function (v) { return v == null ? 1 : (typeof v === 'number' ? v : U.interp(v, year)); };
-    const goP = GO ? curveAt(GO.pop) : 1, goJ = GO ? (GO.jobs == null ? goP : curveAt(GO.jobs)) : 1;
-    const work = growthBuffer(this);
-    const {wR, wJ, capR, capJ, link, changed, seen, moveCells, amounts} = work;
+    const work=this.growMonthGen(ctx);
+    let r;do { r=work.next(); } while(!r.done);
+    return r.value;
+  };
+  City.prototype.growMonthGen = function* (ctx) {
+    const N = this.N, W = this.W, year = ctx.year, mi = ctx.monthIndex;
+    const PL = ctx.pull, GL = CFG.metroLed, live = !!(PL?.res && PL?.job);
+    const work = growthBuffer(this), {wR,wJ,capR,capJ,changed,seen,link,moveCells,amounts} = work;
+    const ledPop = live ? (work.ledPop ||= new Float32Array(N)).fill(0) : null;
+    const ledJobs = live ? (work.ledJobs ||= new Float32Array(N)).fill(0) : null;
     wR.fill(0); wJ.fill(0); capR.fill(0); capJ.fill(0); seen.fill(0);
-    const sides = SC ? SC.length : 1;
+    let count=0, revised=false;
+    const mark = c => { if (!seen[c]) { seen[c]=1; changed[count++]=c; } };
+    const E = ctx.econ, egp = E?.popGrowth ?? 1, ejf = E?.jobs ?? 1, ecom = E?.com ?? 1;
+    const growth = CFG.growth;
+    const baseBonus = (live ? U.clamp(PL.bonus || 0,0,.10) : PL ? growth.metroBoostMax * U.clamp((ctx.coverage || 0) / .5,0,1) : 0);
+    const SC = CM.Juris?.sideCurves?.(year), JS = SC ? CM.Juris.cells(this) : null, sides = SC ? SC.length : 1;
     const first = new Int32Array(sides).fill(-1), last = first.slice();
-    const sR = new Float64Array(sides), sJ = new Float64Array(sides);
-    const regP = new Float64Array(this.regions.length), regJ = new Float64Array(this.regions.length);
-    for (let r = 0; r < this.regions.length; r++) {
-      const k = this.regions[r].growK;
-      regP[r] = (EF ? Math.pow(EF.pop[r], flat) : 1) * (k ? k[0] : 1);
-      regJ[r] = (EF ? Math.pow(EF.jobs[r], flat) : 1) * (k ? k[1] ?? k[0] : 1);
-    }
-    const mi = ctx.monthIndex, hills = this.hillLimits();
-    const access = this.roadAccess(), NK = this.newAreaK(year, access, work).k, NAC = CFG.newArea;
-    const chM = PL && ctx.cellWalk ? PL.M : 0;
-    for (let c = 0; c < N; c++) {
-      const L = this.lu[c];
-      if (L === LU.WATER || L === LU.HILL || L === LU.PARK || L === LU.AIRPORT || L === LU.LANDMARK) continue;
-      if (!this.regionOpen[this.region[c]]) continue;
-      const lf = this.landFrac[c] * (1 - this.taken[c]);
-      if (lf <= 0.05) continue;
-      const P = L === LU.RURAL ? this.plan[c] : L;
-      const pf = PL ? PL.field[c] : 0;
-      const cr = resCap(P) * eraMul * lf * hills.homes[c] * (1 + GL.capR * pw * Math.min(1.5, pf));
-      const cj = jobCap(P, this.regions[this.region[c]].plan) * eraMul * lf * hills.jobs[c] * (1 + GL.capJ * pw * Math.min(2, pf));
-      capR[c] = cr; capJ[c] = cj;
-      if (!access[c]) continue;
-      const i = c % W, j = (c / W) | 0;
-      const stGrid=this.street;
-      const left=i>0, right=i+1<W;
-      let nb = (left ? stGrid[c-1] : 0) + (right ? stGrid[c+1] : 0);
-      if (j>0) nb += (left ? stGrid[c-W-1] : 0) + stGrid[c-W] + (right ? stGrid[c-W+1] : 0);
-      if (j+1<this.H) nb += (left ? stGrid[c+W-1] : 0) + stGrid[c+W] + (right ? stGrid[c+W+1] : 0);
-      nb /= 8;
-      const walk = ctx.cellWalk ? ctx.cellWalk[c] : Infinity;
-      const st = walk < 500 ? 1 : (walk < 850 ? 0.55 : (walk < 1125 ? 0.22 : 0));
-      const acc = ctx.zoneAccess ? ctx.zoneAccess[this.zoneOf(c)] : 0.3;
-      let seed = 1;
-      const nk = NK[c];
-      if (nk > 1.05 && (this.street[c] || nb > 0 || st > 0 || this.nearArt[c])) { nb = Math.max(nb, 0.5); if (!this.street[c]) seed = 0.8; }
-      else if (!this.street[c]) {
-        if (nb < 0.2 && st === 0 && !this.nearArt[c]) continue;
-        seed = 0.35 + (this.nearArt[c] ? 0.3 : 0);
-      }
-      const rnd = 0.6 + 0.8 * U.hash2(c, mi, this.seed + 31);
-      const remR = cr - this.pop[c], remJ = cj - this.jobs[c];
+    const sums = () => new Float64Array(sides);
+    const pop = sums(), jobs = sums(), dP = sums(), dJ = sums(), sR = sums(), sJ = sums(), covered = sums();
+    // 目标与自然增长只按迁出前的存量计算。多城地图各算各的，疏解不变成额外外来增量。
+    for (let c=0;c<N;c++) {
       const side = JS ? JS[c] : 0;
-      let kR = regP[this.region[c]], kJ = regJ[this.region[c]];
-      if (gb && (i < gb[0] || j < gb[1] || i >= gb[0] + gb[2] || j >= gb[1] + gb[3])) { kR *= goP; kJ *= goJ; }
-      kR *= nk; kJ *= nk;
-      if (remR > 0) { wR[c] = remR * (0.25 + acc) * (1 + 1.6 * st) * (0.3 + nb) * rnd * seed * kR * (1 + GL.res * pw * pf); sR[side] += wR[c]; }
-      if (remJ > 0) {
-        const comBoost = (P === LU.COM || P === LU.MIX) ? 2.0 * ecom : 1;
-        wJ[c] = remJ * (0.2 + acc * 1.2) * (1 + 1.6 * st * comBoost) * (0.3 + nb) * rnd * seed * kJ * (1 + GL.jobs * pw * pf * (comBoost > 1 ? 1.3 : 1)); sJ[side] += wJ[c];
+      pop[side] += this.pop[c]; jobs[side] += this.jobs[c];
+      if (JS && live && (PL.walk ? Number.isFinite(PL.walk[c]) : PL.field[c]>0)) covered[side] += this.pop[c];
+    }
+    const next = SC && CM.Juris.sideCurves(year + 1/12);
+    for (let k=0;k<sides;k++) {
+      // 双城按各自覆盖率折算奖励，单侧开通时另一座城市不会无故提速。
+      const share = JS && live ? Math.min(.6,covered[k]/Math.max(1,pop[k]))/Math.max(.00001,Math.min(.6,PL.coverage||.6)) : 1;
+      const boost = 1+Math.min(.10,baseBonus*share);
+      const now = (SC ? SC[k].pop : U.interp(growth.popCurve,year)) * boost;
+      const future = (SC ? next[k].pop : U.interp(growth.popCurve,year+1/12)) * boost;
+      const ratio = SC ? (SC[k].pop > 0 ? SC[k].jobs/SC[k].pop : .5) : U.interp(growth.jobsRatio,year);
+      const targetJobs = (SC ? next[k].jobs * boost : future * U.interp(growth.jobsRatio,year+1/12)) * ejf;
+      // 通车后已经安家、落户的居民和企业不会随停运立刻消失。基准本身萎缩或经济衰退仍按正常速度回调。
+      const gradual = future>=now && egp>=.95 && pop[k]<=now*1.12;
+      const jobStable = gradual && ejf>=.98 && targetJobs>=jobs[k]*.88;
+      dP[k] = Math.max((future-now)*egp + .04*(now-pop[k]), -(gradual ? .0004 : .002)*pop[k]);
+      dJ[k] = Math.max((targetJobs-jobs[k])*.12 + Math.max(0,dP[k])*ratio*.3, -(jobStable ? .00075 : .002)*jobs[k]);
+    }
+    const EF = CM.Eras?.enabled() ? CM.Eras.regionFactors(this,year) : null;
+    const eraMul = eraMulAt(year), dk = densK(year), out = growth.densOut || 0;
+    const GO = D.growOut, gb = GO && GO.box;
+    const curve = v => v == null ? 1 : typeof v === 'number' ? v : U.interp(v,year);
+    const goP = curve(GO?.pop), goJ = GO?.jobs == null ? goP : curve(GO.jobs);
+    const regP = new Float64Array(this.regions.length), regJ = new Float64Array(this.regions.length);
+    for(let r=0;r<this.regions.length;r++){
+      const k = this.regions[r].growK;
+      regP[r] = (EF ? EF.pop[r] : 1) * (k ? k[0] : 1);
+      regJ[r] = (EF ? EF.jobs[r] : 1) * (k ? k[1] ?? k[0] : 1);
+    }
+    const access=this.roadAccess();
+    const {homes,jobs:business}=this.hillLimits(), NK=this.newAreaK(year,access,work).k;
+    const blocked = this.buildArea || this.landMax ? this.lockState().mask : null;
+    const retreat = [];
+    const stride=CM.frameBudget?.touch ? 4096 : 8192;
+    if(N>=stride)yield;
+    for (let c=0;c<N;c++) {
+      if(c && (c & (stride-1))===0)yield;
+      const L=this.lu[c], k=this.region[c], rg=this.regions[k];
+      if (!access[c] && this.street[c] && this.urbanYear[c]>CFG.START.y && L!==LU.LANDMARK) retreat.push(c);
+      if (L===LU.WATER || L===LU.HILL || L===LU.PARK || L===LU.AIRPORT || L===LU.LANDMARK) continue;
+      if (!this.regionOpen[k] || blocked?.[c] || rg.passOnly || rg.lockNote || rg.scenic || rg.park || rg.hub || (rg.empty && rg.open==null) || this.protectedId?.[c]) continue;
+      const lf=this.landFrac[c]*(1-this.taken[c]);
+      if (lf <= .05 || this.landFrac[c]<.5) continue;
+      const P=L===LU.RURAL ? this.plan[c] : L;
+      if (P===LU.PARK || P===LU.HILL || P===LU.AIRPORT || P===LU.WATER || P===LU.LANDMARK) continue;
+      const field=PL ? PL.field[c] || 0 : 0;
+      const r=live ? PL.res[c] || 1 : 1, b=live ? PL.job[c] || 1 : 1;
+      // 容量与用途匹配。既有建筑在减班、拆线后保留，不会随权重下降而直接消失。
+      const capHome=live ? Math.min(.42,Math.max(0,r-1)*.16) : field*(PL?.w || 0)*GL.capR;
+      const capWork=live ? Math.min(.70,Math.max(0,b-1)*.24) : field*(PL?.w || 0)*GL.capJ;
+      const cr=resCap(P)*eraMul*lf*homes[c]*(1+capHome), cj=jobCap(P,rg.plan)*eraMul*lf*business[c]*(1+capWork);
+      capR[c]=cr; capJ[c]=cj;
+      if (!access[c]) continue;
+      const i=c%W, j=(c/W)|0, street=this.street, left=i>0, right=i+1<W;
+      let nb=(left?street[c-1]:0)+(right?street[c+1]:0);
+      if(j>0)nb+=(left?street[c-W-1]:0)+street[c-W]+(right?street[c-W+1]:0);
+      if(j+1<this.H)nb+=(left?street[c+W-1]:0)+street[c+W]+(right?street[c+W+1]:0);
+      nb/=8;
+      const walk=ctx.cellWalk?.[c] ?? Infinity, nk=NK[c];
+      const near=live ? Math.max(r,b)>1.12 && field>.04 : walk<1125;
+      let seed=1;
+      if (nk>1.05 && (street[c] || nb>0 || near || this.nearArt?.[c])) {
+        nb=Math.max(nb,.5);
+        if(!street[c])seed=.8;
+      } else if (!street[c]) {
+        if (nb<.2 && !near && !this.nearArt?.[c]) continue;
+        seed=.35+(this.nearArt?.[c] ? .3 : 0);
       }
-      if (wR[c] > 0 || wJ[c] > 0) {
-        if (last[side] < 0) first[side] = c;
-        else link[last[side]] = c;
-        last[side] = c;
-        link[c] = -1;
+      const side=JS ? JS[c] : 0;
+      const a=ctx.zoneAccess ? ctx.zoneAccess[this.zoneOf(c)] : .3;
+      const outside=gb && (i<gb[0] || j<gb[1] || i>=gb[0]+gb[2] || j>=gb[1]+gb[3]);
+      const rnd=.6+.8*U.hash2(c,mi,this.seed+31);
+      const weight=(.3+nb)*rnd*seed*nk;
+      const useCommerce=live && (P===LU.COM || P===LU.MIX) ? ecom : 1;
+      // 新算法的区位倍率只应用一次，不额外叠加旧步行距离或换乘倍率。
+      const legacy=live || !PL ? 0 : walk<500 ? 1 : walk<850 ? .55 : walk<1125 ? .22 : 0;
+      if(cr>this.pop[c]) {
+        wR[c]=(cr-this.pop[c])*(.25+a)*weight*regP[k]*(outside?goP:1)*r*(1+1.6*legacy);
+        sR[side]+=wR[c];
+      }
+      if(cj>this.jobs[c]) {
+        wJ[c]=(cj-this.jobs[c])*(.2+1.2*a)*weight*regJ[k]*(outside?goJ:1)*b*useCommerce*(1+1.6*legacy);
+        sJ[side]+=wJ[c];
+      }
+      if(wR[c]>0 || wJ[c]>0) {
+        if(last[side]<0) first[side]=c;
+        else link[last[side]]=c;
+        last[side]=c; link[c]=-1;
       }
     }
-    // 旧城疏解（v4.1，CFG.growth.densCap / densOut）：居住人口超出「容量 × 年代系数」的格，每月迁出超出部分的 densOut，按增长权重分到别处（总量不变）
-    const dkM = densK(year), dOut = CFG.growth.densOut || 0;
-    if (dkM > 0 && dOut > 0) for (let c = 0; c < N; c++) {
-      if (!(capR[c] > 0)) continue;
-      const xp = this.pop[c] - capR[c] * dkM; if (xp <= 1) continue;
-      const v = xp * dOut; this.pop[c] -= v; dP += v; mv(c, v, 0);
-    }
-    let changedCount = 0;
-    const markChanged = c => { if (!seen[c]) { seen[c] = 1; changed[changedCount++] = c; } };
-    let hillChanged = false;
-    const add = (arr, cap, w, s, d, side) => {
-      if (d > 0 && s > 0) {
-        let left = d;
-        for (let pass = 0; pass < 2 && left > 1; pass++) {
-          const k = left / s; let used = 0, s2 = 0;
-          for (let c = first[side ?? 0]; c >= 0; c = link[c]) {
-            if (w[c] <= 0) continue;
-            const room = cap[c] - arr[c];
-            const inc = Math.min(room, w[c] * k, Math.max(60, cap[c] * 0.05));
-            if (inc > 0) { arr[c] += inc; used += inc; markChanged(c); }
-            if (cap[c] - arr[c] > 1) s2 += w[c]; else w[c] = 0;
+
+    if(N>=stride)yield;
+    // 自然增减与搬迁分开结算。后者只从确有去向的地块扣除，分配不完的部分留在原址。
+    // 在站区定向迁居时，不把已完成的自然增长再乘一次区位系数。
+    const distribute = (arr, cap, w, total, side, change, hills, multiplier, ledger, housing) => {
+      const base=first[side];
+      let moved=0, n=0, net=0, growthUsed=0;
+      const add = (amount, directed) => {
+        if (!(amount>0 && total>0)) return 0;
+        let left=amount, sum=total, plain=0, usedTotal=0;
+        if (ledger && !directed) {
+          for (let c=base;c>=0;c=link[c]) plain+=w[c]/(multiplier[c]||1);
+        }
+        for (let pass=0;pass<3 && left>.01 && sum>0;pass++) {
+          const scale=left/sum;
+          let used=0, more=0;
+          for (let c=base;c>=0;c=link[c]) {
+            if (!(w[c]>0)) continue;
+            const before=arr[c], room=cap[c]-before;
+            const inc=Math.min(room,w[c]*scale,Math.max(60,cap[c]*.05));
+            if (inc>0) {
+              arr[c]+=inc;
+              const actual=arr[c]-before;
+              used+=actual; mark(c);
+              if(ledger) ledger[c]+=actual;
+            }
+            if (cap[c]>arr[c]) more+=w[c];
           }
-          left -= used; s = s2;
-          if (s <= 0) break;
+          usedTotal+=used; left-=used; sum=more;
+          if (!(used>0)) break;
         }
-        return left;
-      } else if (d < 0) {
-        let tot2 = 0; for (let c = 0; c < N; c++) if (side == null || JS[c] === side) tot2 += arr[c];
-        const f = 1 + d / Math.max(1, tot2);
-        for (let c = 0; c < N; c++) if (side == null || JS[c] === side) arr[c] *= f;
-        return 0;
-      }
-      return d;
-    };
-    // 无路旧城区、山地超容量与离站迁居共用分配，容纳不下的迁居量留在原处。
-    const retreat = new Set();
-    for (let c = 0; c < N; c++) {
-      if (!access[c] && this.street[c] && this.urbanYear[c] > CFG.START.y && this.lu[c] !== LU.LANDMARK) retreat.add(c);
-    }
-    const distribute = (arr, cap, w, sum, growth, limits, churn, side) => {
-      let moveCount = 0, moved = 0;
-      for (let c = 0; c < N; c++) {
-        if ((side != null && JS[c] !== side) || arr[c] <= 0 || (cap[c] <= 0 && !retreat.has(c))) continue;
-        const excess = limits[c] < 1 ? Math.max(0, arr[c] - cap[c]) : 0;
-        let amount = excess > 1 ? Math.min(excess, excess * 0.04 + 1) : 0;
-        if (churn > 0 && this.street[c] && NK[c] <= 1.05 && ctx.cellWalk[c] >= 1125 && PL.field[c] <= 0.05 && arr[c] > 50) amount = Math.max(amount, arr[c] * churn);
-        if (retreat.has(c)) amount = Math.max(amount, Math.min(arr[c], arr[c] * 0.08 + 15));
-        if (amount <= 0) continue;
-        const before = arr[c]; arr[c] -= amount;
-        const actual = before - arr[c];
-        if (actual > 0) { moveCells[moveCount] = c; amounts[moveCount++] = actual; moved += actual; }
-      }
-      const left = add(arr, cap, w, sum, growth + moved, side);
-      const restore = moved ? U.clamp((left - Math.max(0, growth)) / moved, 0, 1) : 0;
-      for (let i = 0; i < moveCount; i++) {
-        const c = moveCells[i], amount = amounts[i];
-        arr[c] += restore * amount;
-        if (restore < 1) { this.dirty.add(c); hillChanged = true; }
-      }
-    };
-    const churnP = chM > 0.01 && NAC ? NAC.churnP * chM : 0, churnJ = chM > 0.01 && NAC ? NAC.churnJ * chM : 0;
-    if (SC) {
-      const next = CM.Juris.sideCurves(year + 1 / 12);
-      for (let side = 0; side < SC.length; side++) {
-        let pop = 0, jobs = 0;
-        for (let c = 0; c < N; c++) if (JS[c] === side) {
-          pop += this.pop[c]; jobs += this.jobs[c];
+        if (plain>0 && usedTotal>0) {
+          const factor=usedTotal/plain;
+          for (let c=base;c>=0;c=link[c]) ledger[c]-=factor*w[c]/(multiplier[c]||1);
         }
-        pop += mvP[side]; jobs += mvJ[side];
-        const now = SC[side].pop * boost, future = next[side].pop * boost;
-        const p = Math.max((future - now) * egp + 0.04 * (now - pop), -0.002 * pop);
-        const ratio = SC[side].pop > 0 ? SC[side].jobs / SC[side].pop : 0.5;
-        const j = Math.max((next[side].jobs * boost * ejf - jobs) * 0.12 + Math.max(0, p) * ratio * 0.3, -0.002 * jobs);
-        distribute(this.pop, capR, wR, sR[side], p + mvP[side], hills.homes, churnP, side);
-        distribute(this.jobs, capJ, wJ, sJ[side], j + mvJ[side], hills.jobs, churnJ, side);
+        return usedTotal;
+      };
+      const take = (c,amount) => {
+        if (!(amount>0)) return;
+        const before=arr[c]; arr[c]=Math.max(0,before-amount);
+        if (before>arr[c]) {
+          moveCells[n]=c; amounts[n++]=before-arr[c]; moved+=before-arr[c];
+        }
+      };
+      const settle = (accepted,directed) => {
+        const share=moved>0 ? Math.min(1,accepted/moved) : 0;
+        for (let i=0;i<n;i++) {
+          const c=moveCells[i], refund=amounts[i]*(1-share);
+          if (refund>0) arr[c]+=refund;
+          if (directed && ledger) ledger[c]-=amounts[i]*share;
+          if (share>0) {
+            revised=true;
+            if (!directed && hills[c]<1) this.dirty.add(c);
+          }
+        }
+        n=0; moved=0;
+      };
+      // 旧区疏解、历史阶段调整和无路地块退出。目的地不足不损失居民和岗位。
+      const regionRates=housing ? EF?.relocP : EF?.relocJ;
+      for(let c=0;c<N;c++) {
+        if ((JS && JS[c]!==side) || !(arr[c]>0)) continue;
+        const excess=arr[c]-cap[c];
+        let amount=regionRates ? arr[c]*(regionRates[this.region[c]] || 0) : 0;
+        if (cap[c]>0) {
+          if(housing && dk>0 && out>0) amount=Math.max(amount,(arr[c]-cap[c]*dk)*out);
+          if(hills[c]<1 && excess>1) amount=Math.max(amount,Math.min(excess,excess*.04+1));
+        }
+        if(!access[c] && this.street[c] && this.urbanYear[c]>CFG.START.y && this.lu[c]!==LU.LANDMARK) amount=Math.max(amount,arr[c]*.08+15);
+        take(c,amount);
       }
-    } else {
-      distribute(this.pop, capR, wR, sR[0], dP, hills.homes, churnP);
-      distribute(this.jobs, capJ, wJ, sJ[0], dJ, hills.jobs, churnJ);
+      if (change+moved>0) {
+        const placed=add(change+moved,false);
+        const accepted=Math.min(moved,placed-Math.min(0,change));
+        growthUsed=placed-accepted;
+        settle(accepted,false);
+      } else {
+        // 已迁出的份额优先抵扣自然减少，避免负增长时期仍由原地重复扣人。
+        const residual=change+moved;
+        growthUsed=change;
+        settle(moved,false);
+        if (residual<0) {
+          const factor=Math.max(0,1+residual/Math.max(1,(housing ? pop[side] : jobs[side])+change-residual));
+          for (let c=0;c<N;c++) if (!JS || JS[c]===side) arr[c]*=factor;
+          revised=true;
+        }
+      }
+      // 第一个新站也能带动内部迁移。按站区剩余空间、实际吸引力限速，避免小线网抽空远郊。
+      if (PL && (live || PL.M>.01) && total>0) {
+        const strength=live ? .4+.6*U.clamp(PL.M||0,0,1) : PL.M;
+        const rate=strength*(housing ? (CFG.newArea?.churnP ?? .0006)*1.4 : (CFG.newArea?.churnJ ?? .001)*1.25);
+        let wanted=0;
+        total=0;
+        for (let c=base;c>=0;c=link[c]) {
+          const extra=live ? Math.max(0,(multiplier[c]||1)-1) : PL.field[c];
+          const gap=cap[c]-arr[c];
+          const interest=Math.min(1.5,extra);
+          w[c]=gap>0 && interest>.015 && w[c]>0 ? gap*interest : 0;
+          total+=w[c];
+          // 约 3–6 年填充核心站区，近郊和外围更慢。新城有土地，也要有外部迁入来源。
+          wanted+=w[c]*(housing ? .014 : .017);
+        }
+        if (total>0 && rate>0) {
+          for (let c=0;c<N;c++) {
+            if ((JS && JS[c]!==side) || !this.street[c] || cap[c]<=0 || !access[c] || NK[c]>1.05 || arr[c]<=50) continue;
+            if (PL.field[c]>.015 || (PL.walk?.[c]??ctx.cellWalk?.[c]??Infinity)<1125) continue;
+            const movedShare=live ? Math.min(1,(arr[c]-50)/Math.max(1,cap[c]*.35)) : 1;
+            take(c,arr[c]*rate*movedShare);
+          }
+          net=add(Math.min(wanted,moved),true);
+          settle(net,true);
+        }
+      }
+      return [growthUsed,net];
+    };
+    let dp=0,dj=0,mp=0,mj=0;
+    for(let k=0;k<sides;k++) {
+      const a=distribute(this.pop,capR,wR,sR[k],k,dP[k],homes,PL?.res,ledPop,true);
+      const b=distribute(this.jobs,capJ,wJ,sJ[k],k,dJ[k],business,PL?.job,ledJobs,false);
+      dp+=a[0]; dj+=b[0]; mp+=a[1]; mj+=b[1];
     }
-    const projectCells = CM.SimPlan?.grow(this, year, capR, capJ, access);
-    if (projectCells) for (const c of projectCells) markChanged(c);
-    for (let c = 0; c < N; c++) {
-      if (hills.jobs[c] >= 1 || capR[c] <= 0) continue;
-      if (this.bh[c] > hillHeightCap(this.lu[c], hills.homes[c], hills.jobs[c]) + 0.001) {
-        this.bh[c] = this.heightFor(c, year); this.dirty.add(c); hillChanged = true;
+    this.churn=mp+mj>0 ? {pop:mp,jobs:mj} : null;
+    const projects=this.simPlan && CM.SimPlan?.grow(this,year,capR,capJ,access);
+    if (projects) for(const c of projects)mark(c);
+    let newUrban=0, streetsChanged=false;
+    const sites=this.sites || (this.sites=new Map());
+    for(const [c,m0] of sites) if(mi-m0>24) sites.delete(c);
+    for(const c of retreat) {
+      if(this.pop[c]+this.jobs[c]<120) {
+        this.street[c]=0; this.urbanYear[c]=0;
+        if(this.lu[c]!==LU.WATER && this.lu[c]!==LU.PARK && this.lu[c]!==LU.HILL && this.lu[c]!==LU.AIRPORT) this.lu[c]=LU.RURAL;
+        sites.delete(c); streetsChanged=true;
       }
-    }
-    let newUrban = 0, streetsChanged = false;
-    // 工地（只用于画面上的塔吊，不参与模拟、不存档）：新城市化或明显加高的街区，记录开工月份
-    const sites = this.sites || (this.sites = new Map());
-    for (const [c, m0] of sites) if (mi - m0 > 24) sites.delete(c);
-    for (const c of retreat) {
-      const p = this.pop[c] + this.jobs[c];
-      if (p < 120) {
-        this.street[c] = 0; this.urbanYear[c] = 0;
-        if (this.lu[c] !== LU.WATER && this.lu[c] !== LU.HILL && this.lu[c] !== LU.PARK && this.lu[c] !== LU.AIRPORT) this.lu[c] = LU.RURAL;
-        sites.delete(c); streetsChanged = true;
-      }
-      const height = this.heightFor(c, year);
-      if (this.bh[c] > height * 1.15 + 1) this.bh[c] = height;
+      const h=this.heightFor(c,year);
+      if(this.bh[c]>h*1.15+1)this.bh[c]=h;
       this.dirty.add(c);
     }
-    for (let i = 0; i < changedCount; i++) {
-      const c = changed[i];
-      if (!this.street[c] && access[c] && this.pop[c] + this.jobs[c] > 160) {
-        this.street[c] = 1; this.urbanYear[c] = Math.floor(year);
-        if (this.lu[c] === LU.RURAL) this.lu[c] = this.plan[c] === LU.PARK ? LU.RES : this.plan[c];
-        newUrban++; streetsChanged = true; this.dirty.add(c); sites.set(c, mi);
+    for(let c=0;c<N;c++) {
+      if (business[c]>=1 || capR[c]<=0) continue;
+      const hm=this.heightFor(c,year);
+      if(this.bh[c]>hm*1.15+1) { this.bh[c]=hm; this.dirty.add(c); revised=true; }
+    }
+    for(let i=0;i<count;i++) {
+      const c=changed[i];
+      const led=live && (ledPop[c]>0 || ledJobs[c]>0) && PL.field[c]>.045;
+      if (!this.street[c] && access[c] && this.pop[c]+this.jobs[c]>(led?125:160)) {
+        this.street[c]=1; this.urbanYear[c]=Math.floor(year);
+        if(this.lu[c]===LU.RURAL) this.lu[c]=this.plan[c];
+        newUrban++; streetsChanged=true; this.dirty.add(c); sites.set(c,mi);
       }
-      const nh = this.heightFor(c, year);
-      if (nh > this.bh[c] * 1.12 + 1) { if (nh - this.bh[c] >= 6) sites.set(c, mi); this.bh[c] = nh; this.dirty.add(c); }
+      const nh=this.heightFor(c,year), old=this.bh[c];
+      // 已建成街区按实际累积楼高增量改造，约每三处小型加建显示一处施工；同格至少间隔两年。
+      const rise=nh-old;
+      if (rise>(led ? Math.max(1.3,old*.045) : old*.12+1)) {
+        const rebuild=rise>=6 || (led && U.hash2(c,26,this.seed)<.33);
+        if(this.street[c] && rebuild && !sites.has(c)) sites.set(c,mi);
+        this.bh[c]=nh; this.dirty.add(c);
+      }
     }
     this.openGrowRoads(Math.floor(year));
-    if (streetsChanged) { this.updateStreets(); }
-    if (changedCount || hillChanged || streetsChanged) this.version++;
-    return { dPop: dP, dJobs: dJ, newUrban: newUrban, streetsChanged: streetsChanged };
+    if (streetsChanged && !ctx.deferStreets) this.updateStreets();
+    if (count || revised || streetsChanged) this.version++;
+    return { dPop:dp, dJobs:dj, newUrban, streetsChanged, ledPop, ledJobs };
   };
+
   // 新区开发（v3.4，CFG.newArea）：规划为新市镇或中心的片区、填海形成的土地（按填海项分组），各组「已有人口岗位 ÷ 可容纳量」不到 full 时
   // 算开发中，组内各格的增长倍率 1 + boost ×（1 − 开发度 ÷ full）；可容纳量按用地规划估算（与 growMonth 相同的容量表，不含线网加成）。
   // v3.5：只算有真实道路通达的土地（roadAccess；没有道路的山地、湿地不算可容纳量，也不加速）；码头、机场、工业岛等设施填海（reclaim 项

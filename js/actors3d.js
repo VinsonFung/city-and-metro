@@ -102,9 +102,9 @@
     if(N)for(const z of [-w*.3,w*.3]){this.part('car-headlights',e,l/2+.025,h*.36,z,.05,.14,.28,0xffedb6,this.box,this.light);this.part('car-taillights',e,-l/2-.025,h*.36,z,.05,.12,.25,0xff5749,this.box,this.light);}this.counts.cars++;
   }
   // 两端沿同一轨道截面取样，避免弯道、坡道、岛式站台与并排线路上车体浮空或错轨。
-  railCar(R,Cc,rt,fm,dir,q,blend,under,a,b){
+  railCar(R,Cc,rt,fm,dir,q,blend,under,a,b,tr){
     const sample=CM.RailView.sample;
-    if(!sample(Cc,rt,q.d0,dir,fm,a)||!sample(Cc,rt,q.d1,dir,fm,b))return 0;
+    if(!sample(Cc,rt,q.d0,dir,fm,a,tr)||!sample(Cc,rt,q.d1,dir,fm,b,tr))return 0;
     const dx=a.x-b.x,dz=a.y-b.y,len=Math.hypot(dx,dz);
     if(len<1e-6)return 0;
     const bearing=Math.atan2(dz,dx),delta=bearing-q.a;
@@ -126,8 +126,9 @@
     // 地铁实体模型（v3.2）：推近时列车从「看得清的放大尺寸」回到接近真实（约 1.6 倍 → 最近约 1.1 倍），两个方向分别跑在桥面的两条轨道上
     const sF=this.V.metro?this.V.metro.factor(R):0,zm=R.cam.zoom,cap=U.lerp(28,U.lerp(1.6,1,U.smooth(U.clamp((zm-150)/170,0,1))),sF);
     const a={},b={};
-    const list=R.follow?[R.follow,...A.trains.filter(t=>t!==R.follow)]:A.trains;
-    for(const tr of list){if(!tr.g||tr.drawn!==R.frame||tr.alpha<.08||budget<=0)continue;const rt=tr.g.rt;A.trainPos(tr,pos);U.posAt(rt.pts,rt.cum,pos.d,q);A.trainSpan(tr,pos,span);
+    for(let ti=R.follow?-1:0;ti<A.trains.length;ti++){
+      const tr=ti<0?R.follow:A.trains[ti];if(ti>=0&&tr===R.follow)continue;
+      if(!tr.g||tr.drawn!==R.frame||tr.alpha<.08||budget<=0)continue;const rt=tr.g.rt;A.trainPos(tr,pos);U.posAt(rt.pts,rt.cum,pos.d,q);A.trainSpan(tr,pos,span);
       const phase=tr.animation||A.phase(tr,{}),L=tr.g.legs[tr.leg],lf=L?A.trainLoad(tr):0,look=A.trainLook(tr,R,lf),color=look.color;
       // 细节按这列车所在位置的实际比例（每格像素）：远处的车只画车身，近处才有色带、车窗与车门
       const lz=this.pixelsPerMetre(R,q.x,0,q.y)*C,far=lz<9,detail=lz>=80&&tierOk;
@@ -140,11 +141,11 @@
       if (phase.door>0 && L && Cc) {
         const stop=L.k+Number(!!L.rev === (phase.state==='hold'));
         const st=Cc.stations[rt.stIdx[stop%rt.stIdx.length]];
-        doorSide=CM.Metro.doorSide(st,rt.lineId);
+        doorSide=CM.Metro.doorSide(st,rt.lineId)*CM.RailView.turnDoor(Cc,rt,tr);
       }
       for(let k=0;k<count&&budget-->0;k++){
         A.trainCar(tr,k,count,span,q);
-        const grade=form?this.railCar(R,Cc,rt,form,span.dir,q,sF,under,a,b):0;
+        const grade=form?this.railCar(R,Cc,rt,form,span.dir,q,sF,under,a,b,tr):0;
         const raw=q.h,ang=q.a,co=Math.cos(ang),si=Math.sin(ang),off=.014*(1-sF);
         const x=q.x-si*off,z=q.y+co*off;
         let h=raw<0?raw*under*R.underDepth:raw;
@@ -290,8 +291,8 @@
   // 地下车站里的人（v3.4，地下视图）：站台上候车的人按这一小时的进站与换乘客流，进出站的人沿「地面出入口 → 通道 → 站厅 → 扶梯 → 站台」走，
   // 换乘站另有在两条线的站台之间经站厅换乘的人。只是代表性的人数（不逐人模拟），位置与 metro3d.js 的地下车站模型一致；暂停时静止
   underStations(C,R){let m=this._ust;if(m&&m.C===C&&m.ver===R.game.fleet?.ver)return m.list;const list=[],Rn=CM.Renderer;
-    if(Rn&&Rn.platformsOf&&C&&C.net)C.stations.forEach((s,k)=>{if(s.v)return;const plats=[];for(const p of Rn.platformsOf(C.net,s,Array.from(C.stationLines[k]||[]))){if(p.t!=='underground')continue;const ca=Math.cos(p.a),sa=Math.sin(p.a),off=p.off||0,al=p.al||0,tier=CM.Metro.platformTier(C.tiers,s,p.lid);const fm=R.lineFormOf(p.lid,C.net),ly=CM.Metro.platLayout(p.mate?'shared':CM.Metro.platForm(s),fm?.id,fm?.tc,true);
-      plats.push({ly,ca,sa,cx:s.x+ca*al-sa*off,cz:s.y+sa*al+ca*off,lead:p.lead,len:CM.Metro.platHalfOf(s,fm),tier});}if(plats.length){plats.sort((a,b)=>a.tier-b.tier);list.push({k,s,plats});}});
+    if(Rn&&Rn.platformsOf&&C&&C.net)C.stations.forEach((s,k)=>{if(s.v)return;const plats=[];for(const p of Rn.platformsOf(C.net,s,Array.from(C.stationLines[k]||[]))){if(p.t!=='underground')continue;const ca=Math.cos(p.a),sa=Math.sin(p.a),off=p.off||0,al=p.al||0,tier=CM.Metro.platformTier(C.tiers,s,p.lid);const fm=R.lineFormOf(p.lid,C.net),ly=CM.Metro.platLayout(p.mate?'shared':CM.StationDesign?.track(s,p.lid)==='passing'?'passing':CM.Metro.platForm(s,p.lid),fm?.id,fm?.tc,true,CM.StationDesign?.width(s,p.lid));
+      plats.push({ly,ca,sa,cx:s.x+ca*al-sa*off,cz:s.y+sa*al+ca*off,lead:p.lead,len:CM.Metro.platHalfOf(s,fm,p.lid),tier});}if(plats.length){plats.sort((a,b)=>a.tier-b.tier);list.push({k,s,plats});}});
     this._ust={C,list,ver:R.game.fleet?.ver};return list;}
   underPeople(R,A,info){
     const g=R.game,model=g&&g.model,net=model&&model.net,C=net&&net.C,W=A.W;if(!C||!W||R.cam.zoom<36||!model.stFlowAt)return;
@@ -306,7 +307,28 @@
       const k=st.k,fin=model.stFlowAt(k,W,'stIn'),fout=model.stFlowAt(k,W,'stOut'),fx=model.stFlowAt(k,W,'stXfer'),P0=st.plats[0],nP=st.plats.length,CON=hh+TO('underground',P0.tier||0)+5.4*MH,PL=PLof(P0);   // 换乘分层（v3.4）：站厅在最浅一层之上
       // 站台候车：每座站台两侧，人数按进站与换乘客流
       for(let pi=0;pi<nP;pi++){const P=st.plats[pi],nW=Math.min(16,Math.round((fin+fx*.6)/420/nP));
-        for(let j=0;j<nW;j++){const sd=U.hash2(k*7+pi,j,3)<.5?-1:1,al=(U.hash2(k*7+pi,j,4)-.5)*1.7*P.len,off=P.ly.inner?sd*(P.ly.plats[1][0]+(U.hash2(k*7+pi,j,5)-.5)*P.ly.plats[1][1]*1.3)/CELL:sd*(.022+U.hash2(k*7+pi,j,5)*.012),p=W3(P,al,off);put(p[0],p[1],PLof(P),Math.atan2(P.sa,P.ca)-sd*Math.PI/2+(U.hash2(k,j,6)-.5)*.6,pal[(U.hash2(k*3+pi,j,7)*pal.length)|0],0);}}
+        for(let j=0;j<nW;j++){const sd=U.hash2(k*7+pi,j,3)<.5?-1:1,al=(U.hash2(k*7+pi,j,4)-.5)*1.7*P.len,slot=P.ly.plats[(j+pi)%P.ly.plats.length],off=(slot[0]+(U.hash2(k*7+pi,j,5)-.5)*slot[1]*1.4)/CELL,p=W3(P,al,off);put(p[0],p[1],PLof(P),Math.atan2(P.sa,P.ca)-sd*Math.PI/2+(U.hash2(k,j,6)-.5)*.6,pal[(U.hash2(k*3+pi,j,7)*pal.length)|0],0);}}
+      if(s.design && CM.StationFlow?.preview && CM.Metro3D?.deckHeight){
+        // 客流路径与设计器共用求解结果，渲染缓存隶属于当次编译的线网。
+        const stamp=Math.floor(g.clock.minute/60)+24*(g.clock.d+32*g.ym());
+        if(st.stamp!==stamp||st.daily!==model.daily){
+          const plan=CM.StationFlow.preview(g,s.id,s.design,'live');
+          st.stamp=stamp;st.daily=model.daily;
+          st.walks=(plan && !plan.simulated ? plan.animation || plan.paths || [] : []).filter(p=>p.flow>0 && p.points.length>1 && p.points.some(a=>a.floor<0)).map(p=>{
+            const pts=p.points.map(a=>[s.x+a.x/CELL,s.y+a.y/CELL,CM.Metro3D.deckHeight(a.floor)]);
+            return {pts,n:Math.min(8,Math.ceil(p.flow/550)),len:along(pts,0)[4]||.3};
+          });
+        }
+        let left=28;
+        for(const path of st.walks){
+          for(let j=0;j<path.n && left>0;j++,left--){
+            const period=(vt*1.3/CELL)/path.len, u=(period+U.hash2(k,j,32)+left*.13)%1, p=along(path.pts,u);
+            if(p[2]<0)put(p[0],p[1],p[2],p[3],pal[(left+j)%pal.length],vt*6+j);
+          }
+          if(!left)break;
+        }
+        continue;
+      }
       // 进出站：出入口 → 通道 → 站厅 → 扶梯 → 站台（出站反过来）
       const nF=Math.min(16,Math.round((fin+fout)/520)),P=P0,len=P.len;
       if(P.lead)for(let j=0;j<nF;j++){
@@ -333,7 +355,7 @@
         const L0=along(pts,0)[4]||.3,u=((vt*1.3/CELL)/L0+U.hash2(k,j,29))%1,p=along(pts,u);put(p[0],p[1],p[2],p[3],pal[(U.hash2(k,j,30)*pal.length)|0],vt*6+j);}}
     }
   }
-  dispose(){this.reset();for(const p of this.pools.values()){p.mesh.dispose();p.geo.dispose();}for(const g of [this.box,this.sphere,this.wheel,this.metroGeo,this.boiler,this.post])g.dispose();for(const m of [this.body,this.dark,this.light,this.glow])m.dispose();this.group.removeFromParent();this.group.clear();this.underground?.clear();this.pools.clear();this.surfaceGrid=null;this.surfaceGeometry=null;this.surfaceModels=null;this.surfaceCity=null;}
+  dispose(){this._ust=null;this.reset();for(const p of this.pools.values()){p.mesh.dispose();p.geo.dispose();}for(const g of [this.box,this.sphere,this.wheel,this.metroGeo,this.boiler,this.post])g.dispose();for(const m of [this.body,this.dark,this.light,this.glow])m.dispose();this.group.removeFromParent();this.group.clear();this.underground?.clear();this.pools.clear();this.surfaceGrid=null;this.surfaceGeometry=null;this.surfaceModels=null;this.surfaceCity=null;}
  }
  CM.Actors3D=Actors3D;
 })(window.CM);

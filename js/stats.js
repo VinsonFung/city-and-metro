@@ -25,10 +25,10 @@
       coverage: d.coverage || 0, stations: g.compiled.stations.length, crowd: d.crowdShare || 0,
     };
   }
-  function timeline(g) {
+  function timeline(g, whole) {
     let H = g.history.slice();
     H.push(liveRec(g));
-    if (range !== 'all') H = H.slice(-(+range) - 1);
+    if (!whole && range !== 'all') H = H.slice(-(+range) - 1);
     return H;
   }
   function recLabel(r) { return r.live ? '当前 · ' + r.y + '年' + r.m + '月' + r.d + '日' : r.y + '年' + r.m + '月'; }
@@ -323,7 +323,7 @@
 
   function pageFinance(g, el) {
     const P = pal(), E = g.econ;
-    const H = timeline(g);
+    const H = timeline(g, true);
     let rows = E.ledger.map(function (r) { return { lab: r.y + '年' + r.m + '月', x: (r.y % 100 < 10 ? '0' : '') + r.y % 100 + '.' + r.m, r: r }; });
     if (E.ledger.length > 36) {
       const by = new Map();
@@ -348,7 +348,7 @@
       if (C && sd) C.stations.forEach(function (s, k) {
         const st = g.net.stations[s.id]; if (!st || !st.tod || k >= sd.inn.length) return;
         const flow = sd.inn[k] + sd.out[k] + sd.xfer[k], hub = CM.Metro.isXfer(C, k);
-        dev.push({ name: st.name, lv: st.tod, flow: flow, hub: hub, month: (T.stationDaily(st.tod, flow, hub, g.clock.y, g) - T.stationCost(st.tod, g.clock.y, st.size, hub)) * 30.4 });
+        dev.push({ name: st.name, lv: st.tod, flow: flow, hub: hub, month: (T.stationDaily(st.tod, flow, hub, g.clock.y, g,st) - T.stationCost(st.tod, g.clock.y, st.size, hub)) * 30.4 });
       });
       dev.sort(function (a, b) { return b.month - a.month; });
       const L12 = E.ledger.slice(-12), sum = function (k) { return L12.reduce(function (a, r) { return a + (r[k] || 0); }, 0); };
@@ -731,6 +731,7 @@
     }
     const b = tabBtns[tab];
     if (!b || !b.offsetWidth) return;
+    b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (instant) tabInd.style.transition = 'none';
     tabInd.style.width = b.offsetWidth + 'px'; tabInd.style.transform = 'translateX(' + b.offsetLeft + 'px)';
     tabInd.classList.add('ready');
@@ -741,6 +742,19 @@
     charts = [];
     if (!PAGES[tab]) tab = 'overview';
     const page = h('div', { class: 'stats-page' + (swap ? ' swap-in' : '') });
+    // 只改变历史趋势图。当前线站排行和年度收支保持原来的统计口径。
+    if (tab === 'overview' || tab === 'traffic') {
+      const en = CM.I18n?.get() === 'en';
+      const period = h('div', { class: 'seg-ctl sm', role: 'group', 'aria-label': en ? 'Trend period' : '趋势范围' });
+      for (const [k, title] of [['12', en ? '1 year' : '近 1 年'], ['36', en ? '3 years' : '近 3 年'], ['60', en ? '5 years' : '近 5 年'], ['all', en ? 'All' : '全部']]) {
+        period.appendChild(h('button', { class: k === range ? 'on' : '', 'aria-pressed': String(k === range), onclick: () => {
+          if (range === k) return;
+          range = k; renderBody(g, false, true);
+          body.querySelector('.ws-period .on')?.focus({ preventScroll: true });
+        } }, title));
+      }
+      page.appendChild(h('div', { class: 'ws-period' }, h('b', null, CM.icon('trend', 16), en ? 'Trend' : '历史趋势'), period));
+    }
     PAGES[tab](g, page);
     page.appendChild(h('div', { class: 'tiny muted stats-note' }, NOTES[tab] || NOTES._));
     const st = keepScroll ? body.scrollTop : 0;

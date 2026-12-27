@@ -1,0 +1,83 @@
+/* 左下角图层与可收起的图例 */
+.cm-layers-open #legendCard { display:none; pointer-events:none }
+#legendCard[data-layer] .lc-head {transition-property:none}
+#layerPanel button:not(.lp-btn),#legendCard button[class^="ly-"] {
+  display:flex; align-items:center; justify-content:center; gap:7px; cursor:pointer; min-width:0;
+  border:0; border-radius:10px; padding:0; background:transparent; font-weight:600;
+  line-height:1.32; transition:color .14s,background .14s; color:var(--text); touch-action:manipulation
+}
+#layerPanel button:focus-visible,#legendCard button[class^="ly-"]:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+#legendCard .ly-reset {padding:8px 9px;color:var(--accent);font-size:12px}
+#legendCard .ly-save {padding:8px 11px;min-height:36px;width:100%;margin-top:9px}
+.ly-select {display:flex;align-items:center;gap:8px;margin:5px 0;font-size:12px;color:var(--muted);font-weight:600;min-height:34px}
+.ly-select select {min-width:0;flex:1;padding:6px 8px;border:1px solid var(--line-strong);border-radius:9px;background:var(--surface-2);color:var(--text);font-size:13px}
+.ly-note {font-size:12px;line-height:1.55;font-weight:400;color:var(--muted);margin:7px 0;overflow-wrap:anywhere}
+.ly-stats {display:grid;gap:4px;padding:10px;border-radius:10px;background:var(--surface-2);font-size:12px;margin:2px 0 9px}
+.ly-stats>div:not(.ly-note) {display:flex;justify-content:space-between;gap:8px;color:var(--muted)}
+.ly-stats strong {text-align:right;font-weight:600;color:var(--text)}
+.ly-stats .ly-note {margin:0}
+.ly-key {display:grid;grid-template-columns:1fr 1fr;gap:3px 9px;margin-top:5px}
+.ly-key .li {min-width:0;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.ly-key .dot {flex:none}
+#legendCard[data-layer] {width:286px;max-width:calc(100vw / var(--uiz,1) - 90px);border-radius:16px}
+#legendCard[data-layer] .lc-head {padding:4px 6px;gap:2px;flex:none}
+#legendCard .ly-fold {flex:1;justify-content:flex-start;text-align:left;min-height:38px}
+#legendCard .ly-fold>.ico {transform:rotate(180deg)}
+#legendCard .ly-label {min-width:0;flex:1;font-size:14px}
+.ly-label b {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:650}
+.ly-label i {display:none;max-width:118px;height:4px;border-radius:4px;margin-top:4px}
+#legendCard .lc-badge {width:30px;height:30px;border-radius:10px;margin:0 2px;flex:none}
+#legendCard .lc-head .iconbtn {width:34px;height:34px;flex:none}
+#legendCard[data-layer] .lc-body {min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:1px 12px 12px;scrollbar-width:thin}
+#legendCard.ly-closed .lc-body {display:none}
+#legendCard.ly-closed .ly-fold>.ico {transform:none}
+#legendCard.ly-closed .ly-label i {display:block}
+#legendCard.ly-closed {width:232px}
+@media (hover:hover) {
+  #layerPanel button:not(.lp-btn):hover:not(:disabled),#legendCard button[class^="ly-"]:hover {background:var(--accent-soft);color:var(--accent)}
+}
+:root.map-compact #legendCard[data-layer] {z-index:12}
+:root.map-compact #legendCard .lc-head .iconbtn {width:42px;height:42px}
+:root.map-compact #legendCard .ly-select select {min-height:39px}
+:root.map-compact #legendCard .ly-fold {min-height:42px}
+:root.map-compact #legendCard.ly-closed .lc-head {padding:1px 4px}
+:root.map-compact #legendCard .seg-ctl {flex-wrap:wrap}
+:root.map-compact #legendCard .seg-ctl button {min-height:34px}
+:root.map-compact body.has-coach #legendCard {visibility:hidden}
+.cm-layers-open .pausechip {visibility:hidden}
+#legendCard[data-layer] .lc-body .ly-save {background:var(--accent-soft);color:var(--accent)}
+:root.map-compact.cm-map-detail #app:has(#rightPanel:is([data-stage="1"],[data-stage="2"]):not(.closed)) #legendCard, :root.map-compact:is(.map-popover,.map-options) #legendCard {display:none}
+:root.map-compact #layerPanel:not(.hidden) {zoom:1;font-size:13px;animation:none}
+:root.map-compact #legendCard[data-layer] {zoom:1;left:calc(var(--map-x,0px) + 8px);top:var(--mobile-hud-bottom,80px);width:min(302px,calc(var(--map-w,100vw) - 16px));max-width:calc(var(--map-w,100vw) - 16px);max-height:min(53dvh,calc(var(--mobile-controls-top,85dvh) - var(--mobile-hud-bottom,90px) - 8px))}
+:root.map-compact #legendCard.ly-closed {width:230px}
+:root.map-compact.map-landscape #legendCard[data-layer] {max-height:calc(var(--mobile-controls-top,85dvh) - var(--mobile-hud-bottom,90px) - 8px)}
+:root.map-compact #legendCard .ly-stats {font-size:13px}
+:root.map-compact #legendCard .ly-note {font-size:12px}
+/* 原图层坞。保持四列和原图标色，窄横屏只允许内部滚动。 */
+#layerPanel[data-tab="quick"]:not(.hidden) {
+  align-items:stretch; padding:5px; gap:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:none;transition-property:opacity;
+  border-radius:14px; box-sizing:border-box; z-index:32; touch-action:pan-y
+}
+#layerPanel[data-tab="quick"] .lp-row {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;flex:none}
+#layerPanel[data-tab="quick"] .lp-sep {width:auto;margin:4px 3px;flex:none;height:1px}
+#layerPanel[data-tab="quick"] .lp-btn {width:100%;height:38px;padding:0}
+#layerPanel[data-tab="quick"] .ly-more {font-size:12px;min-height:29px;color:var(--muted);margin-top:3px}
+:root.map-compact #layerPanel[data-tab="quick"] .lp-btn {height:43px}
+:root.map-compact #layerPanel[data-tab="quick"] .ly-more {min-height:34px}
+:root.map-compact.map-short #layerPanel[data-tab="quick"] .lp-btn {height:37px}
+:root.map-compact.map-short #layerPanel[data-tab="quick"] .lp-sep {margin-block:2px}
+:root.map-compact.map-short #layerPanel[data-tab="quick"] .ly-more {min-height:30px}
+:root.map-compact #layerPanel[data-tab="quick"]:not(.hidden) {animation:lpIn .16s var(--ease) both}
+#layerPanel[data-tab="quick"].lp-more .lp-row {grid-template-columns:repeat(2,minmax(0,1fr))}
+#layerPanel[data-tab="quick"].lp-more .lp-btn {display:flex;align-items:center;justify-content:center;font-size:13px;gap:5px;font-weight:600;min-width:0}
+#layerPanel[data-tab="quick"].lp-more .lp-btn .ico {width:17px;height:17px}
+.cm-layers-open #app #dock {visibility:visible}
+:root.map-compact.cm-legend-expanded:not(.cm-layers-open) #app #dock:not(.hidden) {visibility:hidden}
+:root.map-compact.map-landscape.cm-legend-expanded:not(.cm-layers-open) #app #dock:not(.hidden) {visibility:visible}
+:root.map-compact.map-landscape.cm-legend-expanded #legendCard[data-layer] {left:calc(var(--map-x,0px) + 62px)}
+/* 临时通知随图例避让，切换和滚动时不跨过筛选控件。 */
+:root.cm-layer-active #app #feed, :root.cm-layers-open #app #feed {transition-property:opacity}
+:root.cm-legend-expanded #app #legendCard:not(.hidden), :root.cm-layers-open #app #layerPanel:not(.hidden) {z-index:41}
+:root.map-compact.map-narrow:lang(en) #app #toolbar > .tbtn .lb {font-size:10px;white-space:normal;line-height:1.1}
+:root.map-compact.cm-legend-expanded:not(.cm-map-detail) #app #legendCard:not(.hidden) {max-height:min(53dvh,calc(var(--map-space,70dvh) - 4px))}
+:root.map-compact.cm-legend-expanded.map-landscape:not(.cm-map-detail) #app #legendCard:not(.hidden) {max-height:calc(var(--map-space,70dvh) - 4px)}

@@ -11,7 +11,7 @@ for (const [,src] of (await readFile(new URL('index.html',root),'utf8')).matchAl
 }
 const C = context.CM, M = C.Metro;
 assert.ok(parseFloat(C.CFG.GAME_VERSION)>=2.4); assert.ok(C.CFG.RULES_REVISION>=5);
-assert.equal(C.MAP_ORDER.length,23); assert.equal(C.MAPS.bj.cfg.W,276); assert.equal(C.MAPS.bj.cfg.H,342);
+assert.equal(C.MAP_ORDER.length,24); assert.equal(C.MAPS.bj.cfg.W,276); assert.equal(C.MAPS.bj.cfg.H,396);
 assert.ok(C.MAPS.bj.data.initialNetwork);
 if (!process.argv.includes('--tasks-only')) {
 C.useMap('bj');
@@ -51,7 +51,7 @@ const g = C.Game.create({mode:'free',tutorial:true,seed:20000101});
 g.econ.fare = {mode:'flat',flat:10};
 const tasks = new C.Tasks(), t = { id:'fare-gate-test',kind:'dyn',type:'zoneCong',metric:'carShare',zone:0,start:.8,target:.6,sustain:3,streak:0,samples:[],fare0:10,title:'Test',desc:'Goal',issuedAt:[2000,1],deadline:[2002,1],reward:0 };
 tasks.active = [t]; tasks.nextDyn = g.ym()+100; tasks.offerMonthly = () => [];
-g.tasks = tasks; g.model.zoneTraffic = () => ({carShare:.5}); g.model.trafficReady = () => true; g.model.trafficVerified = () => true;
+g.tasks = tasks; g.model.zoneTraffic = () => ({trips:100, metro:20, carShare:.5}); g.model.trafficReady = () => true; g.model.trafficVerified = () => true;
 const plain = tasks.evaluate(t,g); assert.equal(plain.ok,true);
 g.econ.fare = {mode:'flat',flat:0};
 assert.equal(tasks.evaluate(t,g).cheap,true); assert.equal(tasks.evaluate(t,g).ok,false);
@@ -68,30 +68,27 @@ tasks.active = [legacy]; g.clock.m = 5; tasks.monthly(g); assert.equal(legacy.fa
 assert.equal(C.Tasks.netDist({compiled:{stations:[{x:0,y:0},{x:20,y:20}],serviced:[false,true]}},20,16),4);
 console.log('PASS task fare gating, finite empty averages, verified congestion, old-task defaults and operating-station distance');
 
-// Keep one eligible candidate at a time so the generated objective itself,
-// rather than the implementation constants, is checked deterministically.
-const oldServable=C.Tasks.facServable,oldShare=C.Tasks.facShareOf,oldGoals=C.Eras.goals;
-try {
-  C.Tasks.facServable=()=>true; C.Tasks.facShareOf=()=>({share:.02,vol:10000}); C.Eras.goals=()=>[];
-  const facility={id:'fixture-fac',name:'测试设施',t:'rail',T:{hub:true},x:20,y:0,r:1,lmK:-1};
-  const fixture={clock:{y:2000,m:1},econ:{mode:'free',costIndex:()=>1,fare:{mode:'flat',flat:10}},city:{landFrac:[1],region:[0],regions:[{scenic:false}],cellAt:()=>0,cellLocked:()=>false},compiled:{stations:[{id:'edge',name:'线网端点',x:0,y:0,size:'M'}],serviced:[true]},model:{Z:0,net:{acc:null},daily:{metro:0,metroShare:.1},trafficReady:()=>true,facDaily:{},fn:{list:[facility]}},zoneCong:()=>1.5,zoneName:()=> '测试片区'};
-  fixture.ym = () => C.U.ymIndex(fixture.clock.y, fixture.clock.m);
-  fixture.compiled.segs = [{ g: { lenM: 20000 } }];
-  Object.assign(fixture.city, { W: 24, H: 1, pop: new Float32Array(24).fill(1000), jobs: new Float32Array(24) });
-  const generate = () => {
-    const tasks = new C.Tasks();
-    tasks.startYM = fixture.ym() - C.Tasks.PACE.rampYears * 12;
-    return tasks.generate(fixture);
-  };
-  let generated=generate();
-  assert.equal(generated.type,'connect'); assert.equal(generated.anchors.length,2); assert.equal(generated.anchors[1].name,'线网端点');
-  facility.x=10; generated=generate(); assert.equal(generated.type,'facShare'); assert.equal(generated.target,.05); assert.equal(generated.fare0,10);
-  facility.x=4; generated=generate(); assert.equal(generated.target,.07);
-  Object.assign(fixture.model,{Z:1,facDaily:null,fn:null,zPop:[5000],zJobs:[0],zCx:[4],zCy:[0],zoneCells:[[0]],zoneTraffic:()=>({carShare:.8,trips:1000}),zoneOpportunity:()=>100});
-  generated=generate(); assert.equal(generated.type,'zoneCong'); assert.ok(generated.start-generated.target>=.005 && generated.start-generated.target<=.018); assert.equal(generated.fare0,10);
-  fixture.model.zCx=[20]; assert.equal(generate(),null,'Distant congestion targets should not be issued');
-} finally { C.Tasks.facServable=oldServable; C.Tasks.facShareOf=oldShare; C.Eras.goals=oldGoals; }
-console.log('PASS generated remote connections, medium/near facility goals and nearby congestion targets');
+// Unfinished v2.4 targets are migrated once. New demand cards use the
+// observed shift potential and must not be issued for disabled games.
+const migrated = (type, target, start, extra = {}) => {
+  const row = {type, target, start, ...extra, kind:'dyn', issuedAt:[1999,1], deadline:[2001,1]};
+  const city = {...g, tutorial:false};
+  C.Tasks.adjustGoal(row, city, true);
+  const first = JSON.stringify(row);
+  C.Tasks.adjustGoal(row, city, true);
+  assert.equal(JSON.stringify(row), first);
+  return row;
+};
+assert.equal(migrated('facShare',.35,.02).target,.07);
+assert.equal(migrated('facShare',.05,.02).target,.05);
+assert.ok(Math.abs(migrated('zoneCong',.6,.8,{metric:'carShare'}).target-.782)<1e-9);
+assert.equal(migrated('zoneCong',.79,.8,{metric:'carShare'}).target,.79);
+assert.equal(C.DevelopmentNeeds.roadDrop(.004),0);
+assert.equal(C.DevelopmentNeeds.roadDrop(.02),.7);
+assert.equal(C.DevelopmentNeeds.roadDrop(.25),1.5);
+assert.equal(C.DevelopmentNeeds.list(g).length,0);
+assert.equal(C.DevelopmentNeeds.list({...g, noTasks:true, tutorial:false}).length,0);
+console.log('PASS v2.4 facility and congestion migration, road potential and disabled suggestions');
 
 // Changed task rules back up the original body without rewriting old history.
 const old = g.serialize(); old.rulesRevision = 4;

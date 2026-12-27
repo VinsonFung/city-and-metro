@@ -144,7 +144,7 @@
     if (!city && D._facSrc === D.facilities) city = c0;
     const out = [];
     const lms = D.landmarks || [];
-    (D.facilities || []).concat(Fac.venueEvents(), city?.planFac || []).forEach(function (s, i) {
+    (D.facilities || []).concat(Fac.venueEvents(), city?.planFac || []).concat(CM.Life?.records() || []).forEach(function (s, i) {
       const T = TYPES[s.t]; if (!T) return;
       const f = { k: out.length, id: s.id || ('f' + i), name: s.n, label: s.label || s.n, t: s.t, T: T, x: 0, y: 0, r: s.r != null ? s.r : T.r, lmK: -1,
         open: null, openMonth: Array.isArray(s.y0) ? s.y0[1] : null, close: yrOf(s.y1), w: s.w != null ? curve(s.w) : null, pax: s.pax || null, p: s.p || T.p, we: s.we || null, note: s.note || '', src: s.src || null,
@@ -157,6 +157,7 @@
       } else if (s.at) { f.x = s.at[0]; f.y = s.at[1]; f.open = s.y0 != null ? yrOf(s.y0) : -1e9; }
       else return;
       if (f.open == null) f.open = -1e9;
+      CM.Life?.prepare(f,s);
       // 需求点落在水面格时挪到最近的陆地格（引用地标的设施也挪，地标模型仍在原处，如沙面、鱼尾狮、悉尼歌剧院）
       if (city && !f.ext) snapToLand(f, city);
       out.push(f);
@@ -215,6 +216,8 @@
     if (D.fictional || !city.region) return;
     // 出现门槛的人口基准：默认取史料末年的全图人口；扩图的地图写 D.facPopRef（扩图前的值），原有片区设施出现的时机不随地图扩大而推迟（v2.9）
     const km = CFG.CELL_M / 1000, popRef0 = D.facPopRef || U.interp(CFG.growth.popCurve, CFG.growth.histEnd);
+    // 旧设施先全部落位，学校追加在末尾，不改变原有设施的编号和位置。
+    const schools=[];
     regs.forEach(function (rg, k) {
       if (rg.scenic || rg.hub || rg.noGen || rg.open == null || !rg.cells || rg.cx == null || rg === D.defaultRegion) return;   // 不含风景区、机场等枢纽、纯工业区（noGen，v2.8）、永久不开放的片区与「外围地区」
       const popRef = rg.facPopRef || popRef0;   // 片区可写自己的基准（v3.9 广州—佛山合图：佛山的片区沿用原佛山图的全图人口）
@@ -227,14 +230,33 @@
       if (!at) return;
       // 名称取片区名去掉括注；机场旧址片区以括注中的新城名命名（如「白云新城」）
       const nm = String(rg.name), paren = /（([^（）·]+)）/.exec(nm), short = rg.id === 'airport' && paren ? paren[1] : nm.replace(/（.*）/, '');
+      if(CM.Life?.enabled() && TYPES.school && !rg.park && !rg.passOnly && !rg.lockNote)
+        schools.push({rg,k,at,short,popRef});
       for (const G of GEN) {
-        if (out.some(function (f) { return G.like.indexOf(f.t) >= 0 && !f.ext && U.dist(f.x, f.y, at[0], at[1]) * km < G.near; })) continue;
+        if (out.some(function (f) { return !f.life && G.like.indexOf(f.t) >= 0 && !f.ext && U.dist(f.x, f.y, at[0], at[1]) * km < G.near; })) continue;
         const T = TYPES[G.t];
-        out.push({ k: out.length, id: 'gen-' + (rg.id || k) + '-' + G.t, name: short + G.suf, t: G.t, T: T, x: at[0], y: at[1], r: T.r, lmK: -1,
+        const site = CM.Life?.enabled() ? CM.Life.districtSite(city,k,at,roadField(city),out) : at;
+        if (!site) continue;
+        const nearby = out.filter(f=>f.life && G.like.includes(f.t) && U.dist(f.x,f.y,site[0],site[1])*km<G.near);
+        out.push({ k: out.length, id: 'gen-' + (rg.id || k) + '-' + G.t, name: short + G.suf, t: G.t, T: T, x: site[0], y: site[1], r: T.r, lmK: -1,
           open: -1e9, close: null, w: [[0, G.w]], pax: null, p: T.p, note: '片区人口达到约 ' + U.fmtPeople(popRef * G.min) + ' 后出现的区域级设施（按片区发展生成，非真实设施）', src: null, ext: null,
-          gen: { k: k, min: popRef * G.min } });
+          gen: { k: k, min: popRef * G.min, nearby } });
       }
     });
+    for(const {rg,k,at,short,popRef} of schools){
+      const site=CM.Life.districtSite(city,k,at,roadField(city),out);
+      if(!site)continue;
+      const [x,y]=site, c=city.cellAt(x,y), T=TYPES.school;
+      if(c<0||city.protectedId?.[c]||[CM.LU.HILL,CM.LU.PARK,CM.LU.LANDMARK,CM.LU.AIRPORT].includes(city.lu[c]))continue;
+      const nearby=out.filter(f=>f.t==='school'&&U.dist(f.x,f.y,x,y)*km<2.5);
+      if(nearby.some(f=>!f.life))continue;
+      const min=Math.max(6000,popRef*.008);
+      const f={k:out.length,id:'gen-'+(rg.id||k)+'-school',name:short+'社区学校',t:'school',T,x,y,r:T.r,lmK:-1,
+        open:-1e9,close:null,w:[[0,.00096]],pax:null,p:T.p,src:null,ext:null,
+        note:'片区人口达到约 '+U.fmtPeople(min)+' 且周边形成街区后启用的社区学校（模拟设施）',gen:{k,min,nearby}};
+      CM.Life.prepare(f,{});
+      out.push(f);
+    }
   }
   // 片区人口（按城市版本缓存）
   Fac.regionPop = function (city, k) {
@@ -251,6 +273,17 @@
   Fac.active = function (f, yr, city) {
     if (yr < f.open || (f.close != null && yr >= f.close)) return false;
     if (f.lmK >= 0) return !!(city.landmarkOn && city.landmarkOn[f.lmK]);
+    if (f.life) {
+      const c=city.cellAt(f.x,f.y);
+      if (c<0 || city.cellLocked(c)) return false;
+      const region=city.regions[city.lockRegion(c)];
+      if ((region?.empty && region.open == null) || region?.passOnly || region?.lockNote) return false;
+    }
+    if (f.gen?.nearby?.some(g=>Fac.active(g,yr,city))) return false;
+    if(f.gen && f.t==='school'){
+      const c=city.cellAt(f.x,f.y);
+      if(c<0||!city.street[c]||city.cellLocked(c)||city.protectedId?.[c])return false;
+    }
     if (f.gen && (!city.regionOpen[f.gen.k] || Fac.regionPop(city, f.gen.k) < f.gen.min)) return false;
     const c = city.cellAt(f.x, f.y);
     // 城市连接的接驳口（口岸）：到了启用年份、所在片区也开放了才启用；没开放前不显示、不能接通、没有需求。永不开放的境外片区不算未开放（v2.9）
@@ -301,6 +334,7 @@
   };
   // 规模说明（参考规模，估算）
   Fac.sizeText = function (f, yr) {
+    if (f.work) return '通勤来自本区已有岗位' + ' · ' + f.peak;
     if (f.T.hub) return '约 ' + U.fmtNum(Fac.pax(f, yr) / 1e4, 1) + ' 万人次/日的市内接驳出行（工作日，估算）';
     const keys = Object.keys(f.p), nm = CM.CFG.trips.name;
     return '约占全市' + keys.map(function (k) { return nm[k]; }).join('、') + '出行吸引的 ' + U.fmtPct(Fac.share(f, yr), 1) + '（估算）';

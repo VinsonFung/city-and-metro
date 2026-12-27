@@ -154,7 +154,16 @@
       return { f: f, open: open, link: lk, fee: g.econ.cross[f.id] || 0, riders: s ? s.innM + s.outM : 0, total: s ? s.inn + s.out : 0 };
     });
   };
-  const connected = function (g) { if (frontier()) return nodes(g.city, g.compiled, g.year()).length > 0; const yr = g.year(); return facs(g).some(function (f) { return CM.Fac.active(f, yr, g.city) && !!CM.Fac.extLink(f, g); }); };
+  const connected = function (g) {
+    if (frontier()) {
+      const C=g.compiled, sites=nodes(g.city,C,g.year());
+      if (!sites.length) return false;
+      if (!g.model?.net || !CM.Development) return false;
+      const active=CM.Development.service(g);
+      return sites.some(f=>C.stationRoutes[C.sIndex.get(f.stationId)].some(r=>active[r]));
+    }
+    const yr = g.year(); return facs(g).some(function (f) { return CM.Fac.active(f, yr, g.city) && !!CM.Fac.extLink(f, g); });
+  };
   // 当天的跨境附加费（元）：没接通的接驳口没有地铁乘客，自然是 0。每天都要算，不收费时不做任何查询
   const dayIncome = function (g, dt) {
     const c = g.econ.cross; let sum = 0;

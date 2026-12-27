@@ -37,7 +37,7 @@ for (const [map, before, open, first, last] of [
   [game.clock.y, game.clock.m] = before;
   assert.equal(TK.plan(game, railway, first, last).ok, false);
   [game.clock.y, game.clock.m] = open;
-  game.econ.funds = 1e9;
+  game.econ.income("reward",1e9-game.econ.funds);
   const plan = TK.plan(game, railway, first, last);
   assert.ok(plan.ok, plan.error);
   assert.ok(plan.total > 0 && plan.stations.length > 2);
@@ -58,7 +58,7 @@ for (const [map, before, open, first, last] of [
   if (map === 'hk') {
     const early = CM.Game.create({ mode: 'challenge', seed: 724 });
     CM.Fleet.ensure(early);
-    early.econ.funds = 1e9;
+    early.econ.income("reward",1e9-early.econ.funds);
     [early.clock.y, early.clock.m] = [1982, 12];
     const original = TK.apply(early, railway, 'un', 'tp');
     assert.ok(original.ok, original.error);

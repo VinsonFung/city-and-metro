@@ -694,8 +694,7 @@
       await Promise.all(obsolete.concat(current.slice(0, -maxCached)).map(k => cache.delete(k)));
     } catch (_) { /* 低空间、隐私模式或 WebView 限制不会影响读档 */ }
   }
-  async function verified(blob, geo) {
-    const bytes = await blob.arrayBuffer();
+  async function verified(bytes, geo) {
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return 'sha256-' + btoa(String.fromCharCode(...hash)) === geo.integrity;
   }
@@ -707,15 +706,17 @@
         const hit = await optionalCache(() => cache.match(url));
         if (hit) {
           const blob = await hit.blob();
-          if (await verified(blob, geo)) return blob;
+          if (await verified(await blob.arrayBuffer(), geo)) return blob;
           await optionalCache(() => cache.delete(url));
         }
       } catch (_) { /* 缓存读取失败时直接联网 */ }
     }
     const response = await fetch(url, { signal, cache: 'force-cache', priority: idle ? 'low' : 'auto' });
     if (!response.ok) throw Error(String(response.status));
-    const blob = new Blob([await response.arrayBuffer()], { type: 'text/javascript' });
-    if (!await verified(blob, geo)) throw Error('地图校验失败');
+    // 下载的字节直接校验，避免 Blob 回读整张地图。
+    const bytes = await response.arrayBuffer();
+    if (!await verified(bytes, geo)) throw Error('地图校验失败');
+    const blob = new Blob([bytes], { type: 'text/javascript' });
     if (cache) {
       const saved = remember(cache, url, blob);
       if (idle) await optionalCache(() => saved);

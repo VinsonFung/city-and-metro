@@ -69,8 +69,18 @@
   }
 
   // 建设确认后：地铁建设类里程碑
+  function linked(g) {
+    if (!state(g).done['first-intercity'] && CM.CityLink?.info() && CM.CityLink.connected(g))
+      add(g,'first-intercity',{cat:'metro',icon:'route',title:'首次城际联通',desc:'本市线网已连接相邻城市'});
+  }
   function onNetwork(g) {
     const n = netInfo(g);
+    const C = g.compiled;
+    if (!state(g).done['triple-xfer'] && C?.stationLines) {
+      const hub = C.stations.find((_,i) => C.serviced[i] && M.xferLines(C,i).size >= 3);
+      if (hub) add(g,'triple-xfer',{cat:'metro',icon:'network',title:'第一座三线换乘枢纽',desc:hub.name+'站可换乘至少三条运营线路'});
+    }
+    linked(g);
     if (n.first && !(g.mapInit && g.mapInit.metro)) {
       const tp = n.first.tp, a = g.net.stations[tp.stations[0]], b = g.net.stations[tp.stations[tp.stations.length - 1]];
       add(g, 'first-line', { cat: 'metro', icon: 'train', big: true, title: (D.city || '城市') + '第一条地铁开通', desc: n.first.L.name + (a && b ? ' ' + a.name + '—' + b.name : '') + '，' + tp.stations.length + ' 座车站' });
@@ -85,6 +95,17 @@
   // 每月：城市与客流类里程碑
   function onMonth(g) {
     const d = g.model.daily || {}, tot = g.city.totals(), st = state(g);
+    linked(g);
+    if (!st.done['first-airport'] && !g.model.dailyStale && !g.model.lagWe && g.model.trafficReady?.()) {
+      const f = g.model.fn?.list?.find(f => f.t === 'air' && !f.ext && CM.Tasks.facShareOf(g.model,f,'avg')?.share > 0);
+      if (f) add(g,'first-airport',{cat:'ride',icon:'train',title:'地铁接驳机场',desc:f.name+'迎来首批乘地铁到发的旅客'});
+    }
+    if (g.clock.m === 1 && !st.done['annual-surplus'] && g.econ?.mode === 'challenge') {
+      const year = g.econ.ledger.slice(-12);
+      if (year.length === 12 && year.every((r,i) => r.y === g.clock.y-1 && r.m === i+1 && r.ops > 0) &&
+          year.reduce((v,r) => v + (r.fare||0) + (r.commerce||0) - (r.todCost||0) - r.ops, 0) > 0)
+        add(g,'annual-surplus',{cat:'city',icon:'chart',title:'首次全年运营盈余',desc:(g.clock.y-1)+' 年票款与商业收入覆盖了全年运营和商业成本'});
+    }
     const pop0 = st.pop0 || (st.pop0 = g.history.length ? g.history[0].pop : tot.pop);
     series(g, POP, function (k) { return k > pop0 * 1.04 && tot.pop >= k; }, 'pop-', function (k) { return { cat: 'city', icon: 'people', big: k >= 1e6 && k % 1e6 === 0 && k >= pop0 * 1.3, title: '城市人口突破 ' + fmtN(k), desc: '地图范围内常住人口约 ' + U.fmtPeople(tot.pop) }; });
     // 开局既有地铁（如东京银座线）：开局时已达到的客流门槛不再记为里程碑

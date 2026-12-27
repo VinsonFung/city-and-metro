@@ -6,7 +6,7 @@ export async function runFixChecks({E,send,until,screenshot,delay,settle,tap,aud
  const touch=async sel=>{await E('document.querySelector('+JSON.stringify(sel)+').scrollIntoView({block:"center",inline:"nearest"});true');await delay(100);await tap(sel);await settle();};
  for(const lang of ['zh-CN','zh-TW','en'])for(const[width,height]of[[320,568],[568,320],[390,844],[1440,1000]]){
   await close();await send('Page.bringToFront');await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<1000});
-  await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",1.15);CM.game.econ.funds=1e9;CM.ui.openOpsApp("stations");true');await settle();
+  await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",1.15);CM.game.econ.income("reward",1e9-CM.game.econ.funds);CM.ui.openOpsApp("stations");true');await settle();
   if(await E('!!document.querySelector(".mc-chk input")||!!document.querySelector(".mc-batch:not([hidden])")'))throw Error('Batch controls visible before opting in');
   await audit('stations default '+[lang,width],'.mc-app button,.mc-app input');await touch('[data-batch=toggle]');
   const ids=await E('Array.from(document.querySelectorAll("tr[data-sid]")).slice(0,2).map(e=>e.dataset.sid)');if(ids.length!==2)throw Error('Missing station rows');
