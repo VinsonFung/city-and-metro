@@ -1675,11 +1675,17 @@
   // ======================== 页面：重要设施（v1.9） ========================
   // 规模、工作日与周末到访、出行目的、附近地铁站与接驳；区分史实资料、估算与模拟结果
   // 入口选择只在详情面板内生效，选址不改变场地模型或存档。
-  UI.prototype.locateFacility = function(f,index,build=false){
-    // 搜索和「定位」看景区本身；选择大门、在附近建站则对准原来的接驳点。
-    const g=this.g(),point=!build&&index==null&&CM.facilityMarker(f);
-    const points=point?null:CM.Fac.entries?.(f,g.city),door=points?.[index]||points?.[0];
-    if(build&&points&&!door){this.toast('当前没有开放的接驳点','info');return;}
+  UI.prototype.locateFacility = function(f,entry,build=false){
+    // 搜索看原地点，选门看门址，建站对准可建位置。与面板、地图使用同一批入口。
+    const g=this.g(),model=g.model,point=!build&&entry==null&&CM.facilityMarker(f);
+    const k=model.facIndex(f.id),points=point?null:model.fn?.entriesBySite?.[k];
+    const index=entry==null?0:typeof entry==='number'?entry:CM.Fac.entryIndex(points,entry);
+    const door=points?.[index];
+    if(!door&&(entry!=null||build&&(k<0||points))){
+      this.toast(points?.length?(CM.I18n?.get()==='en'?'Entrances changed. Please select again.':'接驳点已变化，请重新选择'):'当前没有开放的接驳点','info');
+      this.rerenderPage();
+      return false;
+    }
     if(build){
       this.closePanel();
       this.tools.stationMode='station';this.tools.linkFrom=null;
@@ -1688,13 +1694,17 @@
         this.toast(CM.I18n?.get()==='en'?'Underground station selected':'此处已选用地下站','info');
       }
       this.tools.setTool('station');this.renderToolOpts();
+      if(door?.gate){
+        const meters=Math.round(Math.hypot(door.gate.x-door.x,door.gate.y-door.y)*CFG.CELL_M);
+        if(meters>50)this.toast(CM.I18n?.get()==='en'?'Buildable access point about '+meters+' m from the entrance':'门口无法直接建站，已定位到约 '+meters+' 米外的可建点','info');
+      }
     }
-    const target=point||door;
+    const marker=point||(!build&&door?.gate),target=marker||door;
     if(!target){
       if(!build&&this.right?.getBoundingClientRect().width>this.R.w*.65&&!f.members)this.closePanel(true);
       this.locatePoint(f.x,f.y,f.name,Math.max(.8,f.r),3);return;
     }
-    this.R.setHighlight({kind:'circle',x:target.x,y:target.y,r:.52,sitePoint:point,facilityId:f.id,gate:point?-1:points.indexOf(door),dur:build?15:9});
+    this.R.setHighlight({kind:'circle',x:target.x,y:target.y,r:.52,sitePoint:marker,facilityId:f.id,gate:point?-1:index,entrance:door,dur:build?15:9});
     // 竖屏给底部详情留出空间。建站模式直接对准已有的准星，不代替玩家落站。
     const R=this.R,m=this.mapShell,v=this.mapViewport(),b=this.right?.getBoundingClientRect();
     const aiming=build&&m?.aim&&!m.aim.hidden;
@@ -1706,7 +1716,7 @@
     const y=aiming?m.y:build?R.h/2:Math.min(v.y1-12,(v.y0+v.y1)/2+10);
     const z=build?48:U.clamp(Math.min(v.x1-v.x0,v.y1-v.y0)/6,29,44);
     R.flyTo(target.x,target.y,z,.48);
-    R.cam.fly.screen={x,y,h:aiming?this.tools.buildH():point?R.siteHeight(point):0};
+    R.cam.fly.screen={x,y,h:aiming?this.tools.buildH():marker?R.siteHeight(marker):0};
   };
   UI.prototype.page_facility = function (id) {
     const g = this.g(), model = g.model, self = this, Fac = CM.Fac, TR = CFG.trips;
@@ -1734,25 +1744,26 @@
       if(group)el.appendChild(chip('facility-group','‹ '+(CM.I18n?.text(group.name)||group.name),()=>jump(group)));
     }
     const yr = g.year(), k = model.facIndex(id), active = k >= 0;
-    const points=active&&Fac.entries?.(f,g.city);
+    const points=active&&model.fn.entriesBySite?.[k];
     const top=this.stack?.[this.stack.length-1];
-    let selected=top?.kind==='facility'&&top.id===id&&points?.[top.gate]?top.gate:0;
+    const onPage=top?.kind==='facility'&&top.id===id;
+    let selected=onPage?Math.max(0,Fac.entryIndex(points,top.entrance)):0;
     if(points?.length){
       const choices=h('div',{class:'row',style:{flexWrap:'wrap',gap:'6px',margin:'8px 0'}});
       const buttons=points.map((door,i)=>{
         const name=CM.I18n?.text(door.name)||door.name;
         const button=chip('facility-gate',(points.length>1?(i+1)+' · ':'')+name,()=>{
           selected=i;
-          if(top?.kind==='facility'&&top.id===id)top.gate=i;
+          if(onPage)top.entrance=door;
           buttons.forEach((b,n)=>{b.classList.toggle('ghost',n!==i);b.setAttribute('aria-pressed',String(n===i));});
-          self.locateFacility(f,i);
+          self.locateFacility(f,door);
         });
         button.classList.toggle('ghost',i!==selected);
         button.setAttribute('aria-pressed',String(i===selected));
         choices.appendChild(button);
         return button;
       });
-      choices.appendChild(chip('facility-build','在附近建站',()=>self.locateFacility(f,selected,true)));
+      choices.appendChild(chip('facility-build','在附近建站',()=>self.locateFacility(f,points[selected],true)));
       el.appendChild(choices);
     }else if(points)el.appendChild(h('div',{class:'note'},'当前没有开放的接驳点'));
     const status = active ? '运营中' : (yr < f.open ? Fac.openDate(f) + '启用' : (f.close != null && yr >= f.close ? '已停用（' + Math.floor(f.close) + ' 年）' : '暂未运营'));
@@ -1879,7 +1890,7 @@
         const acc = model.net ? model.net.acc : null, node = model.Z + k;
         const list = acc && acc.NZ === model.fn.NZ && acc.facKey === model.fn.key ? (acc.zl[node] || []) : [], C = model.net ? model.net.C : null;
         const best = list.length ? list.reduce(function (a, b) { return b.w < a.w ? b : a; }) : null, bs = best && C ? C.stations[best.s] : null;
-        const near = function () { self.locateFacility(f,selected,true); self.toast('点击空地建站，再用「绘线」接入线路', 'info'); };
+        const near = function () { if(self.locateFacility(f,undefined,true)!==false)self.toast('点击空地建站，再用「绘线」接入线路', 'info'); };
         const items = [];
         if (f.ext) {
           const lk = Fac.extLink(f, g);
@@ -1904,7 +1915,7 @@
       return h('div', { class: 'note' }, D.fictional ? '虚构城市的设施：位置、年份与规模均为游戏设定。' : '位置与年份为史实参考，规模为估算，到访量为模拟结果。');
     }));
     el.appendChild(h('div', { class: 'row', style: { marginTop: '8px' } },
-      h('button', { class: 'btn sm ghost', onclick: function () { self.locateFacility(f,CM.facilityMarker(f)?undefined:selected); } }, '定位'),
+      h('button', { class: 'btn sm ghost', onclick: function () { self.locateFacility(f,CM.facilityMarker(f)?undefined:points?.[selected]); } }, '定位'),
       active ? h('button', { class: 'btn sm ghost', onclick: function () { self.openPage('zone', model.fn.hostZ[model.Z + k]); } }, '所在片区') : null));
     return { title: f.name, el: el };
   };

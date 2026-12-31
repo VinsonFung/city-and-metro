@@ -61,6 +61,7 @@ self.matchMedia = function () { return {matches:false}; };
       game.clock = v.clock; R._rk = null;
     }
   };
+  self.onmessageerror = () => self.postMessage({ type: 'fail', why: '地面块请求无法读取' });
   self.onmessage = function (e) {
     const m = e.data;
     try {

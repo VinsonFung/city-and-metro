@@ -2038,7 +2038,7 @@
     for (let k=0;k<F;k++) {
       const f=list[k];
       if (f.t!=='air'||f.ext||city.nativePhase!=null) continue;
-      const terminals=Fac.terminals(f,this.year);
+      const terminals=Fac.terminals(f,this.year,true);
       if (!terminals.length) continue;
       if (shortEntries===entriesBySite) shortEntries=entriesBySite.slice();
       const doors=terminals.map(({x,y})=>({x,y,v:-1,walk:55}));
@@ -3438,6 +3438,7 @@
     const acc = this.computeAccess(C), net = this.buildMetro(C, acc);
     if (net.R !== old.R || net.nE !== old.nE || (net.nL || 0) !== (old.nL || 0) || net.routeKey.join('|') !== old.routeKey.join('|')) return false;
     for (let e = 0; e < net.nE; e++) if (net.eType[e] !== old.eType[e] || net.eRoute[e] !== old.eRoute[e] || net.eLeg[e] !== old.eLeg[e] || net.eDel[e] !== old.eDel[e]) return false;
+    restoreLiveIteration(this);
     const sIdx = new Map(); old.C.stations.forEach(function (s, i) { sIdx.set(s.id, i); });
     const map = Int32Array.from(C.stations, function (s) { const o = sIdx.get(s.id); return o === undefined ? -1 : o; });
     const KEYS = ['stIn', 'stOut', 'stXfer', 'stBoard', 'dG', 'dX', 'dP', 'stPlat'], oN = old.N, nN = net.N;
@@ -3455,14 +3456,12 @@
     };
     const periods = new Set(DT.flatMap(dt => this.ctxs[dt].per.concat(this.results?.[dt]?.per || [])));
     for (const P of periods) remap(P);
-    const wasLive = !!this.gen && !this.settled;
     this.gen = null; this.epoch = (this.epoch || 0) + 1;   // 进行中的后台求解拿的是旧线网，作废后按新线网接着算
     this.net = net;
     // 未接线的站增删只会改变数组下标，沿用已服务站的成熟度与本轮缓存版本。
     if(this.adoption?.length===oN) this.adoption=Float32Array.from(map,i=>i<0 ? CM.Mobility.rampAt(0,0,this.od?.rebalance??1) : this.adoption[i]);
     if (this.habitAge) this.setHabit(this.habitAge);
     if (this.settledAt && this.settledAt.net === old) this.settledAt.net = net;
-    if (wasLive) this.settled = false;
     if (DT.every(dt => this.ctxs[dt].per.every(P => P.stats))) this.computeDaily(); else { this.live = this.resultsFor(this.dayType); this.dailyStale = true; }
     this._opportunity = null;
     this.version++;
@@ -4359,13 +4358,15 @@
   Model.REVIEW_ROUNDS = REVIEW_ROUNDS;
   Model.prototype.clearReviews=function(){for(const dt of DT)for(const P of this.ctxs[dt].per)P.reviewLimit=0;};
   Model.prototype.reviewComplete=function(basis){return this.trafficReady()&&this.basisPeriods(basis).every(P=>P.stable||(P.reviewLimit===REVIEW_ROUNDS&&P.solveSteps>=REVIEW_ROUNDS));};
-  // 复核与实时更新共享工作区。若在途迭代已经清空或改写统计，先恢复该步开始时的值。
+  // 运营不变的换网与月度复核都可能中断实时迭代，先恢复该步开始时的客流和班表。
   // 只读已有快照，不复制整城数据，也不回退已经完成的时段。
-  function restartReview(model) {
-    if (model.gen) for (const dt of DT) for (const [p, P] of model.ctxs[dt].per.entries()) {
+  function restoreLiveIteration(model) {
+    if (!model.gen) return;
+    for (const dt of DT) for (const [p, P] of model.ctxs[dt].per.entries()) {
       const start = P.warmStart;
       if (!start || start.epoch !== model.epoch) continue;
       for (const set of [start.metro, start.out]) for (const k in set) P[k].set(set[k]);
+      if (P.trackPlan?.length) trackTimes.delete(P.trackPlan);
       if (P.stats) CM.Mobility?.restoreModes(P);
       const prev = model.results?.[dt]?.per[p];
       if (prev?.desTot && prev.destRows === P.destRows) {
@@ -4376,6 +4377,9 @@
       }
       P.warmStart = null;
     }
+  }
+  function restartReview(model) {
+    restoreLiveIteration(model);
     model.wake(model.solveLimit || 2);
   }
   Model.prototype.requestReview=function(basis){

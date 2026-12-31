@@ -594,6 +594,9 @@
   function restore(g,upgrade=false){
     const s=init(g);
     if(!s)return;
+    // 旧档可能只保存了部分规划。只在读档时补齐缺项，保留已结算记录、奖励和玩家偏好。
+    for(const k of ['needs','stories','history','tracked'])if(!Array.isArray(s[k]))s[k]=[];
+    for(const k of ['stages','best','ignored'])if(!s[k]||typeof s[k]!=='object'||Array.isArray(s[k]))s[k]={};
     migrateTraffic(g,s,upgrade);
     // 迁移只建立建议，加载流程不入账。失效的追踪项不占用名额。
     together(g,()=>populate(g,s));

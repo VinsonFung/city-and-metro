@@ -292,12 +292,14 @@
   // 是否在运营：启用年份之后、停用年份之前；引用地标的须地标已落成（填海等场地成陆后），其余须所在格为陆地
   Fac.taskTarget = Fac.byId;
   // 经典图的航站楼在同一机场节点内分期开放。模型和接驳取同一张表。
-  Fac.terminals = function(f,year) {
+  Fac.terminals = function(f,year,accessOnly=false) {
     if(f.t!=='air' || f.ext || D.nativeDesign) return [];
     const table=CM.TERMINALS?.[CM.mapId]?.[f.id],p=CM.GEOS?.[CM.mapId]?.proj;
     if(!table || !p)return [];
-    const pose=CM.HubSites?.[CM.mapId]?.[f.id]?.terminalPose;
-    return table.filter(t=>CM.TerminalActive(t,year)).map(source=>{
+    const hub=CM.HubSites?.[CM.mapId]?.[f.id],pose=hub?.terminalPose;
+    // 卫星厅、塔台及隔离区指廊保留模型，公共接驳与站城直连共用同一排除表。
+    const excluded=accessOnly&&hub?.exclude;
+    return table.filter(t=>CM.TerminalActive(t,year)&&!(excluded&&excluded.includes(t.id))).map(source=>{
       const t=pose?.[source.id]?{...source,...pose[source.id]}:source;
       return {t,x:(t.lon-p.lon0)*p.kx,y:(p.lat0-t.lat)*p.ky};
     });
@@ -313,7 +315,7 @@
     if(points)return Fac.entryMap(points);
     if(city.nativePhase!=null || city.mapId==='tutorial' || !areas.has(f.t) || f.ext || f.gen ||
        !city.walk?.deg || !city.vx || city.walk.samples)return null;
-    const terminals=Fac.terminals(f,year), gates=new Map(), scale=CM.CFG.CELL_M;
+    const terminals=Fac.terminals(f,year,true), gates=new Map(), scale=CM.CFG.CELL_M;
     for(const p of terminals.length?terminals:[f]){
       const radius=terminals.length?.72:U.clamp(f.r,.38,2.4);
       const limit=radius+1.12, picks=[];

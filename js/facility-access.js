@@ -66,68 +66,81 @@
       ['su_ustc_sz','中国科学技术大学苏州研究院',31.2655,120.7261,19,'USTC Suzhou Institute']
     ]
   };
-  // 入口指引坐标（纬度、经度、名称）。指向游戏路网的街侧、登山口或接驳广场，不代表精确闸机。
+  // WGS84 纬度、经度、名称。公开地图上的门址、缆车站或渡口，不随路网吸附。
+  // 隔着护城河或国界的入口，第四项指定门外接驳道路，只用于建站与步行。
   const locations={
     'life-hz-wk-q1278762':[[30.26522,120.14689,'北山街接驳点']],
-    'life-tp-q14579154':[[24.9328,121.5425,'新店接驳点']],
-    bj_trt:[[39.8737,116.37231,'西侧入口']],
-    sg_sentosa:[[1.2645,103.817,'港湾接驳点']],
-    sg_rws:[[1.2645,103.82,'港湾接驳点']],
-    sg_imbiah:[[1.2645,103.819,'港湾接驳点']],
-    mi_crandon_f:[[25.70015,-80.1618,'南侧入口']],
+    'life-tp-q14579154':[[24.95808,121.53763,'新店接驳点']],
+    bj_trt:[[39.87364,116.37184,'西侧入口']],
+    sg_sentosa:[[1.2651,103.82233,'港湾接驳点']],
+    sg_rws:[[1.2651,103.82233,'港湾接驳点']],
+    sg_imbiah:[[1.2651,103.82233,'港湾接驳点']],
+    mi_crandon_f:[[25.705931,-80.156577,'南侧入口']],
     mz_opera_f:[[22.2832,113.5738,'海岸接驳点']],
-    gz_scau:[[23.15573,113.34630,'西南门']],
-    gz_bys:[[23.1584,113.2944,'南门'],[23.1839,113.2780,'西门'],[23.2127,113.2921,'北门']],
-    fs_xiqiao:[[22.9505,112.9700,'北门'],[22.9100,112.9758,'南门']],
-    gz_yxpark:[[23.1396,113.2550,'西侧入口'],[23.1376,113.2633,'南侧入口']],
-    gz_zoo:[[23.1479,113.2999,'北门'],[23.1339,113.3011,'南门']],
-    gz_lianhuashan:[[22.9886,113.4915,'山脚入口']],
-    'life-gz-wk-q5946290':[[23.1835,113.3537,'园区入口']],
-    bj_gugong:[[39.9118,116.3907,'午门'],[39.9216,116.3908,'神武门']],
-    bj_tiantan:[[39.8827,116.4130,'东门'],[39.8811,116.3941,'西门'],[39.8724,116.4056,'南门']],
-    bj_yhy:[[39.9982,116.2705,'东宫门'],[40.0023,116.2634,'北宫门'],[39.9925,116.2707,'新建宫门']],
-    'life-bj-wk-q943688':[[39.9919,116.1892,'东门']],
-    hz_lingyin:[[30.2450,120.1023,'灵隐入口'],[30.24713,120.0897,'西侧接驳点']],
-    hz_leifeng:[[30.23582,120.15209,'南山路接驳点']],
-    hz_liuhe:[[30.1970,120.1298,'之江路入口']],
-    hz_chaoshan:[[30.4517,120.2171,'北侧入口'],[30.4431,120.2268,'东侧入口']],
-    hz_zoo:[[30.20869,120.14169,'南侧接驳点']],
+    gz_scau:[[23.15573,113.3463,'西南门']],
+    gz_bys:[[23.162887,113.29124,'南门'],[23.199165,113.281614,'西门'],[23.219092,113.305958,'北门']],
+    fs_xiqiao:[[22.94415,112.98287,'北门'],[22.911246,112.970613,'南门']],
+    gz_yxpark:[[23.13924,113.2572,'西门'],[23.13694,113.25892,'南1门']],
+    gz_zoo:[[23.14632,113.297943,'北门'],[23.13737,113.30094,'南门']],
+    gz_lianhuashan:[[22.98098,113.497,'西门']],
+    'life-gz-wk-q5946290':[[23.1918,113.3563,'正门'],[23.18027,113.35369,'西门']],
+    bj_gugong:[[39.91218,116.39099,'午门'],[39.9209,116.39054,'神武门',[39.92165,116.39079]]],
+    bj_tiantan:[[39.88251,116.4139,'东门'],[39.8796,116.39423,'西门'],[39.87318,116.40705,'南门']],
+    bj_yhy:[[39.996636,116.275086,'东宫门'],[40.00111,116.26799,'北宫门'],[39.989677,116.274192,'新建宫门']],
+    'life-bj-wk-q943688':[[39.9899,116.1905,'东门']],
+    hz_lingyin:[[30.24228,120.10521,'灵隐入口'],[30.24713,120.0897,'西侧接驳点']],
+    hz_leifeng:[[30.23232,120.14529,'景区入口']],
+    hz_liuhe:[[30.19841,120.12766,'东门']],
+    hz_chaoshan:[[30.44683,120.21436,'北园入口'],[30.44354,120.21471,'东小门']],
+    hz_zoo:[[30.21566,120.13072,'正门']],
     hz_westlake:[[30.2574,120.1597,'湖滨'],[30.2454,120.1596,'南侧入口']],
-    sh_sheshan:[[31.0994,121.1817,'山脚入口'],[31.0963,121.1911,'东侧入口']],
-    sh_chenshan:[[31.0695,121.1820,'南侧入口']],
-    su_lingyan:[[31.2531,120.5019,'山脚入口']],
-    su_tianping:[[31.2864,120.5016,'南门']],
-    sz_fairy:[[22.5690,114.1645,'南门'],[22.5810,114.1505,'西侧入口']],
-    sz_lotus:[[22.5471,114.0558,'南门'],[22.5545,114.0484,'西门']],
-    nj_zsl:[[32.0507,118.8500,'南侧接驳点'],[32.0393,118.8471,'下马坊接驳点']],
-    nj_mxl:[[32.0488,118.8330,'苜蓿园接驳点'],[32.0640,118.8217,'西侧入口']],
-    nj_qxs:[[32.1574,118.9472,'山脚入口']],
-    nj_niushou:[[31.9087,118.7532,'东侧入口'],[31.9075,118.7231,'西侧入口']],
-    cq_yks:[[29.5372,106.5954,'山脚接驳点']],
-    cq_jinyun_f:[[29.8361,106.4344,'山脚接驳点']],
-    cq_hongyan:[[29.5850,106.4359,'白公馆入口'],[29.5967,106.4391,'渣滓洞入口']],
-    wh_donghu:[[30.5680,114.3625,'听涛入口'],[30.5505,114.4082,'磨山入口']],
-    hk_peak:[[22.2776,114.1591,'山顶缆车站'],[22.2701,114.1500,'山顶广场']],
-    hk_buddha:[[22.2905,113.9380,'东涌接驳点'],[22.2564,113.9045,'昂坪接驳点']],
+    sh_sheshan:[[31.09681,121.18092,'环山路入口'],[31.09205,121.19554,'东侧入口']],
+    sh_chenshan:[[31.07305,121.17728,'1 号门']],
+    su_lingyan:[[31.25865,120.49846,'西门']],
+    su_tianping:[[31.28671,120.50041,'游客中心']],
+    sz_fairy:[[22.57143,114.16357,'南门']],
+    sz_lotus:[[22.551676,114.050663,'南门'],[22.55391,114.045309,'西门']],
+    nj_zsl:[[32.05814,118.8466,'西南门'],[32.03973,118.84329,'下马坊接驳点']],
+    nj_mxl:[[32.04237,118.83019,'苜蓿园接驳点'],[32.04491,118.83097,'3 号门'],[32.0495,118.83771,'5 号门']],
+    nj_qxs:[[32.15219,118.9449,'西侧入口'],[32.14789,118.96003,'南门售票处']],
+    nj_niushou:[[31.91242,118.75251,'东门'],[31.91108,118.72635,'西门']],
+    cq_yks:[[29.54952,106.59037,'山脚接驳点']],
+    cq_jinyun_f:[[29.8295,106.415,'山脚接驳点']],
+    cq_hongyan:[[29.57921,106.42807,'白公馆入口'],[29.58423,106.43155,'渣滓洞入口']],
+    wh_donghu:[[30.564601,114.366933,'听涛入口'],[30.547752,114.401488,'磨山入口']],
+    hk_peak:[[22.2776,114.15896,'山脚缆车站'],[22.27112,114.15014,'山顶缆车站']],
+    hk_buddha:[[22.28998,113.93855,'东涌接驳点'],[22.25636,113.90143,'昂坪接驳点']],
     tp_yms:[[25.1513,121.5471,'阳明山接驳点'],[25.125,121.5326,'山脚接驳点']],
-    qd_taiqing:[[36.1170,120.5982,'大河东接驳点'],[36.1363,120.6645,'景区入口']],
-    se_tower_f:[[37.5562,126.9846,'山脚缆车站']],
-    se_namsan_f:[[37.5562,126.9846,'山脚缆车站'],[37.5529,127.0003,'东侧入口']],
-    'life-se-q707067':[[37.6585,126.9471,'西侧入口'],[37.6554,127.0123,'东侧入口']],
-    rm_musei:[[41.9077,12.4537,'博物馆入口']],
-    to_islands_f:[[43.6408,-79.3759,'轮渡码头']],
-    to_centreville:[[43.6408,-79.3759,'轮渡码头']],
-    la_observatory_f:[[34.1016,-118.2915,'山脚接驳点'],[34.1178,-118.3000,'登山口']],
-    la_griffith_f:[[34.1200,-118.2949,'南侧入口'],[34.149,-118.284,'东侧入口']],
-    ny_central_f:[[40.7681,-73.9817,'西南入口'],[40.7825,-73.9590,'东侧入口'],[40.797,-73.9514,'北侧入口']],
-    ld_hyde:[[51.5030,-.1524,'东南入口'],[51.5130,-.1586,'东北入口'],[51.5116,-.1750,'西侧入口']]
+    qd_taiqing:[[36.1312,120.58142,'大河东接驳点'],[36.1363,120.6645,'景区入口']],
+    se_tower_f:[[37.55666,126.9841,'山脚缆车站']],
+    se_namsan_f:[[37.55666,126.9841,'山脚缆车站'],[37.5529,127.0003,'东侧入口']],
+    'life-se-q707067':[[37.65514,126.94943,'西侧入口'],[37.66108,127.00679,'东侧入口']],
+    rm_musei:[[41.90674,12.4535,'博物馆入口',[41.90682,12.45345]]],
+    to_islands_f:[[43.64028,-79.37528,'轮渡码头']],
+    to_centreville:[[43.64028,-79.37528,'轮渡码头']],
+    la_observatory_f:[[34.0983,-118.2917,'山脚接驳点'],[34.11325,-118.3075,'登山口']],
+    la_griffith_f:[[34.12052,-118.2962,'南侧入口'],[34.149,-118.284,'东侧入口']],
+    ny_central_f:[[40.768578,-73.981314,'西南入口'],[40.784103,-73.958611,'东侧入口'],[40.798215,-73.95248,'北侧入口']],
+    ld_hyde:[[51.5041,-0.15241,'东南入口'],[51.51265,-0.15855,'东北入口'],[51.51189,-0.17229,'西侧入口']],
+    'life-sz-q11153009':[[22.53589,113.99896,'南门']],
+    mz_chimelong_f:[[22.10612,113.53585,'接驳点']],
+    gz_sysu_east:[[23.073673,113.386129,'北门'],[23.064647,113.382527,'西南门']],
+    gz_gdufs_south:[[23.064975,113.3922,'西门']],
+    gz_scut_city:[[23.056419,113.401636,'北门']],
+    gz_gdut_city:[[23.03593,113.391257,'南门']],
+    gz_scnu_city:[[23.055625,113.370971,'西门']],
+    gz_xhcm:[[23.059347,113.376731,'东南入口']],
+    gz_clwild:[[23.010856,113.307858,'北门'],[23.00123,113.315785,'南门']],
+    gz_clhappy:[[22.999566,113.321091,'南门'],[23.005516,113.327033,'北门']]
   };
   if(CM.I18N_EN)Object.assign(CM.I18N_EN,{
     '接驳点':'Access point','校区入口':'Campus entrance','外围接驳点':'Perimeter access','当前没有开放的接驳点':'No access point is open yet.',
+    '正门':'Main gate','1 号门':'Gate 1','3 号门':'Gate 3','5 号门':'Gate 5','南1门':'South Gate 1',
+    '环山路入口':'Huanshan Road entrance','北园入口':'North Garden entrance','东小门':'East side gate','游客中心':'Visitor center',
     '西南门':'Southwest gate','西门':'West gate','东门':'East gate','北门':'North gate','南门':'South gate','西侧入口':'West entrance','东侧入口':'East entrance',
     '南侧入口':'South entrance','北侧入口':'North entrance','西南入口':'Southwest entrance','东北入口':'Northeast entrance','东南入口':'Southeast entrance',
     '南侧接驳点':'South access','西侧接驳点':'West access','山脚入口':'Trail entrance','山脚接驳点':'Foothill access','山脚缆车站':'Lower cable car',
-    '山顶广场':'Peak plaza','山顶缆车站':'Upper cable car','景区入口':'Visitor entrance','海岸接驳点':'Coastal access','港湾接驳点':'Harbour access',
+    '南门售票处':'South gate ticket office','山顶缆车站':'Upper cable car','景区入口':'Visitor entrance','海岸接驳点':'Coastal access','港湾接驳点':'Harbour access',
     '园区入口':'Park entrance','博物馆入口':'Museum entrance','登山口':'Trailhead','轮渡码头':'Ferry terminal','湖滨':'Lakeside',
     '北宫门':'North Palace Gate','东宫门':'East Palace Gate','新建宫门':'New Palace Gate','午门':'Meridian Gate','神武门':'Gate of Divine Prowess',
     '下马坊接驳点':'Xiamafang access','东涌接驳点':'Tung Chung access','之江路入口':'Zhijiang Road entrance','北山街接驳点':'Beishan Street access',
@@ -176,18 +189,61 @@
   };
   // 固定入口仅作接驳，模型、用地和目的地不跟随入口移动。普通图用道路端点，原生地图保留原有步行网络。
   const cache=new WeakMap();
-  function dry(city,x,y){
+  function dry(city,x,y,allowScenic=false){
     const c=city.cellAt(x,y);
-    return c>=0&&!city.waterAt(x,y)&&city.waterDistAt(x,y)>=.05&&!city.cellLocked(c)&&!city.regions[city.region[c]].scenic
+    return c>=0&&!city.waterAt(x,y)&&city.waterDistAt(x,y)>=.05&&!city.cellLocked(c)&&(allowScenic||!city.regions[city.region[c]].scenic)
       &&!city.regions[city.region[c]].passOnly&&!CM.Metro.protectedLm(city,c,x,y)&&!city.borderAt?.(x,y);
   }
   function sameSide(city,f,x,y){
     return !CM.Juris?.sideRules?.(city.terrainYear)||CM.Juris.at(city,x,y)===CM.Juris.at(city,f.x,f.y);
   }
-  // 对与保护区重叠的场地，只在可建设一侧找入口。首选指定的道路，路网稀疏时退到同岸近处可建空地。
+  // 门标不吸附路口。只在重建接驳缓存时寻找同岸可建点，沿用已开放景区地下站的选址规则。
+  function fixedEntrance(city,f,p){
+    const {gate,x:gx,y:gy,name}=p, scale=CM.CFG.CELL_M;
+    if(city.cellAt(gate.x,gate.y)<0||city.waterAt(gate.x,gate.y))return null;
+    const c=city.cellAt(gx,gy);
+    if(c<0||city.waterAt(gx,gy)||city.cellLocked(c))return null;
+    const limit=city.regions[city.region[c]].scenic?750:550;
+    for(let d=0;d<=limit;d+=d<100?10:25){
+      const steps=d?16:1;
+      for(let i=0;i<steps;i++){
+        const a=i*Math.PI*2/steps,x=gx+d/scale*Math.cos(a),y=gy+d/scale*Math.sin(a);
+        if(!dry(city,x,y,true)||!sameSide(city,f,x,y)||city.crossesRiver(gx,gy,x,y)||
+           !CM.Metro.checkSite(city,x,y,'underground').ok)continue;
+        const scenic=!!city.regions[city.region[city.cellAt(x,y)]].scenic;
+        // 从站址到门址的距离也记入步行，禁止把移到山脚的站址算成已经抵达大门。
+        const walk=Math.round(55+1.35*scale*Math.hypot(gate.x-x,gate.y-y));
+        if(walk<=CM.CFG.walk.maxAccessM)return {v:-1,x,y,gate,name,scenic,walk};
+      }
+    }
+    return null;
+  }
+  // 门前可短距步行，同时保留通往街道的路径。两个入口共用路口时只取最短路径。
+  function connectStreet(city,f,entry){
+    const range=550/CM.CFG.CELL_M, {x,y}=entry, points=[entry];
+    for(let j=Math.max(0,Math.floor(y-range));j<=Math.min(city.H,Math.ceil(y+range));j++)
+      for(let i=Math.max(0,Math.floor(x-range));i<=Math.min(city.W,Math.ceil(x+range));i++){
+        const v=j*city.VW+i;
+        if(!city.walk.deg[v])continue;
+        const u=city.vx[v],b=city.vy[v];
+        if(!dry(city,u,b)||!sameSide(city,f,u,b))continue;
+        const walk=Fac.entryWalk(city,points,u,b);
+        if(walk>=0&&walk<(entry.roadWalk??Infinity)){
+          entry.roadV=v;entry.roadWalk=Math.round(walk);
+        }
+      }
+  }
   function resolve(city,f,base,points){
     const scale=CM.CFG.CELL_M, w=city.walk, found=[], used=new Set();
     for(const p of points){
+      if(p.gate){
+        const entry=fixedEntrance(city,f,p);
+        if(entry){
+          if(!entry.scenic)connectStreet(city,f,entry);
+          found.push(entry);
+        }
+        continue;
+      }
       const limit=p.fixed?4.6:base.scenic?12:Math.max(3,base.radius+2.1);
       const radius=p.fixed?0:base.radius;
       let best=null,score=Infinity;
@@ -240,7 +296,10 @@
     let list=null;
     if(f.t!=='air'&&(f.trainingEntry||spec||scenic||protectedSite||f.groupId||f.t==='scenic'||f.t==='park'||city.cellLocked(c)||
        ((f.t==='coach'||f.t==='rail'||f.t==='civic'||f.t==='port')&&!city.street?.[c]))){
-      const points=spec?spec.map(([lat,lon,name])=>({...xy(lat,lon),name,fixed:true})):
+      const points=spec?spec.map(([lat,lon,name,street])=>{
+        const gate=xy(lat,lon);
+        return {...(street?xy(...street):gate),gate,name};
+      }):
         [{x:f.x,y:f.y,name:f.t==='uni'?'校区入口':scenic?'外围接驳点':'接驳点'}];
       list=resolve(city,f,base,points);
     }
@@ -278,6 +337,16 @@
     if(!saved.list)saved.list=resolve(city,f,{scenic:false,radius:Math.min(2,f.r)},[{x:f.x,y:f.y,name:f.t==='uni'?'校区入口':'接驳点'}]);
     return saved.list;
   };
+  // 区域解锁和航站楼换期可能改变入口顺序。固定门按门址匹配，普通路口按接驳位置匹配。
+  Fac.entryIndex=function(points,door){
+    if(!points?.length||!door)return -1;
+    const p=door.gate||door;
+    for(let i=0;i<points.length;i++){
+      const entry=points[i],q=entry.gate||entry;
+      if(entry===door||(door.name===entry.name&&p.x===q.x&&p.y===q.y))return i;
+    }
+    return -1;
+  };
   Fac.accessPoint=function(f,city){
     if(f?.members&&D._campuses?.has(f.id)){
       for(const member of f.members){
@@ -289,10 +358,13 @@
   };
   Fac.entryMap=function(list){
     const map=new Map();
-    for(const p of list)if(p.v>=0)map.set(p.v,p.walk);
+    for(const p of list){
+      const v=p.roadV??p.v,walk=p.roadWalk??p.walk;
+      if(v>=0&&walk<(map.get(v)??Infinity))map.set(v,walk);
+    }
     return map;
   };
-  // 仅为缺少道路的接驳点建立稀疏索引。每个站口只检查附近的候选点。
+  // 为门前步行和缺少道路的接驳点建立稀疏索引。每个站口只检查附近的候选点。
   const bucket=4,stride=65536;
   Fac.shortIndex=function(pointsBySite){
     const bins=new Map(),range=550/CM.CFG.CELL_M;
@@ -325,7 +397,9 @@
       let ok=true;
       for(let i=0;i<=6;i++){
         const c=city.cellAt(x+(p.x-x)*i/6,y+(p.y-y)*i/6);
-        if(c<0||CM.Metro.protectedLm(city,c)||city.regions[city.region[c]].scenic){ok=false;break;}
+        // 合法景区站只接纳门前短距离进出，不能把景区当成普通步行捷径。
+        if(c<0||CM.Metro.protectedLm(city,c)||(p.gate&&city.cellLocked(c))||
+           (city.regions[city.region[c]].scenic&&!(p.scenic&&d<=75))){ok=false;break;}
       }
       if(ok)best=Math.min(best,p.walk+1.35*d);
     }

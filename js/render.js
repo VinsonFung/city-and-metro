@@ -157,10 +157,16 @@
       this.list = [];
       for (let i = 0; i < n; i++) {
         const w = new Worker('js/tile-worker.js'), slot = { w: w, n: 0 };
-        w.onmessage = (e) => this.done(slot, e.data);
-        w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); this.fail((e && e.message) || '工作线程出错'); };
-        w.postMessage(msg);
+        // 发送地图前登记线程，初始化失败时也能全部终止。换图后只释放旧回包的位图。
         this.list.push(slot);
+        const active = () => this.list?.includes(slot);
+        w.onmessage = e => {
+          if (!active()) { e.data?.bitmap?.close?.(); return; }
+          this.done(slot, e.data);
+        };
+        w.onerror = e => { e?.preventDefault?.(); if (active()) this.fail(e?.message || '工作线程出错'); };
+        w.onmessageerror = () => { if (active()) this.fail('地面块数据无法读取'); };
+        w.postMessage(msg);
       }
       this.geo = CM.GEO; this.sent = {};
       return true;
@@ -245,7 +251,13 @@
     this.ovBusy = true; sl.n++;
   };
   TilePool.prototype.done = function (slot, m) {
-    if (m.type === 'fail') { this.fail(m.why); return; }
+    if (m?.type === 'fail') { this.fail(m.why); return; }
+    if (!Number.isInteger(m?.ep) || (m.type !== 'tile' && m.type !== 'overview') ||
+        !(m.bitmap?.width > 0 && m.bitmap.height > 0 && typeof m.bitmap.close === 'function')) {
+      m?.bitmap?.close?.();
+      this.fail('地面块绘制结果不完整');
+      return;
+    }
     slot.n = Math.max(0, slot.n - 1);
     const R = this.R;
     if (m.type === 'tile') {
@@ -526,6 +538,13 @@
     // 退出或换图后，拾取、站体和车辆缓存不能继续持有旧线网或已关闭的游戏。
     this.segPx = this.drawnC = this.stPx = this._stObjs = this.railFocus = null;
     this._underSingles = this._underBoxes = null;
+    // 释放持有旧城市、路网及场地的缓存，切城首帧前不沿用上次的屏幕拾取结果和建设特效。
+    this._facFoot = this._flShowArea = this._walls = this._scz = this._mt = this._dmb = this._cg2 = null;
+    this._gateTable = this._gateId = this._facPx = this._facAreas = this._portals = null;
+    this._hub3D = this._platHits = this._vnPx = this._pinPx = null;
+    this._layerNamed = this._layerRects = this._layerRectsFor = this._devSig = null;
+    this._herA = this._sczA = 0;
+    this.fx = [];
     this.underFocus = 0;
     this._pfC = this._smC = this._lfm = this._segMemo = this._bc = this._entC = this._tod = null;
     this.roadLabelGeom = new WeakMap(); this.textWidths.clear(); this._cgBmp = null;
@@ -4632,6 +4651,8 @@
     const outMs = reverse ? 0 : alpha * (id === 'none' ? 175 : 105);
     const inMs = id === 'none' ? 0 : (reverse ? 1-alpha : 1) * (from === 'none' ? 200 : 155);
     if (outMs + inMs < 1) { this.resetLayerFade(); return; }
+    // 同一帧内连续切换时，尚未画过的图层从透明起步，不能在下一次切换中被当作全亮的旧层。
+    if (!outMs && !reverse) this.layerOpacity = 0;
     this.layerTransition = {from,opts,alpha,outMs,inMs,elapsed:0,base:this.layerFade||0,reverse};
   };
   Renderer.prototype.render = function (dt, ui) {
@@ -6586,17 +6607,36 @@
   };
   // 只有选中的场地才绘制接驳点。圆头保持屏幕尺寸，针尖落在地面，不参与地图拾取。
   Renderer.prototype.drawFacilityEntries = function(ctx,id){
-    const f=D._facIndex?.get(id),points=f&&CM.Fac.entries?.(f,this.game.city);
+    // 只显示当前已发布的入口。切城、解锁、航站楼换期时跟随交通模型刷新。
+    const model=this.game.model, table=model?.fn?.entriesBySite;
+    if(!table)return;
+    if(this._gateTable!==table||this._gateId!==id){
+      this._gateTable=table;this._gateId=id;this._gateIndex=model.facIndex(id);
+    }
+    const points=table[this._gateIndex],hl=this.hl;
+    if(hl?.facilityId===id&&hl.entrance&&points?.[hl.gate]!==hl.entrance){
+      const index=CM.Fac.entryIndex(points,hl.entrance);
+      if(index<0)this.hl=null;
+      else{hl.gate=index;hl.entrance=points[index];}
+    }
     if(!points?.length)return;
     ctx.save();
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 12px '+FONT;
     ctx.lineJoin='round';ctx.lineWidth=2;ctx.strokeStyle='#fff';
-    const tmp={};
-    for(let i=0;i<points.length;i++){
-      const a=points[i],p=this.P(a.x,a.y,0,tmp),x=p.x,y=p.y-16;
+    const tmp={}, focusIndex=this.hl?.facilityId===id?this.hl.gate:-1;
+    const placed=this._gatePins||=new Float32Array(6);
+    const first=focusIndex>0&&focusIndex<points.length?focusIndex:0;
+    let count=0;
+    for(let k=0;k<points.length;k++){
+      const i=(first+k)%points.length;
+      const gate=points[i].gate,a=gate||points[i],p=this.P(a.x,a.y,this.siteHeight(gate),tmp),x=p.x,y=p.y-16;
       if(x< -12||y< -16||x>this.w+12||y>this.h+12)continue;
-      const focus=this.hl?.facilityId===id&&this.hl.gate===i;
-      if(!focus&&this.z<20&&points.some((b,j)=>j<i&&Math.hypot(b.x-a.x,b.y-a.y)*this.z<21))continue;
+      // 最多三个入口。按屏幕距离避让，倾斜视角下优先保留正在定位的那一个。
+      const focus=focusIndex===i;
+      let overlap=false;
+      for(let j=0;j<count;j+=2)if(Math.hypot(x-placed[j],y-placed[j+1])<21){overlap=true;break;}
+      if(overlap)continue;
+      placed[count++]=x;placed[count++]=y;
       ctx.fillStyle=focus?'#075985':'#00796c';
       ctx.beginPath();ctx.moveTo(x,y+16);ctx.arc(x,y,10,Math.PI*.28,Math.PI*.72,true);ctx.closePath();ctx.fill();ctx.stroke();
       ctx.fillStyle='#fff';

@@ -887,8 +887,9 @@
       const page=topPage('facility');
       if(page?.id==='qw_hosp'){
         if(!gates?.length)return pass(t('从临街一侧为医院安排接驳','Plan access from the street'));
-        if(Number.isInteger(page.gate)&&gates[page.gate]){
-          p.gate=page.gate;ctx.gatePicked=true;
+        const picked=CM.Fac.entryIndex(gates,page.entrance);
+        if(picked>=0){
+          p.gate=picked;ctx.gatePicked=true;
         }else return act(t('点一个入口，观察它临近哪条街','Select an entrance to see the street'),ui.rBody.querySelector('.facility-gate'));
       }
       if(ctx.gatePicked)return pass(t('已选入口，接下来用第二条线接驳','Entrance selected. Connect a new line.'));

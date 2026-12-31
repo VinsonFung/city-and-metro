@@ -234,7 +234,7 @@
     if (e.button === 1) { this.ptr.pan = true; e.preventDefault(); return; }
     if (this.R.is3D() && (e.button === 2 || (e.button === 0 && e.altKey))) { this.ptr.orbit = true; return; }
     if (g.pending) return;
-    if (e.button === 0 && e.shiftKey && this.tool === 'demolish' && !g.jumping && !g.pending) { this.ptr.box = true; return; }   // 拆除工具：Shift + 拖动框选
+    if (e.button === 0 && e.shiftKey && this.tool === 'demolish' && !g.jumping) { this.ptr.box = true; return; }   // 拆除工具：Shift + 拖动框选
     // 延长手柄：进入绘线，拖到目标位置松开即连线（只点击则从该端点开始逐站绘制）
     const point = this.pointInput(e);
     const touch = e.pointerType === 'touch';
@@ -314,7 +314,7 @@
     if (!p || p.id !== e.pointerId) return;
     if (!g || this.ui.blocking(true)) { this.cancelDrag(); return; }
     // 月结中的手势只移动镜头或查看车站。即使松手时已经结算完毕，也不能提交操作。
-    if (p && g && (g.pending || g.jumping || p.settling)) {
+    if (g.pending || g.jumping || p.settling) {
       this.cancelDrag(); this.ui.setTooltip(null);
       if (!this.ui.blocking(true) && this.tool === 'select' && p.button === 0 && !p.moved && !p.extend && !p.handle && Math.hypot(e.clientX-p.sx,e.clientY-p.sy)<6) {
         const id = this.R.pickStation(e.clientX,e.clientY);
@@ -344,7 +344,7 @@
     }
     if (p.extend) {
       if (!p.extending) this.startExtension(p);
-      if (p.moved && p.extending) this.onClick(e.clientX, e.clientY, false);
+      if (p.moved && p.extending) this.onClick(e.clientX, e.clientY, false, false, false, e.pointerType === 'touch');
       return;
     }
     if (p.box && p.moved) { const b = this.boxSel; this.boxSel = null; if (b && (b.stations.length || b.segs.length)) this.ui.addMulti(b.stations, b.segs); return; }

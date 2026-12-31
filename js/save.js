@@ -139,6 +139,10 @@
     } catch (e) { if(strict)throw new Error('存档索引无法读取，已停止改写并保留原数据；请先导出当前进度作为备份。');return emptyIndex(); }
   }
   function writeIndex(idx) { localStorage.setItem(IDX, JSON.stringify(idx)); }
+  // 恢复后的多个槽位可能引用同一份正文。仅在索引提交且最后一个引用消失后回收。
+  function discardUnused(idx, slot) {
+    if (slot?.key && !Object.values(idx.slots).some(s => s.key === slot.key)) store.del(slot.key, slot.store);
+  }
   function errMsg(e) {
     if (!e) return '未知错误';
     if (quotaError(e)) return '浏览器本地存储空间不足（可删除旧存档或导出备份后清理）';
@@ -258,7 +262,7 @@
         meta.name = name;
         meta.store = where; idx2.slots[slotId] = meta;
         try { writeIndex(idx2); } catch (e) { store.del(key, where); throw e; }
-        if (old && old.key && old.key !== key) store.del(old.key, old.store);
+        discardUnused(idx2, old);
         return { ok: true, slotId: slotId, savedAt: env.savedAt, size: str.length };
       });
     }).catch(function (e) { return { ok: false, error: errMsg(e) }; }).then(function (result) {
@@ -513,7 +517,7 @@
         idx2.slots[slotId] = Object.assign({}, meta, { name: idx2.games[meta.gameId].name ?? meta.name, slotId: slotId, key: key, store: where, kind: 'backup', label: '升级前备份（v' + from + '）', savedAt: meta.savedAt, size: text.length });
         try { writeIndex(idx2); } catch (e) { store.del(key, where); throw e; }
         // 新副本及索引提交后才清理旧备份；不删除原档或其他槽仍引用的数据。
-        if (old && old.kind === 'backup' && old.gameId === meta.gameId && old.key !== meta.key && old.key !== key && !Object.values(idx2.slots).some(function (s) { return s.key === old.key; })) store.del(old.key, old.store);
+        if (old?.kind === 'backup' && old.gameId === meta.gameId) discardUnused(idx2, old);
         return { ok: true, slotId: slotId, repaired: !!old };
       });
     }).catch(function (e) { return { ok: false, error: errMsg(e) }; });
@@ -526,7 +530,7 @@
     if (!Object.values(idx.slots).some(function (s) { return s.gameId === meta.gameId; })) delete idx.games[meta.gameId];
     writeIndex(idx);
     for (const pending of pendingWrites) if (pending.slotId === slotId || (!idx.games[meta.gameId] && pending.gameId === meta.gameId)) pending.cancelled = true;
-    store.del(meta.key, meta.store);
+    discardUnused(idx, meta);
   };
   Save.removeGame = function (gameId) {
     const idx = readIndex(true), removed=[];
@@ -534,7 +538,7 @@
     delete idx.games[gameId];
     writeIndex(idx);
     for (const pending of pendingWrites) if (pending.gameId === gameId) pending.cancelled = true;
-    for(const s of removed)store.del(s.key,s.store);
+    for (const slot of removed) discardUnused(idx, slot);
   };
   Save.rename = function (gameId, name) {
     const idx = readIndex(true);

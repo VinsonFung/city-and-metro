@@ -953,6 +953,8 @@
     if (layout.platforms[0].floor > 1) layout.hall = 1;
     const plan = D.auto(layout, city, st, net);
     delete plan.coGroups;
+    // 共轨站台只占一份空间。校验时从当前线网取分组，不将临时分组写入存档。
+    D.useGroups(net, st.id, plan);
     if (!D.verifyShape(plan) && !D.siteIssue(city, st, plan) && !D.placement(net, plan)) st.design = plan;
   }
   // 区段在端点 sid 处的端点建设方式：车站为本线站台层；虚拟节点为本线在节点另一侧区段的建设方式（无另一侧时同本段），坡道在节点两侧各做一半
