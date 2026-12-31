@@ -10,10 +10,10 @@
     '终点附近没有可步行或接驳到达的运营车站':'No operating station is reachable on foot or by a feeder near the destination.',
     '可以拖动、滚轮缩放地图。结果按本月的交通模型计算：进出站接驳、候车、乘车和换乘，并与驾车、公交、骑行、步行对比。':'Pan or zoom the map. This month’s model compares metro access, waiting, riding and transfer time with driving, taking a bus, cycling and walking.',
     '客流':'Riders', '职住结构':'Mix', '居住':'Homes', '就业':'Jobs', '通勤方向':'Commutes',
-    '住宅 → 工作地点':'Home → workplace', '接驳范围':'Feeders', '短途步行不计入潜力。深色表示更多出行有机会改乘地铁。':'Darker areas have more trips that could switch to metro. Short walks are excluded.',
+    '住宅 → 工作地点':'Home → workplace', '接驳范围':'Feeders',
     '工作日主要通勤方向，越粗人数越多。底色为早高峰通勤时间。':'Major weekday commutes. Thicker lines carry more workers. Shading shows morning commute time.',
     '按片区估算。打开车站的客流页，可查看该站接驳范围。':'Estimates by zone. Open Riders at any station to see its catchment.',
-    '地铁潜力':'Potential', '全部出发':'Departures', '可改乘地铁的出行':'Potential metro trips',
+    '全部出发':'Departures',
     '出发量越多，颜色越深。':'Darker areas generate more trips.',
     '附近有多种接驳时，显示最近接驳站的主要方式。':'Where several modes are available, the main mode to the nearest feeder station is shown.',
     '步行可达':'Walkable', '骑行接驳':'Bike', '公交接驳':'Bus', '驾车接驳':'Car',
@@ -74,9 +74,8 @@
     const g = ui.g(), node = h('div', {class:'mob-box'});
     let dt = 'wd';
     const layer = (id, key, value) => () => {
-      const o = ui.R.layerOpt;
-      o[key] = value;
-      if (id === 'gap') o.gapDt = dt;
+      if (id === 'gap') return ui.setLayer(id, dt);
+      ui.R.layerOpt[key] = value;
       ui.setLayer(id);
     };
     function paint() {
@@ -86,7 +85,7 @@
         h('div', {class:'mob-stats'}, stat(L('总出行','All trips'),fmt(d.trips)),stat(L('地铁','Metro'),fmt(d.metro)),stat(L('可改乘','Potential'),fmt(d.gap))),
         distribution(L('出行方式', 'Travel modes'), [...(d.mode || []),d.metro]) || note(d.trips>0?L('出行方式统计中。','Updating mode split…'):L('这里还没有出行记录。','No trips recorded here yet.')),
         note(L('可改乘量为估算值，已排除短途步行。','Potential is an estimate and excludes short walks.')),
-        h('div',{class:'mob-tabs'},btn(L('地铁潜力','Potential'),layer('gap','gapView','potential')),btn(L('职住结构','Homes & jobs'),layer('jobs','jobsView','mix')),btn(L('通勤方向','Commutes'),layer('flow','flow','commute'))));
+        h('div',{class:'mob-tabs'},btn(L('全部出发','Departures'),layer('gap')),btn(L('职住结构','Homes & jobs'),layer('jobs','jobsView','mix')),btn(L('通勤方向','Commutes'),layer('flow','flow','commute'))));
     }
     wait(ui,node,paint);
     return node;
@@ -271,17 +270,16 @@
     const choices = C.stations.map((s,i)=>({s,i,n:sd.inn[i]})).filter(x=>C.serviced[x.i] && x.n>=1).sort((a,b)=>b.n-a.n);
     if (!choices.length) return;
     const s=choices[(g.clock.y*12+g.clock.m)%Math.min(choices.length,8)].s,d=CM.Mobility.station(g,s.id);
-    const msg=({
-      access:L('到车站还有好一段路，能让我们换乘更方便些吗？','It’s quite a trek to the station. Could we get better connections?'),
-      network:L('站就在附近，可去常去的地方还得绕路，想少换乘几次。','The station is close, but my usual trips still involve a detour. Fewer transfers would help.'),
-      frequency:L('等车和挤车都耽误时间，能不能多开几班？','Waiting and crowded trains really slow us down. Could we get more trains?'),
-      growing:L('最近开始试着坐地铁出门了，还在熟悉线路。','Just started taking the metro. Still learning the routes!')
+    const messages=({
+      access:['到车站还有好一段路，能让我们换乘更方便些吗？','It’s quite a trek to the station. Could we get better connections?'],
+      network:['站就在附近，可去常去的地方还得绕路，想少换乘几次。','The station is close, but my usual trips still involve a detour. Fewer transfers would help.'],
+      frequency:['等车和挤车都耽误时间，能不能多开几班？','Waiting and crowded trains really slow us down. Could we get more trains?'],
+      growing:['最近开始试着坐地铁出门了，还在熟悉线路。','Just started taking the metro. Still learning the routes!']
     })[d.reason];
     const k=d.mode.indexOf(Math.max(...d.mode)),part=d.mode[k]/Math.max(1,d.inn);
-    const how=[L('步行','foot'),L('骑车','bike'),L('坐公交','bus'),L('开车','car')][k];
-    if (!msg && !(part>0)) return;
-    const line=msg || L('我每天'+how+'到站，和我一样的乘客大约占了 '+U.fmtPct(part,0)+'。','I get to the station by '+how+'. About '+U.fmtPct(part,0)+' of us do the same.');
-    post(msg && d.reason!=='growing'?'idea':'good','mobility',s.name+L('站 · ',' · ')+line,d.inn,{station:s.id,mobility:true},[L('客流','Ridership')],s.name,null,null,{inn:d.inn,reason:d.reason});
+    if (!messages && !(part>0)) return;
+    const variants=messages || ['我每天'+['步行','骑车','坐公交','开车'][k]+'到站，和我一样的乘客大约占了 '+U.fmtPct(part,0)+'。', 'I get to the station by '+['foot','bike','bus','car'][k]+'. About '+U.fmtPct(part,0)+' of us do the same.'];
+    post(messages && d.reason!=='growing'?'idea':'good','mobility',s.name+L('站 · '+variants[0],' · '+variants[1]),d.inn,{station:s.id,mobility:true},['客流'],s.name,null,null,{inn:d.inn,reason:d.reason,variants});
   }
   function navigation(shares) {
     const values=['walk','bike','bus','car','background','metro'].map(k=>shares[k]);

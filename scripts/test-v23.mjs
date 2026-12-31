@@ -13,8 +13,8 @@ for(const [,src]of(await readFile(path.join(root,'index.html'),'utf8')).matchAll
 const C=context.CM,M=C.Metro;
 assert.match(C.CFG.GAME_VERSION,/^[23]\./);assert.ok(C.CFG.RULES_REVISION>=4);
 for(const id of C.MAP_ORDER.filter(id=>id!=='tutorial')){
- const m=C.MAPS[id];assert.equal(m.data.scenarios.length,id==='gz'?4:2,id+' city challenge count');
- for(const t of m.data.scenarios)for(const a of t.anchors||[]){if(Array.isArray(a))assert.ok(m.data.places.some(p=>(Array.isArray(p)?p[0]:p.name)===a[0]),id+' challenge anchor '+a[0]);else assert.ok(a.x>=0&&a.y>=0&&a.x<m.cfg.W&&a.y<m.cfg.H);}
+ C.useMap(id);const m=C.MAPS[id];assert.equal(m.data.scenarios.length,id==='gz'?4:2,id+' city challenge count');
+ for(const t of m.data.scenarios)for(const a of t.anchors||[]){if(Array.isArray(a))assert.ok(C.Tasks.placeOf(a[0],t.anchors),id+' challenge anchor '+a[0]);else assert.ok(a.x>=0&&a.y>=0&&a.x<m.cfg.W&&a.y<m.cfg.H);}
 }
 console.log('PASS city challenges and valid place anchors for all real maps');
 C.useMap('tutorial');const g=C.Game.create({mode:'challenge',seed:20000101});
@@ -67,10 +67,10 @@ assert.deepEqual(Array.from(unpacked.build.q),Array.from(snap.q));assert.equal(u
 assert.equal(C.Game.unpackCong({build:{q:'%invalid'}}).build,undefined);
 console.log('PASS congestion comparison compact serialization and corrupt optional data');
 
-C.UI=function(){};C.icon=()=>null;vm.runInContext(await readFile(path.join(root,'js/voices.js'),'utf8'),context,{filename:'js/voices.js'});
+C.UI=function(){};C.icon=()=>null;for(const js of ['circle-talk','circle-life','circle','voices'])vm.runInContext(await readFile(path.join(root,'js/'+js+'.js'),'utf8'),context,{filename:js});
 const posts=C.Voices.generate(g);assert.ok(posts.length);assert.equal(JSON.stringify(C.Voices.generate(g)),JSON.stringify(posts));
 assert.ok(posts.every(p=>!/undefined|\bnull\b/.test(p.text)));
-assert.ok(C.Voices.replies(g,posts[0]).length>=2);
+assert.ok(C.Voices.replies(g,posts[0]).length>=2);assert.ok(C.Voices.replies(g,posts[0]).every(r=>!r.official));
 const first=posts[0];C.Voices.setFollow(g,first,true);assert.equal(C.Voices.isFollowed(g,first.who.handle),true);
 for(let i=0;i<16;i++){g.clock.m++;if(g.clock.m>12){g.clock.m=1;g.clock.y++;}C.Voices.generate(g);}
 for(const f of Object.values(C.Voices.follows(g)))assert.ok(f.posts.length>1&&f.posts.length<=12);

@@ -2,7 +2,7 @@
 // 三维视图：Three.js（WebGL 2）渲染真正的三维城市——地面（沿用 2D 地面分块作纹理，按与相机的距离分级）、
 // 建筑、树木、山体、地标 / 大桥 / 车站机场模型与夜景灯光；分析图层的位图铺在地面上。
 // 地铁线路及交通模型参与深度测试；车站标记、标注与建设工具沿用上层画布，
-// 规划界面、拾取与建设逻辑完全不变。WebGL 2 不可用或上下文丢失时，暂停游戏，图形恢复后继续。
+// 规划界面、拾取与建设逻辑完全不变。WebGL 2 故障先回到平面视图，平面视图也无法绘制才暂停。
 // 资源按预算分帧生成、按最近使用淘汰并显式释放（geometry / texture dispose），换图、换主题、上下文恢复时整体重建，长时间运行不累积。
 (function (CM) {
   const U = CM.U, CFG = CM.CFG;
@@ -70,6 +70,14 @@
         'totalEmissiveRadiance *= 1.0 - fEv.a;'].join('\n'));
   }
 
+  // 触屏沿用原交通模型的采样档位。高密度屏在普通档按原像素密度绘制，
+  // 高画质和低密度屏在设备内存允许时请求原生多重采样，避免全屏后处理。
+  function useSamples() {
+    if (!window.matchMedia('(pointer: coarse)').matches) return true;
+    const quality = CM.Settings.get('gfx');
+    return !CM.frameBudget?.small && quality !== 'eco' &&
+      (quality === 'high' || window.devicePixelRatio < 1.5);
+  }
   function View3D(R, restoredCanvas) {
     const THREE = window.THREE;
     this.ok = false; this.lost = false; this.R = R;
@@ -82,7 +90,8 @@
     }
     this.cv = cv;
     let r;
-    try { r = new THREE.WebGLRenderer({ canvas: cv, antialias: !window.matchMedia('(pointer: coarse)').matches, alpha: false, powerPreference: 'high-performance', stencil: true }); }   // 模板缓冲：显卡地面的半透明层每像素只画一次、斜线避开水面 }
+    this.samplesRequested = useSamples();
+    try { r = new THREE.WebGLRenderer({ canvas: cv, antialias: this.samplesRequested, alpha: false, powerPreference: 'high-performance', stencil: true }); }
     catch (e) { console.warn('三维视图不可用（WebGL 2）：', e && e.message); cv.remove(); return; }
     const gl = r.getContext();
     if (typeof WebGL2RenderingContext === 'undefined' || !(gl instanceof WebGL2RenderingContext)) { r.dispose(); cv.remove(); return; }
@@ -171,12 +180,15 @@
       R.lostCanvas = cv;
       cv.addEventListener('webglcontextrestored', () => {
         if (R.lostCanvas !== cv) return;
-        R.lostCanvas = null;
-        R.v3 = View3D.create(R, cv);
-        if (!R.v3) { cv.remove(); return; }
-        if (R.game && !R.scenePaused && CM.Settings.get('mapView') === '3d') {
-          CM.ui.applyMapView();
-        }
+        // App 在后台回收显存后，等前台再上传贴图。保留丢失标记，避免重复创建。
+        R.restore3D = () => {
+          if (R.lostCanvas !== cv || document.hidden || R.contextLost) return;
+          R.lostCanvas = R.restore3D = null;
+          R.v3 = View3D.create(R, cv);
+          if (!R.v3) { cv.remove(); return; }
+          if (R.game && !R.scenePaused && CM.Settings.get('mapView') === '3d') CM.ui.applyMapView();
+        };
+        R.restore3D();
       }, { once: true });
       R.fail3D(null, true);
     }, { once: true });
@@ -187,12 +199,30 @@
     catch (e) { console.warn('三维视图初始化失败', e); document.getElementById('map3d')?.remove(); return null; }
   };
   View3D.prototype.usable = function () { return this.ok && !this.lost; };
+  // 默认帧缓冲的采样属性只能在创建时决定。仅在设置跨越采样档时替换画布，
+  // 保留当前地图、相机和旧上下文，直到新画布初始化成功。
+  View3D.prototype.refreshSamples = function () {
+    const R = this.R;
+    if (R.v3 !== this || !this.usable() || this.samplesRequested === useSamples()) return;
+    this.cv.removeAttribute('id');
+    const next = View3D.create(R);
+    if (!next) { this.cv.id = 'map3d'; return; }
+    R.v3 = next;
+    next.show(!!this.shown);
+    this.dispose();
+    this.r.forceContextLoss?.();
+    R.warm(800);
+  };
 
   // ---------------- 相机 ----------------
   // t：2D → 3D 过渡（0 为正俯视、建筑压平；1 为完整三维）。俯仰与旋转随 t 从正北俯视平滑过渡；
   // 相机距离由缩放（目标点处每格像素）换算，保持与 2D 地图同一比例
   View3D.prototype.setupCamera = function (R, t) {
     const c = R.cam, W = R.w, H = R.h, cam = this.camera;
+    // 指针事件和渲染循环可能在同一帧请求完全相同的变换。跟车有额外的高度偏移，始终重新计算。
+    const prev = this.lastCamera;
+    if (!R.railFocus && prev && R.p3 && R.p3 === this.p3 && prev.t === t && prev.w === W && prev.h === H &&
+        prev.x === c.cx && prev.y === c.cy && prev.z === c.zoom && prev.yaw === c.yaw && prev.pitch === c.pitch) return;
     const pitch = (90 - (90 - c.pitch) * t) * Math.PI / 180, yaw = (c.yaw - Math.round(c.yaw / (2 * Math.PI)) * 2 * Math.PI) * t;
     const fr = FOV * Math.PI / 180, d = H / (2 * c.zoom * Math.tan(fr / 2));
     this.dist = d; this.pitchR = pitch; this.yawR = yaw;
@@ -212,6 +242,11 @@
     R.M = [1, 0, 0, 1]; R.det = 1; R.z = c.zoom; R.hs = c.zoom * t;
     R.ox = W / 2 - c.cx * c.zoom; R.oy = H / 2 - c.cy * c.zoom;
     R.projKey = yaw.toFixed(4) + ':' + pitch.toFixed(4) + ':' + c.cx.toFixed(4) + ':' + c.cy.toFixed(4) + ':' + c.zoom.toFixed(4) + ':' + W + 'x' + H;
+    if (focus) this.lastCamera = null;
+    else {
+      const a = prev || (this.lastCamera = {});
+      a.t = t; a.w = W; a.h = H; a.x = c.cx; a.y = c.cy; a.z = c.zoom; a.yaw = c.yaw; a.pitch = c.pitch;
+    }
   };
 
   // ---------------- 每帧 ----------------
@@ -220,16 +255,21 @@
     const THREE = this.T, g = R.game, city = g.city, TH = R.th;
     this.frameNo++; this.uploads = 0;
     if (this.city !== city) {
-      this.resetAll(); this.city = city;
+      // drawMetro 已在本帧登记新区段。换城时仅保留本帧刚生成的绘制命令。
+      this.resetAll(this.trackFrame === R.frame && this.trackCompiled === R.drawnC); this.city = city;
     }
     this._mapId = g.mapId;
     if (this.theme !== R.themeName) { this.theme = R.themeName; this.applyTheme(TH); this.markAllStale(); }
     if (this.epoch !== R.styleEpoch) { this.epoch = R.styleEpoch; this.markAllStale(); }
     // 画布尺寸与像素比（掉帧时降低内部分辨率，地图越大越先保流畅）
-    // 内部分辨率随画面负载档位变化（v2.3）：档位须稳定 2.5 秒才改（重设画布尺寸本身就是一次长帧，来回切换会越切越卡）
     const tier0 = R.detail ? R.detail.tier : 0, now = performance.now();
     if (this.prTier == null) this.prTier = tier0;
-    if (tier0 !== this.prTier) { if (this.prWant !== tier0) { this.prWant = tier0; this.prSince = now; } else if (now - this.prSince > 2500) this.prTier = tier0; } else this.prWant = null;
+    // 手机首轮加载不参与降档。移动期间持续过载才加快降档，长手势中也允许稳定恢复。
+    const touch = CM.frameBudget?.touch, moving = R.interacting || CM.frameBudget?.active;
+    const lower = tier0 > this.prTier, busy = this.blockSlow >= 6 || R.detail?.ema > 18;
+    if (tier0 === this.prTier || (touch && R.warmUntil)) this.prWant = null;
+    else if (this.prWant !== tier0) { this.prWant = tier0; this.prSince = now; }
+    else if (now - this.prSince > (touch && lower && busy ? 1100 : touch && moving && !lower ? 3600 : 2500)) this.prTier = tier0;
     const tier = this.prTier;
     this.r.info.reset();
     R.core.resize(this, R, tier, false);
@@ -259,7 +299,11 @@
     this.uTerr.value += (tT - this.uTerr.value) * (reducedMotion() ? 1 : 1 - Math.exp(-dt * 6));
     if (Math.abs(this.uTerr.value - tT) < 0.002) this.uTerr.value = tT;
     if (this.gBld.visible) { this.updateChunks(R, queue); this.updateModels(R, bA); }
-    else { this.modelsPending = 0; this.modelsAt = R.frame; this.job = null; }
+    else { this.modelsPending = 0; this.modelsAt = R.frame; this.job = null; this.chunkJobs?.clear(); }
+    const surface = this.ggl && !ovOn && g.mapId !== 'tutorial' && R.layer === 'none' && !(R.layerFade > .01) && under < .05;
+    const streets = surface && city.roadWays && t > .86 && bA > .92 && R.cam.zoom > (this.neighborhoods?.group.visible ? 110 : 128);
+    if (streets && !this.neighborhoods && CM.Neighborhoods) this.neighborhoods = new CM.Neighborhoods(this);
+    this.neighborhoods?.update(R, streets);
     this.gNight.visible = !!TH.night && this.gBld.visible;
     this.matWin.visible = !!TH.night;
     this.updateCranes(R, !!TH.night);
@@ -275,28 +319,12 @@
     if (this.evfx) { try { this.evfx.update(R, info); } catch (e) { console.error('事件画面出错：', e); this.evfx.dispose(); this.evfx = null; } }
     if (this.flights === undefined && CM.Flights3D) { try { this.flights = new CM.Flights3D(this); } catch (e) { console.error('机场航班初始化失败：', e); this.flights = null; } }   // 机场航班（v3.4，只是画面）
     if (this.flights) { try { this.flights.update(R, info); } catch (e) { console.error('机场航班出错：', e); this.flights.dispose(); this.flights = null; } }
-    const wantGPU = CM.Settings.get('renderer') !== 'webgl';
-    if (!wantGPU && this.gpu) { this.gpu.dispose(); this.gpu = null; }
-    if (wantGPU && !this.gpu && CM.GameGPU) this.gpu = new CM.GameGPU(this);
-    const gpu = this.gpu?.ready ? this.gpu : null;
-    const render = () => {
-      this.r.render(this.scene, this.camera);
-      if (this.actors) this.actors.renderUnderground();
-    };
-    if (gpu) {
-      const a = this.actors, underground = a && (a.underCount || this.trackUnderground);
-      const group = underground ? (a.ugReady ? a.underGroup : null) : a?.group;
-      const visible = group?.visible;
-      try {
-        const batches = gpu.collect(group);
-        if (visible) group.visible = false;
-        try { render(); } finally { if (visible) group.visible = true; }
-        gpu.present(batches);
-      } catch (e) { gpu.fail(e); render(); }
-    } else render();
-    if (!this.variantsWarm && this.frameNo > 90) this.warmVariants();
+    // 地上车辆与建筑共用深度，透视地面时地下列车与地下站台单独共用深度。
+    this.r.render(this.scene, this.camera);
+    if (this.actors) this.actors.renderUnderground();
+    if (!this.variantsWarm && this.frameNo > 90 && !R.interacting && !CM.frameBudget?.active && !this.job) this.warmVariants();
     const inf = this.r.info;
-    this.stats.tris = inf.render.triangles + (gpu?.ready ? gpu.triangles : 0); this.stats.calls = inf.render.calls + (gpu?.ready ? gpu.calls : 0); this.stats.tiles = this.tiles.size; this.stats.chunks = this.chunks.size; this.stats.models = this.models.size;
+    this.stats.tris = inf.render.triangles; this.stats.calls = inf.render.calls; this.stats.tiles = this.tiles.size; this.stats.chunks = this.chunks.size; this.stats.models = this.models.size;
     this.stats.geometries = inf.memory.geometries; this.stats.textures = inf.memory.textures;
   };
   // 透明变体预编译（v2.3）：地面与建筑在地下视图、分析图层下会淡化成半透明，three.js 为透明材质另编一套着色器，
@@ -322,16 +350,30 @@
   // 因而线路在建筑后方会被遮挡；车站图标与编辑高亮仍作为交互标记显示在上层。
   // sig：线网与外观的签名。没变时沿用上次的轨道，返回 false；变了返回 true，调用方接着用 queueTrack 登记全部区段
   View3D.prototype.beginTracks = function (R, C, sig) {
-    this.trackFrame = R.frame; this.trackCompiled = C;
-    if (this.trackSig === sig && this.trackCommands) return false;
-    this.trackSig = sig;
+    this.trackFrame = R.frame;
+    if (this.trackCompiled === C && this.trackSig === sig && this.trackCommands) return false;
+    this.trackSig = sig; this.trackCompiled = C;
     if (!this.trackCommands) this.trackCommands = [];
     this.trackCommands.length = 0;
+    this.trackBundles = new Map();
     return true;
   };
   // rel（v3.9 制式线型）：相对本线彩带的宽度倍数——市域快轨的深色边 > 1（不加地面 / 地下纹样），单轨空心双线的淡色内芯 < 1；推近收窄到桥面时按同样比例
   View3D.prototype.queueTrack = function (R, cs, col, alpha, width, rel) {
-    this.trackCommands.push({ cs: cs, col: col, alpha: alpha, width: width / R.lineWidthPx(), rel: rel || 1 });
+    const command = { cs, col, alpha, width: width / R.lineWidthPx(), rel: rel || 1 };
+    if (cs.coHost) {
+      // 同一座桥、同一条隧道在远景也只占一条色带。选线时仅保留被强调的线路色。
+      const key = cs.coHost+'|'+command.rel, saved=this.trackBundles.get(key);
+      if (saved) {
+        if (alpha > saved.alpha) { saved.colors.length=0; saved.alpha=alpha; }
+        if (alpha === saved.alpha && !saved.colors.includes(col)) saved.colors.push(col);
+        return;
+      }
+      command.cs=this.trackCompiled.segs.get(cs.coHost);
+      command.colors=[col];
+      this.trackBundles.set(key,command);
+    }
+    this.trackCommands.push(command);
   };
   View3D.prototype.clearTracks = function () {
     this.gTracks.clear();
@@ -342,7 +384,8 @@
   View3D.prototype.updateTracks = function (R) {
     const T = this.T, commands = this.trackFrame === R.frame ? this.trackCommands : null;
     this.gTracks.visible = !!(commands && commands.length);
-    this.trackUnderground=this.gTracks.visible&&U.smooth(R.cam.under)>.01&&!!this.actors;
+    // 还未接线的独立地下站也需要绘制地下场景。
+    this.trackUnderground=!!this.actors && U.smooth(R.cam.under)>.01 && (this.gTracks.visible || !!this.metro?.undergroundVisible);
     if (!this.gTracks.visible) return;
     const parent=this.trackUnderground?this.actors.underScene():this.scene;if(this.gTracks.parent!==parent)parent.add(this.gTracks);
     this.gTracks.scale.y = R.h3;
@@ -356,11 +399,12 @@
         'vec2 tangent=other.xz-position.xz;float len=length(tangent);vec2 n=len>0.00001?vec2(-tangent.y,tangent.x)/len:vec2(0.0,1.0);',
         'vec4 dn=projectionMatrix*modelViewMatrix*vec4(n.x,0.0,n.y,0.0);',
         'vec2 dp=(dn.xy*p.w-p.xy*dn.w)/max(p.w*p.w,0.000001)*resolution*0.5;',
-        // 地铁实体模型（v3.2，metro3d.js）：推近时地面、高架线的彩带收窄到桥面 / 道床上（uStruct 0 → 1），共线错开改为按桥面宽度
-        'float radius=min(routeType>0.5?mix(0.15,uCapR,uStruct):0.15,(lineWidth*routeWidth+casing*caseExtra)*0.5/max(length(dp),0.0001))*routeRel;',
-        // 共线运营：同一条轨道上的各线路按屏幕线宽并排错开（与 2D 一致）
+        // 推近时按实体桥面或隧道宽度收窄。多条运营彩带同时回到这组轨道上。
+        'float detail=uStruct*(routeType>0.5?1.0:smoothstep(0.0,0.75,undergroundDepth));',
+        'float radius=min(mix(0.15,uCapR,detail),(lineWidth*routeWidth+casing*caseExtra)*0.5/max(length(dp),0.0001))*routeRel;',
+        // 仅独立平行轨道保留横移。
         'float shift=clamp(routeShift*(lineWidth*routeWidth+1.2)/max(length(dp),0.0001),-0.3,0.3);',
-        'if(routeType>0.5)shift=mix(shift,routeShift*uDeckW,uStruct);',
+        'shift=mix(shift,routeShift*uDeckW,detail);',
         'p=projectionMatrix*modelViewMatrix*vec4(point+vec3(n.x,0.0,n.y)*(side*radius+shift),1.0);',
         'gl_Position=p;vColor=routeColor;vType=routeType;vAlong=along;vSide=side;vFlat=routeRel>1.01?1.0:0.0;}'
       ].join('\n');
@@ -384,13 +428,15 @@
       }));
     }
     const LS = 'standard', struct = !!(this.metro && this.metro.on), sF = struct ? this.metro.factor(R) : 0;
+    // 地下近景用真实钢轨取代示意色带。只改着色器权重，拖动与缩放不重建线网。
+    const ready = struct && R.drawnC === R.game.compiled && !R.layerFade && !this.metro.pendingTiles && !this.metro.growMesh;
+    const close = ready ? Math.max(U.smooth(U.clamp((R.cam.zoom - 160) / 240, 0, 1)) * .94, (R.underFocus || 0) * .98) : 0;
     for (const mat of this.trackMaterials) {
       mat.uniforms.uStruct.value = sF;
       mat.uniforms.styleId.value = LS === 'sky' ? 1 : LS === 'ink' ? 2 : 0; mat.uniforms.caseExtra.value = LS === 'sky' ? 3 : LS === 'ink' ? 9 : 2.5;
       mat.uniforms.resolution.value.set(R.w, R.h); mat.uniforms.lineWidth.value = R.lineWidthPx();
       mat.uniforms.undergroundDepth.value=U.smooth(R.cam.under)*R.underDepth;
-      mat.uniforms.uClose.value = struct && R.drawnC === R.game.compiled && !R.layerFade && !this.metro.pendingTiles && !this.metro.growMesh
-        ? U.smooth(U.clamp((R.cam.zoom - 160) / 240, 0, 1)) * 0.94 : 0;
+      mat.uniforms.uClose.value = close;
       mat.uniforms.caseColor.value.set(LS === 'sky' ? '#ffffff' : LS === 'ink' ? (R.th.night ? '#ece6d8' : '#2b2a28') : (R.th.night ? '#1c2636' : '#ffffff')); mat.uniforms.raisedColor.value.set(R.th.pier);
     }
     const key = this.trackSig + (struct ? '|S' : '');   // 地铁实体模型开着时桥墩由 metro3d.js 画，这里不再加细柱
@@ -403,21 +449,24 @@
       for (const tri of [[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7],[4,5,6],[4,6,7]]) for (const i of tri) { pp.push(...corners[i]); pc.push(pierColor.r,pierColor.g,pierColor.b); }
     };
     for (const command of commands) {
-      const cs = command.cs, pts = cs.g.pts, type = cs.seg.type === 'underground' ? 0 : cs.seg.type === 'surface' ? 1 : 2;
-      color.set(command.col); let distance = 0, nextPier = 0.16;
+      const cs = command.cs, pts = (cs.railG || cs.g).pts, heights=cs.railH || cs.h, type = cs.seg.type === 'underground' ? 0 : cs.seg.type === 'surface' ? 1 : 2;
+      color.set(command.colors?.[0] ?? command.col); let distance = 0, nextPier = 0.16;
+      const bands = command.colors?.length || 1, lengthAll = (cs.railG || cs.g).lenC;
+      const bandLength = bands>1 ? lengthAll/(bands*Math.max(1,Math.round(lengthAll/bands/1.25))) : 0;
       const tangent = (i, sign) => {const p=pts[i],a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],al=Math.hypot(p[0]-a[0],p[1]-a[1])||1,bl=Math.hypot(b[0]-p[0],b[1]-p[1])||1;let x=(p[0]-a[0])/al+(b[0]-p[0])/bl,z=(p[1]-a[1])/al+(b[1]-p[1])/bl;const n=Math.hypot(x,z)||1;return [p[0]+x/n*sign,p[1]+z/n*sign];};
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i+1], length = Math.hypot(b[0]-a[0],b[1]-a[1]);
         if (length < 1e-7) continue;
+        if (bandLength) color.set(command.colors[Math.floor((distance + length*.5)/bandLength)%bands]);
         const ta=tangent(i,1),tb=tangent(i+1,-1);
-        const h0 = cs.h[i], h1 = cs.h[i+1], base = pos.length / 3;
+        const h0 = heights[i], h1 = heights[i+1], base = pos.length / 3;
         // 末端顶点的法线由反向切线求得，共线错开量随之取反
         for (const [p,q,h,qh,side,d,sh] of [[a,ta,h0,h1,-1,distance,1],[a,ta,h0,h1,1,distance,1],[b,tb,h1,h0,1,distance+length,-1],[b,tb,h1,h0,-1,distance+length,-1]]) {
-          pos.push(p[0],h,p[1]); other.push(q[0],qh,q[1]); sides.push(side); widths.push(command.width); types.push(type); along.push(d); shifts.push((cs.shift || 0) * sh); rels.push(command.rel || 1);
+          pos.push(p[0],h,p[1]); other.push(q[0],qh,q[1]); sides.push(side); widths.push(command.width); types.push(type); along.push(d); shifts.push(cs.coHost ? 0 : (cs.shift || 0) * sh); rels.push(command.rel || 1);
           colors.push(color.r,color.g,color.b,command.alpha);
         }
         indices.push(base,base+1,base+2,base+1,base+3,base+2);
-        if (type === 2 && !struct) while (nextPier < distance + length) {
+        if (type === 2 && !struct && command.rel===1) while (nextPier < distance + length) {
           const u = (nextPier-distance)/length, h = h0+(h1-h0)*u;
           if (h > 0.025) box(a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,h);
           nextPier += 0.32;
@@ -437,7 +486,7 @@
   // 2D 地图的地面（v3.1）：只画显卡矢量地面（含 2D 近景的建筑轮廓与公园树），正交相机正俯视，与平面图的变换完全一致；
   // 地铁、标注、车辆等仍由上层的 2D 画布绘制。返回尚未生成的建筑分块数
   View3D.prototype.frameGround = function (R, alpha, under, fp, view) {
-    if (this.gpu) { this.gpu.dispose(); this.gpu = null; }
+    this.neighborhoods?.hide();
     const THREE = this.T, g = R.game, city = g.city, TH = R.th;
     this.frameNo++;
     if (this.city !== city) { this.resetAll(); this.city = city; }
@@ -460,9 +509,8 @@
   View3D.prototype.show = function (on) {
     if (this.shown === on) return;
     this.shown = on;
-    const active = this.gpu?.ready && this.gpu.frames > 0;
-    if (this.gpu?.cv) this.gpu.cv.style.display = on && active ? 'block' : 'none';
-    this.cv.style.display = on && !active ? 'block' : 'none';
+    if (!on) this.neighborhoods?.hide();
+    this.cv.style.display = on ? 'block' : 'none';
   };
   // 光照（Three r155 起为物理单位：漫反射要乘 π 才与配色同亮）。像 2D 那样明亮柔和：以略偏冷的天光为主、略偏暖的阳光为辅，
   // 顶面约 1.04、向阳立面约 0.87–0.93、背阴立面约 0.78（2D 为 1.07 / 0.82–0.93），地面只有一层淡淡的蓝灰色阴影；
@@ -670,32 +718,104 @@
   };
 
   // ---------------- 建筑、树木、山体：按 16×16 格分块，近景完整、远景简化 ----------------
-  View3D.prototype.updateChunks = function (R, queue) {
-    const cam = this.camera.position, W = CFG.W, H = CFG.H, box = this.box, fru = this.frustum, fr = FOV * Math.PI / 180;
-    const pxAt1 = (R.h / 2) / Math.tan(fr / 2), hMax = 4;
-    const want = new Set(),display=new Set(),lods=this.chunkLods||(this.chunkLods=new Map());
-    for (let cj = 0; cj * BCH < H; cj++) for (let ci = 0; ci * BCH < W; ci++) {
-      const x0 = ci * BCH, y0 = cj * BCH;
-      box.min.set(x0 - 0.5, -0.1, y0 - 0.5); box.max.set(Math.min(W, x0 + BCH) + 0.5, hMax, Math.min(H, y0 + BCH) + 0.5);
-      if (!fru.intersectsBox(box)) continue;
-      const nx = U.clamp(cam.x, x0, x0 + BCH), nz = U.clamp(cam.z, y0, y0 + BCH), dd = Math.hypot(nx - cam.x, cam.y, nz - cam.z);
-      const px = pxAt1 / Math.max(0.01, dd);   // 该分块处每格像素
-      // 很远处建筑小于一两个像素，只看地面；山体仍以最简的地形（lod 2）显示
-      const cellKey=ci+':'+cj,prev=lods.get(cellKey);
-      // 缩放弹性与相机移动可能跨过同一阈值；使用滞回区间，避免细节来回跳变。
-      const lod = px >= (prev===0?11:15) ? 0 : px >= (prev===2?1.9:1.3) ? 1 : 2;lods.set(cellKey,lod);
-      if (lod === 2 && !R.hillChunk(ci, cj, BCH)) continue;
-      const key = lod + ':' + ci + ':' + cj;
-      want.add(key);
-      let ch = this.chunks.get(key);
-      const coarseKey='1:'+ci+':'+cj;
-      if(lod===0&&!ch&&!this.chunks.has(coarseKey)){want.add(coarseKey);queue.push({kind:'b3',key:coarseKey,lod:1,ci,cj,d:this.job&&this.job.key===coarseKey?-.8:-.5+dd*.0001});}
-      if (!ch || ch.stale) queue.push({ kind: 'b3', key: key, lod: lod, ci: ci, cj: cj, d: this.job && this.job.key === key ? -0.8 : dd + (ch ? 50 : 0) + (lod === 2 ? 30 : 0) });
-      // 本级未就绪时用相邻一级顶替
-      if(ch)display.add(key);
-      else for (const l2 of lod === 1 ? [0, 2] : lod === 0 ? [1] : [1]) { const fallback=l2+':'+ci+':'+cj,a=this.chunks.get(fallback);if(a){display.add(fallback);a.used=this.frameNo;break;} }
-      if (ch) ch.used = this.frameNo;
+  // 以每行街区的最大高度和左右边距求视锥内可能的列，最后仍用原来的包围盒复核。
+  // 投影不变时仅复用几何筛选结果，楼栋变化、细节级别和贴图更新照常处理。
+  View3D.prototype.visibleBlocks = function (W, H) {
+    const box = this.box, fru = this.frustum, saved = this.blockView;
+    if (saved && saved.w === W && saved.h === H && saved.pv.equals(this.pv)) return saved.ids;
+    const ids = saved ? saved.ids : []; ids.length = 0;
+    const view = this.blockView = { w:W, h:H, ids, pv:saved ? saved.pv.copy(this.pv) : this.pv.clone() };
+    const cols = Math.ceil(W / BCH);
+    for (let j = 0; j * BCH < H; j++) {
+      const near = j * BCH - .5, far = Math.min(H, (j + 1) * BCH) + .5;
+      let first = 0, last = cols - 1;
+      for (const plane of fru.planes) {
+        const {x,y,z} = plane.normal;
+        const rest = plane.constant + y * (y > 0 ? 4 : -.1) + z * (z > 0 ? far : near);
+        if (x > 1e-9) first = Math.max(first, Math.ceil((-rest / x - .500001) / BCH) - 1);
+        else if (x < -1e-9) last = Math.min(last, Math.floor((-rest / x + .500001) / BCH));
+        else if (rest + Math.abs(x) * (W + 1) < -1e-8) { last = -1; break; }
+        if (first > last) break;
+      }
+      for (let i = first; i <= last; i++) {
+        box.min.set(i * BCH - .5, -.1, near);
+        box.max.set(Math.min(W, (i + 1) * BCH) + .5, 4, far);
+        if (fru.intersectsBox(box)) ids.push(i,j);
+      }
     }
+    return view.ids;
+  };
+  // 连续失帧才暂时省略远处的小件。按原始投影选择细节级别，停止操作后逐步补回。
+  View3D.prototype.buildingLoad = function (R) {
+    const dt = Math.min(.1, R.dt || 1 / 60);
+    const slow = (!R.pacedFrame && dt > 1 / 45) || R.lastFrameMs > 1000 / 60;
+    const score = this.blockSlow || 0;
+    this.blockSlow = R.interacting && !R.warmUntil ? U.clamp(score + (slow ? 2 : -1), 0, 16) : 0;
+    if (R.warmUntil) this.blockLoad = 0;
+    else if (this.blockSlow >= 6) this.blockLoad = 1;
+    else if (!this.blockSlow) this.blockLoad = Math.max(0, (this.blockLoad || 0) - dt / .18);
+    return this.blockLoad || 0;
+  };
+  View3D.prototype.updateChunks = function (R, queue) {
+    const cam = this.camera.position, W = CFG.W, H = CFG.H, fr = FOV * Math.PI / 180, c = R.cam;
+    const pxAt1 = (R.h / 2) / Math.tan(fr / 2), blocks = this.visibleBlocks(W, H);
+    // 全局路网或水域变化会改变退界条件。正在取样的街区不能混用两个版本的地理数据。
+    const city = R.game.city;
+    if (this.chunkRoad !== city.roadVersion || this.chunkTerrain !== city.terrainVer) {
+      this.chunkRoad = city.roadVersion; this.chunkTerrain = city.terrainVer;
+      this.job = null; this.chunkJobs?.clear();
+    }
+    const want = this.wantBlocks || (this.wantBlocks = new Set());
+    want.clear();
+    const lods = this.chunkLods || (this.chunkLods = new Map());
+    const load = this.buildingLoad(R), focus = Math.min(R.w, R.h) * .22 / c.zoom;
+    let trimmed = 0;
+    for (let i = 0; i < blocks.length; i += 2) {
+      const ci = blocks[i], cj = blocks[i + 1], x0 = ci * BCH, y0 = cj * BCH;
+      const nx = U.clamp(cam.x, x0, x0 + BCH), nz = U.clamp(cam.z, y0, y0 + BCH), dd = Math.hypot(nx - cam.x, cam.y, nz - cam.z);
+      const px = pxAt1 / Math.max(.01, dd);
+      const cell = ci + ':' + cj, last = lods.get(cell);
+      // 先按原有滞回区间定档。临时减负不能改写缩放历史，否则松手后会卡在低细节。
+      const lod = px >= (last === 0 ? 11 : 15) ? 0 : px >= (last === 2 ? 1.9 : 1.3) ? 1 : 2;
+      lods.set(cell, lod);
+      if (lod === 2 && !R.hillChunk(ci, cj, BCH)) continue;
+      const dx = Math.max(0, Math.abs(c.cx - x0 - BCH / 2) - BCH / 2);
+      const dy = Math.max(0, Math.abs(c.cy - y0 - BCH / 2) - BCH / 2);
+      const center = Math.sqrt(dx * dx + dy * dy);
+      const key = lod + ':' + cell, full = this.chunks.get(key);
+      const distant = load && center > focus && px < (full?.trimmed ? 34 : 30) * load;
+      // 远处新露出的街区在忙帧中只做一份简版，已有完整楼群直接复用，避免反复换模。
+      const preview = distant && lod === 0 && !full && this.job?.key !== key && !this.chunkJobs?.has(key);
+      const target = preview ? '1:' + cell : key;
+      want.add(target);
+      const ch = preview ? this.chunks.get(target) : full;
+      let show = ch;
+      if (!show) {
+        show = lod === 1 ? this.chunks.get('0:' + cell) || this.chunks.get('2:' + cell)
+          : this.chunks.get('1:' + cell);
+      }
+      if (show) {
+        show.used = this.frameNo;
+        const trim = !!(distant && show.extras && !this.matFac.transparent);
+        if (trim !== show.trimmed) {
+          show.mesh.geometry.setDrawRange(0, trim ? show.bodyCount : Infinity);
+          show.trimmed = trim;
+        }
+        if (trim) trimmed++;
+      }
+      // 缩放来回越过阈值时先用现成详图。视距拉远、连续慢帧或停稳后再补简版。
+      if (!ch && lod === 1 && R.interacting && !R.warmUntil && !load && px >= 8 &&
+          show?.key.startsWith('0:') && !show.stale && this.job?.key !== target && !this.chunkJobs?.has(target)) continue;
+      if (!ch || ch.stale) {
+        // 每处一次只排一个任务。优先补视口中心和空白区域，再换仍有缓存兜底的模型。
+        const priority = center + dd * .28 + (show?.mesh ? 36 : 0) + (lod === 2 ? 30 : 0);
+        const active = this.chunkJobs?.get(target);
+        queue.push({ kind:'b3', key:target, lod:preview ? 1 : lod, ci, cj,
+          d:active?.data ? -.9 + Math.min(.09,priority*.0001) : this.job?.key === target || active?.gen ? -.8 : priority });
+      }
+    }
+    if (this.stats.trimmedBlocks && !trimmed) this.geoVer++;
+    this.stats.trimmedBlocks = trimmed;
     // 跟车方向上最多预建一个不可见的街区。可见任务到来或换向时立刻让出预算。
     if (R.railFocus && !queue.some(q => q.kind === 'b3') && R.cam.zoom >= 80) {
       for (const p of R.railFocus.ahead) {
@@ -708,62 +828,250 @@
         break;
       }
     }
-    if (this.job && !want.has(this.job.key)) this.job = null;
-    this.chunks.forEach((ch, key) => {
-      const on = display.has(key) && !!ch.mesh;
-      if (ch.mesh) { if (ch.mesh.visible !== on) this.geoVer++; ch.mesh.visible = on; }
-      if (ch.win) ch.win.visible = on;
-    });
-    // 淘汰：长时间未用的分块
-    if (this.chunks.size > MAX_CHUNKS) {
-      const list = []; this.chunks.forEach((ch, key) => { if (!want.has(key)&&!display.has(key)) list.push([key, ch]); });
-      list.sort(function (a, b) { return (a[1].used || 0) - (b[1].used || 0); });
-      for (let i = 0; i < list.length && this.chunks.size > MAX_CHUNKS * 0.85; i++) this.dropChunk(list[i][0]);
+    // 拖动/飞行时只向前预取一块。可见任务优先，沿用原有工作线程与上传预算。
+    const prev=this.pan;
+    this.pan={x:c.cx,y:c.cy};
+    const budget = CM.frameBudget;
+    if(!load && !R.railFocus && prev && this.prTier<2 && c.zoom>=40 && !queue.length && !budget?.workerPressure) {
+      const dx=(c.fly?.tx??c.cx)-prev.x,dy=(c.fly?.ty??c.cy)-prev.y,len=Math.hypot(dx,dy);
+      if(len>.015) {
+        // 倾斜视角中第一次探测仍可能落在画内，沿运动方向找到紧邻视口的一块即可。
+        const lead=Math.max(R.w,R.h)*.58/c.zoom+BCH*.55;
+        for(let n=0;n<3;n++) {
+          const d=(lead+n*BCH*.75)/len;
+          const ci=Math.floor((c.cx+dx*d)/BCH), cj=Math.floor((c.cy+dy*d)/BCH);
+          if(ci<0 || cj<0 || ci*BCH>=W || cj*BCH>=H) break;
+          const key='0:'+ci+':'+cj;
+          if(want.has(key)) continue;
+          if(!this.chunks.has(key)) {
+            want.add(key);
+            queue.push({kind:'b3',key,ci,cj,lod:0,ahead:true,d:1e5});
+          }
+          break;
+        }
+      }
     }
+    // 停下后允许已开始的预取用余量完成。可见任务出现或方向改变，立即让出队列。
+    const aheadOK = !load && this.prTier < 2 && c.zoom >= 40 && !budget?.workerPressure;
+    if (aheadOK && this.job?.ahead && !queue.length && !want.has(this.job.key)) {
+      want.add(this.job.key); queue.push(this.job.ahead);
+    }
+    if (this.job && !want.has(this.job.key)) this.job = null;
+    const spareBytes = (budget?.small ? 32 : budget?.touch ? 64 : 128) * 1024 * 1024;
+    const parkedBytes = this.retainChunks(want, queue, aheadOK, spareBytes / 8);
+    this.stats.chunkUploadBytes = 0;
+    const cold = this.coldBlocks || (this.coldBlocks = []);
+    let bytes = parkedBytes;
+    this.chunks.forEach((ch, key) => {
+      const on = ch.used === this.frameNo;
+      if (ch.mesh && ch.mesh.visible !== on) { ch.mesh.visible = on; this.geoVer++; }
+      if (!on && !want.has(key)) { bytes += ch.bytes; cold.push(ch); }
+    });
+    // 显示中的模型不参与淘汰。限制离屏分块占用的数组和相应显存，密集市中心按字节优先。
+    if (bytes > spareBytes || (this.chunks.size > MAX_CHUNKS && cold.length > 16)) {
+      cold.sort((a,b) => a.used - b.used);
+      let removed = 0;
+      for (const ch of cold) {
+        if ((this.chunks.size <= MAX_CHUNKS * .9 || cold.length - removed <= 12) && bytes <= spareBytes * .9) break;
+        bytes -= ch.bytes;
+        removed++;
+        this.dropChunk(ch.key);
+      }
+    }
+    cold.length = 0;
   };
-  // 渲染器队列中的 'b3' 任务：分帧生成一个分块的网格；到时限仍未完成时返回 false（下一帧接着做）
+  // 未发出的快照离屏即放弃。已发出的任务无需重排，保留同一对象便于原路折返时接收。
+  // 待用的结果占离屏总预算的一部分。地图、主题、年代和施工失效仍由原路径统一删除。
+  View3D.prototype.retainChunks = function (want, queue, aheadOK, limit) {
+    if (!this.chunkJobs?.size) return 0;
+    const now = performance.now();
+    const waiting = this.awayChunks || (this.awayChunks = []);
+    let bytes = 0;
+    for (const [key,job] of this.chunkJobs) {
+      if (want.has(key)) { job.away = 0; continue; }
+      if (aheadOK && job.ahead && !queue.length && !job.away) {
+        want.add(key); queue.push(job.ahead); continue;
+      }
+      if (job.gen) { this.chunkJobs.delete(key); continue; }
+      if (!job.away) job.away = now + 1500;
+      if (!job.data) continue; // 在途数量不超过线程槽数
+      if (now >= job.away || job.bytes > limit) this.chunkJobs.delete(key);
+      else { bytes += job.bytes; waiting.push(job); }
+    }
+    // 超额时先淘汰最早离开的街区，避免快速折返时只剩下最远处的结果。
+    if (bytes > limit || waiting.length > 4) {
+      waiting.sort((a,b) => b.away - a.away);
+      while (bytes > limit || waiting.length > 4) {
+        const oldest = waiting.pop();
+        this.chunkJobs.delete(oldest.key);
+        bytes -= oldest.bytes;
+      }
+    }
+    waiting.length = 0;
+    return bytes;
+  };
+  function chunkBytes(data) {
+    return data.pos.byteLength + data.col.byteLength + data.fac.byteLength +
+      data.idx.byteLength + (data.finish?.byteLength || 0);
+  }
+  // 工作线程只生成数组，Three 对象和显存仍在主线程按原预算提交。
+  // 失效只删除对应任务。槽位在收到上一条回复之前不会复用，快速移动也不积压消息。
+  View3D.prototype.stopChunkWorkers = function (failed) {
+    if (this.chunkSlots) for (const slot of this.chunkSlots) {
+      slot.busy = null;
+      try { slot.worker.terminate(); } catch (e) { /* 已终止 */ }
+    }
+    this.chunkSlots = null; this.chunkSaturated = -1;
+    this.chunkJobs?.clear();
+    this.chunkDisabled = !!failed;
+    // 瞬时内存紧张或长时间切后台后允许再试一次。持续不支持 Worker 时保留分帧路径。
+    this.chunkRetryAt = failed && !this.chunkRetried ? performance.now() + 15000 : Infinity;
+    if (!failed) this.chunkRetried = false;
+  };
+  View3D.prototype.chunkSlot = function (R) {
+    if (!this.chunkSlots) { this.chunkSlots = []; this.chunkJobs = new Map(); }
+    const free = this.chunkSlots.find(s => !s.busy);
+    if (free) return free;
+    const nav = globalThis.navigator, budget = CM.frameBudget;
+    const mobile = budget?.small || budget?.touch || nav?.maxTouchPoints > 0 || nav?.deviceMemory <= 4;
+    if (this.chunkSlots.length >= (!mobile && nav?.hardwareConcurrency >= 8 ? 2 : 1)) return null;
+    const url = URL.createObjectURL(new Blob([R.chunkWorkerSource()], { type:'text/javascript' }));
+    let worker;
+    try { worker = new Worker(url); } finally { URL.revokeObjectURL(url); }
+    const slot = {worker, busy:null};
+    this.chunkSlots.push(slot);
+    worker.onmessage = ({data:m}) => {
+      const task = slot.busy;
+      if (!task || m.id !== task.id) return;
+      slot.busy = null;
+      if (this.chunkJobs?.get(task.key) !== task) return;
+      const data = m.data, n = data?.pos?.length;
+      if (!ArrayBuffer.isView(data?.pos) || n % 3 || data.col?.length !== n || data.fac?.length !== n ||
+          !ArrayBuffer.isView(data.idx) || data.idx.length % 3) {
+        this.stopChunkWorkers(true); return;
+      }
+      task.data = data;
+      task.bytes = chunkBytes(data);
+    };
+    worker.onerror = worker.onmessageerror = e => {
+      e.preventDefault?.();
+      if (this.chunkSlots?.includes(slot)) this.stopChunkWorkers(true);
+    };
+    return slot;
+  };
+  View3D.prototype.prepareChunk = function (R, q, deadline, limit) {
+    const jobs = this.chunkJobs;
+    if (this.chunkSaturated === this.frameNo && !jobs?.has(q.key)) return null;
+    let job = jobs?.get(q.key);
+    if (job?.data) {
+      // 尚未安装的网格留在原请求内。若本帧还没有提交，超大块也能独占一次预算。
+      if (this.uploadBytes && this.uploadBytes + job.bytes > limit) return null;
+      jobs.delete(q.key);
+      return job.data;
+    }
+    const now = performance.now();
+    if (this.chunkSlots?.some(s => s.busy && now - s.started > 10000)) {
+      this.stopChunkWorkers(true);
+      return;
+    }
+    if (job && !job.gen) return null;
+    if (!job && this.chunkSlots && jobs.size >= this.chunkSlots.length + 1) {
+      // 离屏结果不能占用可见街区的队列名额。
+      let active = 0;
+      for (const task of jobs.values()) if (!task.away) active++;
+      if (active >= this.chunkSlots.length + 1) return null;
+    }
+    const slot = this.chunkSlot(R);
+    if (!slot) { this.chunkSaturated = this.frameNo; return null; }
+    if (!job) {
+      this.chunkSerial = (this.chunkSerial || 0) + 1;
+      job = { key:q.key, id:this.chunkSerial, ahead:q.ahead ? q : null, gen:R.chunkSnapshotGen(q.ci, q.cj, BCH, q.lod) };
+      this.chunkJobs.set(q.key, job);
+    }
+    let step;
+    do step = job.gen.next(); while (!step.done && performance.now() < deadline);
+    if (!step.done) return false;
+    job.gen = null;
+    const {msg,transfer} = step.value;
+    msg.id = job.id;
+    slot.started = performance.now();
+    slot.busy = job;
+    slot.worker.postMessage(msg,transfer);
+    return null;
+  };
+  // 网格上传在首次可见绘制时发生。按本帧上传量及待提交字节分批安装，单个大块始终能前进。
   View3D.prototype.runJob = function (R, q, deadline) {
     const THREE = this.T;
-    if (!this.job) this.job = { key: q.key, gen: R.bld3dChunkGen(q.ci, q.cj, BCH, q.lod) };
-    let data = null;
-    do { const st = this.job.gen.next(); if (st.done) { data = st.value; break; } } while (performance.now() < deadline);
-    if (!data) return false;
-    this.job = null;
+    if (this.uploadFrame !== this.frameNo) { this.uploadFrame = this.frameNo; this.uploadBytes = 0; }
+    const budget = CM.frameBudget;
+    const moving = (R.interacting || budget?.active) && !R.warmUntil;
+    const cap = (budget?.small ? 384 : budget?.touch ? 512 : 1024) * 1024;
+    const limit = !moving ? Infinity :
+      (this.stats.chunkUploadBytes >= cap || budget?.workerPressure >= 2 ? cap / 2 : cap);
+    if (this.uploadBytes >= limit) return null;
+    let data;
+    if (this.chunkDisabled && !this.job && performance.now() >= this.chunkRetryAt) {
+      this.chunkDisabled = false; this.chunkRetried = true;
+    }
+    if (!this.job && !this.chunkDisabled && R.game.city.nativePhase == null && !R.game.city._nativeCoast &&
+        typeof Worker === 'function' && typeof Blob === 'function' && typeof globalThis.URL?.createObjectURL === 'function') {
+      try {
+        data = this.prepareChunk(R, q, deadline, limit);
+        if (data === null || data === false) return data;
+      } catch (e) { this.stopChunkWorkers(true); }
+    }
+    if (!data) {
+      if (!this.job) this.job = { key: q.key, ahead: q.ahead ? q : null, gen: R.bld3dChunkGen(q.ci, q.cj, BCH, q.lod) };
+      if (this.job.key !== q.key) return false;
+      data = this.job.data;
+      if (!data) {
+        do { const st = this.job.gen.next(); if (st.done) { data = st.value; break; } } while (performance.now() < deadline);
+        if (!data) return false;
+      }
+      if (this.uploadBytes && this.uploadBytes + chunkBytes(data) > limit) {
+        this.job.data = data;
+        return null;
+      }
+      this.job = null;
+    }
     const old = this.chunks.get(q.key);
-    const ch = { used: this.frameNo, stale: false, mesh: null, win: null };
+    const bytes = chunkBytes(data);
+    const ch = { key:q.key, used:this.frameNo, stale:false, mesh:null, bytes,
+      bodyCount:data.bodyCount, extras:data.idx.length > data.bodyCount, trimmed:false };
     if (data.idx.length) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(data.pos, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(data.col, 3, true));
       geo.setAttribute('fac', new THREE.BufferAttribute(data.fac, 3));
       geo.setIndex(new THREE.BufferAttribute(data.idx, 1));
-      geo.computeBoundingSphere();
-      ch.mesh = new THREE.Mesh(geo, this.matFac); ch.mesh.castShadow = true; ch.mesh.customDepthMaterial = this.matFacDepth; ch.mesh.visible=false;
+      const sphere = data.sphere;
+      if (sphere?.length === 4 && sphere.every(Number.isFinite) && sphere[3] >= 0) {
+        geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(sphere[0], sphere[1], sphere[2]), sphere[3]);
+      } else geo.computeBoundingSphere();
+      // 静态属性成组上传。按 position 首次进入显存的帧记账，离屏预取时不会误扣实际上传量。
+      geo.attributes.position.onUpload(() => { this.stats.chunkUploadBytes += bytes; });
+      ch.mesh = new THREE.Mesh(geo, this.matFac);
+      ch.mesh.castShadow = true; ch.mesh.customDepthMaterial = this.matFacDepth; ch.mesh.visible = false;
       this.gBld.add(ch.mesh);
-    }
-    this.geoVer++;
-    if (data.widx && data.widx.length) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(data.wpos, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(data.wcol, 3, true));
-      geo.setIndex(new THREE.BufferAttribute(data.widx, 1));
-      geo.computeBoundingSphere();
-      ch.win = new THREE.Mesh(geo, this.matWin);ch.win.visible=false;
-      this.gBld.add(ch.win);
+      this.uploadBytes += bytes;
     }
     if (old) this.disposeChunk(old);
     this.chunks.set(q.key, ch);
     return true;
   };
   View3D.prototype.disposeChunk = function (ch) {
-    for (const m of [ch.mesh, ch.win]) if (m) { this.gBld.remove(m); m.geometry.dispose(); }
-    this.geoVer++;
+    if (ch.mesh) {
+      this.gBld.remove(ch.mesh);
+      ch.mesh.geometry.dispose();
+      if (ch.mesh.visible) this.geoVer++;
+    }
   };
   View3D.prototype.dropChunk = function (key) { const ch = this.chunks.get(key); if (ch) { this.disposeChunk(ch); this.chunks.delete(key); } };
   // 城市局部变化：所在分块标为过期（旧网格继续显示，后台重建）
   View3D.prototype.markCells = function (cells, W) {
     if (this.ggl) this.ggl.markCells(cells, W);
-    if (!this.chunks.size && !this.job) return;
+    this.neighborhoods?.markCells(cells instanceof Set ? cells : new Set(cells), W);
+    if (!this.chunks.size && !this.job && !this.chunkJobs?.size) return;
     // 同一批格子常在同一街区，每个受影响的块只处理一次。无关街区更新不打断当前分帧任务。
     const blocks = new Set();
     for (const c of cells) {
@@ -776,9 +1084,11 @@
       const key = lod + id, ch = this.chunks.get(key);
       if (ch) ch.stale = true;
       if (this.job?.key === key) this.job = null;
+      this.chunkJobs?.delete(key);
     }
   };
   View3D.prototype.markAllStale = function () {
+    this.chunkJobs?.clear();
     this.job = null;
     this.chunks.forEach(function (ch) { ch.stale = true; });
     this.models.forEach((m, k) => this.dropModel(k));
@@ -823,18 +1133,26 @@
       if (px * (it.r + 0.5) < 6) continue;   // 太远太小
       used.add(it.key);
       let m = this.models.get(it.key);
+      // 只有在弱网超时后临时生成的地标需要重试，每帧仍遵守原有建模预算。
+      if(m?.waitingPack && !CM.LandmarkPacks.loading(CM.mapId)){
+        if(!CM.LandmarkPacks.get(CM.mapId,m.waitingPack))m.waitingPack=null;
+        else if(built<maxB && (!built || performance.now()<deadline)){this.dropModel(it.key);m=null;}
+      }
       if(m && (it.plot!==m.plot || it.plot && m.night!==!!R.th.night)){this.dropModel(it.key);m=null;}
       if(m&&lm&&CM.Models3D&&m.siteVersion!=null&&m.siteVersion!==CM.Models3D.siteVersion(R,lm)&&built<2){this.dropModel(it.key);m=null;}
       // 填海等地形变化会重新提取桥段；同一 ID 不能继续复用旧桥的几何。
-      if(m&&it.it&&(it.it.pts||it.it.fac)&&m.source!==it.it){this.dropModel(it.key);m=null;}
-      if (it.k!=null && /^(gzt|ifc)$/.test(D.landmarks[it.k].id)) {
-        it.lod=R.cam.zoom>=(m&&m.lod===1?45:80)?1:0;
-        if(m&&m.lod!==it.lod&&built<2){this.dropModel(it.key);m=null;}
+      if (m && it.it && (it.it.pts || it.it.fac || it.it.lm?.kind==='terminal') && m.source!==it.it) {
+        // 换月时设施列表可能换了对象。同一航站楼保持几何，仅位置或构件实际变化时重建。
+        const prev=m.source?.lm, next=it.it.lm;
+        if (prev && next?.kind==='terminal' && prev.id===next.id && prev.parts===next.parts &&
+            prev.x===next.x && prev.y===next.y && prev.rot===next.rot && prev.stands===next.stands) m.source=it.it;
+        else { this.dropModel(it.key); m=null; }
       }
       // 单个地标不可拆分，允许首个可见地标推进，超出部分从其余任务扣除。
       if (!m && built < maxB && (!built || performance.now() < deadline)) {
         const start = performance.now();
         m = this.buildModel(R, it);
+        if(m && lm && !lm.fac && !m.packed && CM.LandmarkPacks?.loading(CM.mapId))m.waitingPack=lm.id;
         R.core.charge(start);
         built++;
       }
@@ -956,9 +1274,9 @@
   };
   // 工地塔吊（与 2D 同一数据）：塔身、吊臂（缓慢转动）、配重臂与驾驶室为细长方块，吊钩钢索为细线；夜间塔顶与臂端亮红色航空障碍灯。
   // 每帧改写一份预分配的几何（最多 40 座），不新建对象
-  const CR_MAX = 60, CR_BOX = 4;   // 与 render.js craneList 的上限一致（v3.7 加了灾后重建的塔吊）
+  const CR_MAX = 60, CR_BOX = 5;   // 与 render.js craneList 的上限一致（v3.7 加了灾后重建的塔吊）
   View3D.prototype.updateCranes = function (R, night) {
-    const THREE = this.T, g = R.game, list = R.cam.zoom >= 14 && R.agentsOn && this.gBld.visible ? R.craneList(R.view) : [];
+    const THREE = this.T, list = R.cam.zoom >= 14 && R.agentsOn && this.gBld.visible ? R.craneList(R.view) : [];
     if (!this.crane) {
       if (!list.length) return;
       const nb = CR_MAX * CR_BOX, geo = new THREE.BufferGeometry(), idx = new Uint32Array(nb * 36);
@@ -996,7 +1314,9 @@
       box(k.x, k.y, ux, uz, -cl, -cl + 0.025, w * 1.4, h - w * 2.5, h, cab);   // 配重
       box(k.x, k.y, ux, uz, w, w + 0.012, w * 1.3, h - w * 2.2, h - w * 0.2, cab);   // 驾驶室
       const hx = k.x + ux * jl * k.hook, hz = k.y + uz * jl * k.hook;
-      Lp[i * 6] = hx; Lp[i * 6 + 1] = h; Lp[i * 6 + 2] = hz; Lp[i * 6 + 3] = hx; Lp[i * 6 + 4] = h * 0.5; Lp[i * 6 + 5] = hz;
+      const hoist = h * (reducedMotion() ? .65 : .65 + .136 * Math.sin((CM.agents?.vt || 0) * .006 + k.c));
+      if(R.cam.zoom>62)box(hx,hz,ux,uz,-.009,.009,.006,hoist-.014,hoist,cab);
+      Lp[i * 6] = hx; Lp[i * 6 + 1] = h; Lp[i * 6 + 2] = hz; Lp[i * 6 + 3] = hx; Lp[i * 6 + 4] = hoist; Lp[i * 6 + 5] = hz;
       Pp[i * 6] = k.x; Pp[i * 6 + 1] = h + w * 2; Pp[i * 6 + 2] = k.y; Pp[i * 6 + 3] = k.x + ux * jl; Pp[i * 6 + 4] = h + w; Pp[i * 6 + 5] = k.y + uz * jl;
     }
     const ga = cr.mesh.geometry.attributes;
@@ -1052,16 +1372,35 @@
   };
 
   // ---------------- 整体释放 / 重建 ----------------
-  View3D.prototype.resetAll = function () {
+  View3D.prototype.resetAll = function (keepTracks = false) {
+    // 阴影目标由灯光持有，场景清空或释放渲染器并不会回收它。
+    const shadow=this.sun?.shadow;
+    if (shadow?.map || shadow?.mapPass) {
+      shadow.dispose();
+      shadow.map=shadow.mapPass=null;
+    }
+    this.shKey='';
+    this.prTier = this.prWant = null;
     this.theme=null; // 跨图且主题相同时也要重取该图的环境光。
     this.gGround.visible=true;
-    this.clearTracks(); this.trackFrame = -1;
+    this.clearTracks();
+    if (!keepTracks) {
+      this.trackFrame = -1; this.trackUnderground = false;
+      this.trackCompiled = this.trackCommands = this.trackBundles = this.trackSig = null;
+    }
     if (this.metro) this.metro.reset();
+    this.neighborhoods?.dispose(); this.neighborhoods = null; this.stats.walks = null;
     this.nearShadow = false;
-    this.groundSplits=null;this.chunkLods=null;
+    this.groundSplits=null;this.chunkLods=null;this.pan=null;this.blockView=null;
+    this.wantBlocks=null;this.coldBlocks=null;this.blockSlow=this.blockLoad=this.stats.trimmedBlocks=0;
     if (this.ggl) { this.ggl.dispose(); this.ggl = null; }
-    if(this.actors){this.actors.reset();this.actors.surfaceCity=null;this.actors.surfaceGeometry=null;this.actors.surfaceModels=null;}   // 地面车辆缓存不再指向旧城市（v3.0 内存）
+    if (this.actors) this.actors.resetCity();
+    // 这些效果持有本城网格、跑道和节庆布置。回菜单或换城时释放，下一次进入三维再按需创建。
+    for (const key of ['fest', 'evfx', 'flights']) {
+      if (this[key]) { this[key].dispose(); this[key] = undefined; }
+    }
     this.job = null;
+    this.stopChunkWorkers(false);
     this.tiles.forEach((tl) => { this.gGround.remove(tl.mesh); tl.mesh.geometry.dispose(); this.releaseMat(tl.mesh.material); });
     this.tiles.clear();
     this.texOf.forEach(function (t) { t.tex.dispose(); }); this.texOf.clear();
@@ -1072,13 +1411,10 @@
     if (this.ov) { this.gGround.remove(this.ov); this.releaseMat(this.ovMat); this.ov = null; }
   };
   View3D.prototype.dispose = function (keepCanvas) {
-    this.gpu?.dispose(); this.gpu = null;
     this.resetAll();
     if (this.metro) this.metro.dispose();
     if(this.actors)this.actors.dispose();
-    if (this.fest) this.fest.dispose();
-    if (this.evfx) this.evfx.dispose();
-    if (this.flights) this.flights.dispose();
+    this.uEvBlank.dispose(); this.matFacDepth.dispose();
     for (const m of [this.matBld, this.matFac, this.matUnlit, this.matWin, this.matGlowLine, this.matGlowMesh, this.matLine, this.matGlowPts, this.shadowMat]) m.dispose();
     if (this.trackMaterials) this.trackMaterials.forEach(m => m.dispose());
     if (this.crane) for (const o of [this.crane.mesh, this.crane.lines, this.crane.pts]) { o.geometry.dispose(); if (o.material !== this.matBld) o.material.dispose(); }

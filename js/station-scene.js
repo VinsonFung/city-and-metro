@@ -14,9 +14,9 @@
       this.camera=new T.OrthographicCamera(-1,1,1,-1,1,10000);
       this.scene=new T.Scene();
       this.town=new T.Scene();
-      this.sun=new T.DirectionalLight(0xffffff,1.48);
+      this.sun=new T.DirectionalLight(0xfff2dc,1.22);
       this.sun.position.set(-196,352,-172);
-      this.scene.add(new T.HemisphereLight(0xffffff,0xadc1e1,1.78),this.sun);
+      this.scene.add(new T.HemisphereLight(0xf7fbff,0xb5cde2,2.18),this.sun);
       this.town.add(new T.HemisphereLight(0xffffff,0xd4ddea,1.88),this.sun.clone());
       const size=ctx.canvas.width<960?1024:2048;
       r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.shadowMap.autoUpdate=false;
@@ -43,14 +43,21 @@
     }
     begin(state){
       const {layout,revision,level,selected,editing,city}=state;
-      const key=[revision,level,selected?.kind,selected?.i,document.documentElement.dataset.theme,!!city].join('|');
+      // 只有跨过缩放阈值才重新生成座椅、枕木、门窗等细节。
+      const threshold=state.w<560||state.h<320||layout.platforms.length>4?4:2.15;
+      this.low=state.scale<threshold*(this.low?1.1:.9);
+      const reveal=state.separation>0;
+      const spacing=state.spacing||CM.StationCut.gap;
+      const side=reveal?Math.round(state.yaw*10):0;
+      const key=[revision,state.hub?.key,level,selected?.kind,selected?.i,document.documentElement.dataset.theme,!!city,
+        state.link?.a,state.link?.b,state.link?.index,state.flow,this.low,spacing,side].join('|');
       this.building=editing||this.lastEdit||this.key!==key||layout!==this.layout||city!==this.city;
       this.lastEdit=editing;
       if(!this.building)return this;
       this.layout=layout;this.key=key;this.selected=selected;this.city=city;
       for(const b of this.batch.values()){b.mesh.count=0;b.ids.length=0;b.cars.length=0;}
       this.car=null;
-      const section=[revision,level,!!city].join('|');
+      const section=[revision,state.baseline,level,!!city,spacing,side,document.documentElement.dataset.theme].join('|');
       const rebuild=section!==this.section||this.groundDrag||editing;
       this.section=section;this.groundDrag=editing;
       if(rebuild){
@@ -62,17 +69,18 @@
         if(this.pit)CM.StationCut.walls(this,this.pit,layout);
         // 保留原建筑足迹。按到剖口、地面设施和高架的净距限制高度，
         // 旋转时不需要重建街区，也不让相邻高楼遮住可以直接拖动的部件。
-        const spans=layout.platforms.filter(q=>q.floor>=0).map(q=>({
-          q,ly:state.shape(q),c:Math.cos(q.angle),s:Math.sin(q.angle)
+        const D=CM.StationDesign;
+        const spans=layout.platforms.filter(q=>q.floor>=0&&D.coHost(layout,q)===q).map(q=>({
+          q,ly:state.shape(q),extra:D.reserveLength(q),c:Math.cos(q.angle),s:Math.sin(q.angle)
         }));
         this.background=true;
         for(const v of city.buildings){
           const radius=Math.hypot(v.rx,v.ry);
           let clearance=this.pit?this.pit.clearance(v.x,v.y)-radius:Infinity;
           for(const e of layout.exits)clearance=Math.min(clearance,Math.hypot(v.x-e.x,v.y-e.y)-radius-7);
-          for(const {q,ly,c,s} of spans){
+          for(const {q,ly,c,s,extra} of spans){
             const dx=v.x-q.x,dy=v.y-q.y;
-            const along=Math.max(0,Math.abs(dx*c+dy*s)-ly.half-9);
+            const along=Math.max(0,Math.abs(dx*c+dy*s)-ly.half-extra-9);
             const across=Math.max(0,Math.abs(dy*c-dx*s)-ly.out-4);
             clearance=Math.min(clearance,Math.hypot(along,across)-radius);
           }
@@ -87,7 +95,7 @@
     }
     add(type,col,obj,alpha,important){
       const T=this.T;
-      const opacity=alpha>=.95?1:alpha<.4?.29:alpha<.73?.5:.79;
+      const opacity=alpha>=.95?1:alpha<.2?.105:alpha<.4?.29:alpha<.73?.5:.79;
       const key=type+opacity+(this.background?'bg':this.car?'train':'');
       let b=this.batch.get(key);
       if(!b||b.mesh.count>=b.mesh.instanceMatrix.count){
@@ -189,7 +197,7 @@
       const soil=this.ground?this.ray.intersectObject(this.ground.mask,false)[0]:null;
       let closest=soil?.distance??Infinity,item=null;
       for(const {mesh,ids} of this.batch.values()){
-        if(!mesh.visible)continue;
+        if(!mesh.visible||mesh.material.opacity<.2)continue;
         for(const h of this.ray.intersectObject(mesh,false)){
           const obj=ids[h.instanceId];
           if(h.distance<closest){closest=h.distance;item=obj;break;}

@@ -996,7 +996,7 @@
       }
       case 'ca_citadel': {   // 萨拉丁城堡与穆罕默德·阿里清真寺：山岗上的城墙与塔楼，雪花石膏清真寺有大穹顶和两座约 82 米的铅笔形宣礼塔
         const wall = stone, wl = ngon(1, 10).map(p => [p[0] * 250, p[1] * 175]);
-        for (let i = 0; i < wl.length; i++) { const a = wl[i], b = wl[(i + 1) % wl.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); for (let j = 0; j < 6; j++) K.box(a[0] + dx * (j + .5) / 6, a[1] + dz * (j + .5) / 6, Math.max(4, Math.abs(dx) / 6 + 3), Math.max(4, Math.abs(dz) / 6 + 3), 0, 11, wall); K.cyl(a[0], a[1], 8, 0, 15, wall, 8, 12); }
+        for (let i = 0; i < wl.length; i++) { const a = wl[i], b = wl[(i + 1) % wl.length], dx = b[0] - a[0], dz = b[1] - a[1]; for (let j = 0; j < 6; j++) K.box(a[0] + dx * (j + .5) / 6, a[1] + dz * (j + .5) / 6, Math.max(4, Math.abs(dx) / 6 + 3), Math.max(4, Math.abs(dz) / 6 + 3), 0, 11, wall); K.cyl(a[0], a[1], 8, 0, 15, wall, 8, 12); }
         K.box(0, 0, 470, 330, 0, 4, c('dirt'));   // 山岗台地
         const mx = -40, mz = 10, al = pale;
         K.box(mx, mz, 46, 46, 4, 18, al); K.cyl(mx, mz, 11, 22, 4, al, 11, 16); K.dome(mx, mz, 11, 11, 26, 11, c('lead'));   // 主穹顶
@@ -1123,7 +1123,7 @@
   // 塔楼与摩天楼按真实高度建，穹顶按一半高度建；朝向按街道走向估计
   cities.sp = city((K, X, id) => {
     const { B, c, glass, done, colX, gable, arches, revolve, band, spire, prism, ribs, rings, extrudeX } = X, w = K.white;
-    const cream = c('cream'), tan = c('tan'), pale = c('pale'), stone = c('lime');
+    const cream = c('cream'), stone = c('lime');
     switch (id) {
       case 'sp_se': {   // 圣保罗主教座堂：1954 年落成的新哥特式大教堂，长约 111 米，正面两座约 92 米的尖塔，十字交叉处是文艺复兴式的大穹顶
         const g = c('granite'); K.box(0, 0, 124, 64, 0, .3, K.paving);
@@ -2454,7 +2454,7 @@
   // ---------------- 天津（v3.7） ----------------
   cities.tj = city((K, X, id, lm) => {
     const { B, c, done, revolve, win, colZ, gable, glass, wheel, band, ngon, loft, chamfer } = X, w = K.white;
-    const stone = c('lime'), brick = c('brick'), copper = c('copper'), steel = c('steel'), silver = c('silver'), pale = c('pale');
+    const brick = c('brick'), copper = c('copper'), steel = c('steel'), silver = c('silver'), pale = c('pale');
     switch (id) {
       case 'tj_eye': {   // 天津之眼：永乐桥上的摩天轮，直径约 110 米、总高约 120 米，48 个透明吊舱；两侧 A 形钢支架立在桥面上（轮按半高建）
         K.box(0, 0, 130, 34, 0, 9, K.concrete); K.box(0, 0, 132, 36, 9, 1, w);
@@ -2573,6 +2573,231 @@
   });
 
   // 成都（v3.8）：熊猫塔、环球中心、IFS、来福士、武侯祠与锦里、杜甫草堂、青羊宫、文殊院、宽窄巷子、博物馆、成都东站与火车北站、两座会展中心、东安湖体育场、合江亭与宝光寺
+  // 厦门。坐标与朝向随地标，双塔和两座火车站按建筑轮廓分段。
+  cities.xm = city((K, X, id, lm, R) => {
+    const { B, c, done, glass, prism, chamfer, revolve, ribs, arches, colX, win } = X;
+    const { w, d, h } = lm, white = K.white, red = c('red'), stone = c('granite');
+    switch (id) {
+      case 'xm_twins': {
+        // 海峡大厦。三面弧形玻璃幕墙在外沿汇成帆尖，249 米以上为斜切钢构塔冠。
+        const blue = glass(300, 0x7eaaca), edge = c('silver');
+        prism(chamfer(140, 64, 13, 0, 5), 0, 28, K.glass);
+        for (const y of [7, 16, 27]) prism(chamfer(142, 66, 13, 0, 5), y, y+1.5, edge);
+        const arc = [[46,-10],[50,1],[57,12],[65,20],[75,26],[87,29],[95,18],[101,5],[104,-9],[102,-21],[89,-25],[76,-26],[65,-23],[54,-17]];
+        for (const s of [-1,1]) {
+          const section = t => arc.map(([x,z]) => {
+            const f = 1 - .29*t*t;
+            return [s*(96+(x-96)*f), 249*t, z*f];
+          });
+          let base = section(0);
+          for (let i=1; i<=8; i++) {
+            const top = section(i/8);
+            B.loft(base,top,blue,false);
+            for (const k of [0,5,9]) K.rod(base[k],top[k],.94,edge);
+            base = top;
+          }
+          const crown = base.map(([x,,z]) => [x, h-1-(102-Math.abs(x))*1.1, z]);
+          B.loft(base,crown,blue);
+          for (let j=0; j<arc.length; j++) {
+            K.rod(base[j],crown[j],.55,edge);
+            K.rod(crown[j],crown[(j+1)%arc.length],.84,edge);
+          }
+        }
+        break;
+      }
+      case 'xm_stadium': {
+        // 白鹭体育场。朝海的西看台留出开口，两道起伏的钢拱托起悬挑屋面。
+        const a=w/2, b=d/2, silver=c('silver');
+        bowlOf(K,X,a*.82,b*.79,h*.44,c('blue'),true);
+        const rim = (u,r,t) => [a*r*cos(u), h*(.57+t*(.40*sin(u)**2+.04*sin(u))), b*r*sin(u)];
+        for (let j=0; j<64; j++) {
+          const u=j*TAU/64, v=(j+1)*TAU/64;
+          const e=rim(u,.99,.87), f=rim(v,.99,.87), i=rim(u,.86,.94), k=rim(v,.86,.94);
+          B.quad(e,f,k,i,white);
+          B.quad(i,k,rim(v,.61,.32),rim(u,.61,.32),silver);
+          K.rod(e,f,1.55,white);
+          K.rod(i,k,1.25,white);
+          if (sin(u)>-.96) {
+            const foot = [a*.78*cos(u),1,b*.78*sin(u)];
+            K.rod(foot,e,1.55,white);
+            K.rod(foot,f,.8,silver);
+          }
+        }
+        break;
+      }
+      case 'xm_sports': {
+        // 筼筜湖东侧的老体育场，露天弯道和四角灯塔。
+        const a=w/2, b=d/2;
+        bowlOf(K,X,a*.94,b*.91,h*.57,c('orange'),true);
+        for (const s of [-1,1]) {
+          const p = (u,r) => [a*r*sin(u),h*(.79-.19*u*u+.12*r),s*b*r*cos(u)];
+          for (let i=-8; i<8; i++) {
+            const u=i*.095, v=(i+1)*.095;
+            B.quad(p(u,.71),p(u,1),p(v,1),p(v,.71),white);
+            K.rod([a*.9*sin(u),0,s*b*.9*cos(u)],p(u,.99),.65,stone);
+          }
+          for (const x of [-a*.74,a*.74]) {
+            K.cyl(x,s*b*.68,.9,0,h-3,stone,.9,8);
+            K.box(x,s*b*.68,10,1.5,h-3,3,K.lamp);
+          }
+        }
+        break;
+      }
+      case 'xm_bagua': {
+        // 八卦楼。红砖回廊、花岗岩列柱、层层收分的八棱红顶。
+        K.box(0,0,w,d,0,2,stone);
+        K.box(0,0,w-7,d-7,2,12,c('brick'));
+        for (const s of [-1,1]) {
+          colX(-25,25,s*16,2,12,11,.55,c('cream'));
+          for (const y of [2,8]) arches(0,s*15.1,45,y+.4,2.5,4.1,10,s<0?PI:0);
+          for (const z of [-13,13]) {
+            K.box(22*s,z,9,10,2,13,c('cream'));
+            K.roof(22*s,z,10,11,15,2,red,0);
+            for (const y of [2.5,8.5]) win(26.55*s,z,y,2.8,4,PI/2);
+          }
+        }
+        K.cornice(0,0,52,33,8);
+        K.taper(0,0,54,34,44,24,14,3,red);
+        revolve([[16,13],[17.5,13],[18,11],[22,11],[23,11.7]],c('cream'),8,0,0,1,PI/8);
+        for (let j=0; j<8; j++) {
+          const a=j*PI/4;
+          arches(sin(a)*10.2,cos(a)*10.2,4.8,18.3,1.3,3,3,a);
+        }
+        revolve([[23,11.7],[25,10],[27,6.6],[28,1.5]],red,8,0,0,1,PI/8);
+        K.cyl(0,0,.6,28,1.2,c('gold'),.6,8);
+        break;
+      }
+      case 'xm_koxinga': {
+        // 覆鼎岩上的花岗岩立像。局部 +z 朝海，披风向后扬起。
+        const robe = c('pale');
+        K.cyl(0,0,7.4,0,2,stone,6.4,9,5.4);
+        K.cyl(0,0,4,2,3,robe,2.4,10,2);
+        K.cyl(0,0,2,5,3.1,robe,1.5,10,2.7);
+        B.loft(K.ring(-1,-3,4.5,2.6,2.8,9), K.ring(0,-1,2.8,.8,8,9),robe);
+        K.cyl(0,0,2.25,5,.4,stone,1.72,12);
+        K.rod([-2,7.5,0],[-2.6,5.8,1.6],.86,robe);
+        K.rod([2,7.5,0],[2.8,6,0],.88,robe);
+        K.rod([2.8,6,0],[1.2,5.5,2],.65,robe);
+        K.rod([-2.6,6,2.2],[-3,2.3,.6],.26,stone);
+        K.sphere(0,.3,8.6,1.28,.9,1.2,robe);
+        K.rod([0,8.85,1.3],[.2,8.5,1.75],.23,robe);
+        K.cyl(0,0,1.65,9.1,.28,stone,1.5,10);
+        K.cyl(0,0,1.43,9.35,.65,robe,1.36,10,.92);
+        break;
+      }
+      case 'xm_temple': {
+        // 南普陀寺中轴由山门、重檐大雄宝殿与八角大悲殿组成。
+        const tile = c('apricot');
+        K.plaza(w,d);
+        hallOf(K,0,54,28,13,6,3,red,tile,false);
+        hallOf(K,0,7,30,19,9,5,red,tile,true);
+        for (const s of [-1,1]) {
+          hallOf(K,36*s,49,11,11,6,4,red,tile,true);
+          for (let i=-1; i<=1; i++) hallOf(K,40*s,i*26-9,12,21,5,3,c('cream'),tile,false);
+        }
+        for (let i=0; i<3; i++) {
+          const r=12-i*2, y=i*6;
+          K.cyl(0,-41,r-2,y,5,red,r-2,8);
+          K.octRoof(0,-41,r,y+5,i===2?4:3,tile);
+        }
+        break;
+      }
+      case 'xm_fort': {
+        K.taper(0,0,w,d,w-6,d-6,0,4,stone);
+        K.box(0,0,w-6,d-6,4,.3,c('lawn'));
+        K.box(0,d*.42,w-8,4,4,1.7,stone);
+        K.box(0,-d*.42,w-8,4,4,1.7,stone);
+        for (const s of [-1,1]) {
+          K.box(s*52,-19,50,19,4,4,c('brick'));
+          arches(s*52,-9.45,42,4.3,4,3.6,7);
+          K.roof(s*52,-19,51,20,8,2.5,red,.2);
+          K.cyl(s*52,14,19,4,2,stone,18,24);
+          K.cyl(s*52,14,14,6,.2,c('tan'),13,24);
+        }
+        K.cyl(52,14,4,6,3,c('lead'),4,12);
+        K.rod([52,9,12],[55,11,25],1.15,c('navy'));
+        break;
+      }
+      case 'xm_main': {
+        // 厦门站南北站房夹着站台，改建后中央拱顶覆盖股道。
+        const modern = R.styleYear>=2015;
+        const z=modern ? 0 : -d*.33;
+        const depth=modern ? d : d*.3;
+        K.box(0,z,w*.94,depth*.94,0,h*.56,K.glass);
+        ribs(w*.94,depth*.94,0,h*.56,16,white,0,z,1.25);
+        if (modern) {
+          const p=(u,s) => [(w-2)*u*.5,(h-1)*(1-.41*u*u),s*(depth/2-1)];
+          for (let j=-10; j<10; j++) {
+            const u=j/10,v=(j+1)/10;
+            B.quad(p(u,-1),p(v,-1),p(v,1),p(u,1),j===-1||j===0?c('blue'):c('silver'));
+            for (const s of [-1,1]) {
+              B.quad(p(u,s),p(v,s),[w*v*.47,h*.56,s*depth*.47],[w*u*.47,h*.56,s*depth*.47],K.glass);
+              K.rod(p(u,s),p(v,s),.9,white);
+            }
+          }
+          for (const s of [-1,1]) B.quad(p(s,-1),p(s,1),[s*w*.47,h*.56,depth*.47],[s*w*.47,h*.56,-depth*.47],white);
+        } else {
+          K.box(0,z,w,depth,h*.56,1.3,white);
+          K.box(0,z,35,depth,0,h*.74,c('cream'));
+          for (let i=-2;i<=2;i++) {
+            K.box(i*21,13,16,94,7,.7,c('steel'));
+            for (let j=-1;j<=1;j++) K.box(i*21,13+36*j,1.2,1.2,0,7,stone);
+          }
+        }
+        break;
+      }
+      case 'xm_north':
+      case 'xm_north_new': {
+        // 两座站房分别启用。老站燕尾脊，新站四道起翘的波浪屋面和通长天窗。
+        const modern=id==='xm_north_new', bays=modern?4:3, pitch=d*.88/bays;
+        for (let i=-3; i<=3; i++) {
+          K.box(0,i*24,w,23,9,1.4,c('steel'));
+          for (const s of [-1,1]) for (const x of [151,191]) K.box(s*x,i*24,1.6,1.6,0,9,stone);
+        }
+        K.box(0,0,280,d*.88,0,25,K.glass);
+        ribs(280,d*.88,0,25,18,white,0,0,1.6);
+        for (let j=0; j<bays; j++) {
+          const cz=(j-(bays-1)/2)*pitch;
+          const p=(i,t) => [i*14,25+(modern?cos(t*PI/2):1-Math.abs(t))*(8+7*(i/10)**4),cz+t*pitch/2];
+          for (let i=-10; i<10; i++) {
+            for (const s of [-1,1]) {
+              const glassBand=modern && Math.abs(i+.5)<2;
+              B.quad(p(i,0),p(i+1,0),p(i+1,s*.5),p(i,s*.5),glassBand?c('blue'):c('silver'));
+              B.quad(p(i,s*.5),p(i+1,s*.5),p(i+1,s),p(i,s),white);
+            }
+            K.rod(p(i,0),p(i+1,0),.9,modern?white:c('lead'));
+          }
+          for (const i of [-10,10]) for (const s of [-1,1]) {
+            if (modern) B.quad(p(i,0),p(i,s*.5),p(i,s),[i*14,25,cz],K.glass);
+            else B.tri(p(i,0),p(i,s),[i*14,25,cz],K.glass);
+          }
+        }
+        if (modern) K.box(0,d*.462,144,d*.074,0,19,K.glass);
+        break;
+      }
+      case 'xm_exhibition': {
+        // 会展中心主馆。中央门厅突出，连续的弧顶在两端挑起。
+        const metal=c('silver');
+        K.box(0,16,w*.97,d*.72,0,h*.61,K.glass);
+        ribs(w*.97,d*.72,0,h*.61,35,white,0,16,1.8);
+        K.box(0,-58,w*.24,52,0,29,K.glass);
+        K.box(0,-58,w*.25,55,29,1.8,white);
+        const p=(i,s) => [i*(w-3)/32,h*(.69+.21*(i/16)**2+.06*cos(i*PI/4)),16+s*d*.39];
+        for (let i=-16;i<16;i++) {
+          B.quad(p(i,-1),p(i+1,-1),p(i+1,1),p(i,1),i%8===0?c('blue'):metal);
+          for (const s of [-1,1]) {
+            const foot=j=>[j*w/32*.97,h*.61,16+s*d*.36];
+            B.quad(p(i,s),p(i+1,s),foot(i+1),foot(i),K.glass);
+            K.rod(p(i,s),p(i+1,s),1.3,white);
+          }
+        }
+        for (const s of [-1,1]) B.quad(p(s*16,-1),p(s*16,1),[s*w*.485,h*.61,16+d*.36],[s*w*.485,h*.61,16-d*.36],K.glass);
+        break;
+      }
+      default: return null;
+    }
+    return done(lm.rot);
+  });
   cities.cd = city((K, X, id, lm) => {
     const { B, c, done, revolve, gable, glass, loft, win, colX, ribs, band, chamfer } = X, w = K.white, tile = K.tile, red = K.red;
     const temple = (halls, wall) => { K.box(0, 0, 70, 200, 0, .3, K.paving); for (const [z, ww, dd, h, rh, dbl] of halls) hallOf(K, 0, z, ww, dd, h, rh, wall || red, tile, dbl); for (const s of [-1, 1]) { K.box(s * 32, 0, 4, 190, 0, 4, K.stone); K.roof(s * 32, 0, 6, 192, 4, 2, tile, .5); } };

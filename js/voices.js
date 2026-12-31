@@ -92,7 +92,9 @@
   // 生成本月的反馈（周平均日、工作日早高峰等已发布结果）；kind：bad 吐槽 / good 点赞 / idea 建议
   Voices.generate = function (g) {
     const m = g.model; if (!m.trafficReady() || !m.net) return [];
-    const key = g.ym() + ':' + g.netVersion + ':' + (g.fleet?.ver||0) + ':' + (g.urbanState?.last||0) + ':' + (g.impactReport && g.impactReport.version || 0) +
+    if (CM.Folks && !g.jumping && g === CM.game && !g.folks) CM.Folks.ensure(g);
+    if (!g.pending && !g.jumping && !g.settlementError) CM.Circle.tick(g);
+    const key = [CM.I18n?.get(), g.folks?.seq, CM.Model.fareKey(g.econ.fare), g.ym()].join(':') + ':' + g.netVersion + ':' + (g.fleet?.ver||0) + ':' + (g.urbanState?.last||0) + ':' + (g.impactReport && g.impactReport.version || 0) +
       (g.city.buildArea ? ':' + g.city.lockVer + ':' + g.city.terrainVer + ':' + !!g.city.unlockAll : '');
     if (Voices.cache && Voices.cache.g === g && Voices.cache.key === key) return Voices.cache.list;
     const out = [], C = m.net.C, acc = m.net.acc, ym = g.ym(), sd = m.stDailyWk || m.stDaily;
@@ -105,10 +107,11 @@
     // meta：回复里引用的模拟数据（客流、负荷、步行距离等），见 Voices.replies
     // 发帖人的身份按话题与地点（道路、线路、设施）固定：同一片区、同一座车站的市民每月都是同一个人，可以关注（v2.3）
     const post = function (kind, topic, text, people, at, tags, place, role, dd, meta) {
-      const seed = hash(topic + text), likes = Math.max(3, Math.round(Math.sqrt(Math.max(0, people)) * 1.6 + seed % 17));
+      const target = at?.station ?? at?.zone ?? at?.fac ?? at?.line ?? at?.road ?? place;
+      const seed = hash([ym, topic, target, meta?.t, meta?.ok, tags[0] === '城际'].join('|')), likes = Math.max(3, Math.round(Math.sqrt(Math.max(0, people)) * 1.6 + seed % 17));
       const who = author(topic, place, hash(topic + '|' + (place || (at && (at.road || at.line || at.fac)) || '') + '|' + (role || '')), role);
       out.push({ id: seed, ym: ym, kind: kind, topic: topic, text: text, at: at || null, tags: tags, place: place || '', who: who, w: people, dd: dd || null, meta: meta || {},
-        likes: likes, replies: Math.round(Math.sqrt(Math.max(0, people)) / 6 + seed % 9), reposts: Math.round(likes * (0.12 + (seed % 7) / 40)), views: likes * (14 + seed % 23), ago: 1 + seed % 26 });
+        likes: likes, reposts: Math.round(likes * (0.12 + (seed % 7) / 40)), views: likes * (14 + seed % 23), ago: 1 + seed % 26 });
     };
     // 片区覆盖：人口多但步行 15 分钟内没有车站
     const gaps = [];
@@ -135,7 +138,7 @@
       const crowd = [];
       C.stations.forEach(function (s, i) { const r = CM.Model.stRatio(sd, i, C); if (r > 0.9) crowd.push([i, r]); });
       crowd.sort(function (a, b) { return b[1] - a[1]; });
-      for (const c of crowd.slice(0, 2)) { const s = C.stations[c[0]]; post('bad', 'crowd', fill(say(SAY.crowd, hash(s.id) + ym), { s: s.name }), sd.inn[c[0]] + sd.out[c[0]], { station: s.id }, ['拥挤'], s.name, null, ['crowd', { s: s.name }], { s: s.name, peak: sd.peak[c[0]], cap: CFG.metro.stationCap[s.size], size: s.size }); }
+      for (const c of crowd.slice(0, 2)) { const s = C.stations[c[0]], wk = CM.Model.stBottleneck(sd,c[0],C)?.worst; post('bad', 'crowd', fill(say(SAY.crowd, hash(s.id) + ym), { s: s.name }), sd.inn[c[0]] + sd.out[c[0]], { station: s.id }, ['拥挤'], s.name, null, ['crowd', { s: s.name }], { s: s.name, peak: wk ? wk.peak : sd.peak[c[0]], cap: wk ? wk.cap : CFG.metro.stationCap[s.size], size: s.size }); }
     }
     // 线路：最挤的区段与表现好的线路
     const lc = CM.Tasks ? CM.Tasks.crowdOf(g) : [], ls = CM.Tasks ? CM.Tasks.lineStats(g) : new Map();
@@ -170,8 +173,8 @@
         post('idea','fac',opening.name+' · 新启用'+(opening.peak?' · '+opening.peak:''),Math.max(1,stats?.vol||1),{fac:opening.id},['新设施'],'',FAC_ROLE[opening.t],null,{opening:true,x:opening.name});
       }
       const fs = [];
-      for (const f of m.fn.list) { if (f===opening || f.T.hub) continue; const r = CM.Tasks.facShareOf(m, f, CM.Tasks.facBasis(f)); if (r && r.vol > 4000 && r.share < 0.08 &&
-        (!g.city.buildArea || g.city.inBuildArea(f.x, f.y)) && CM.Tasks.facServable(g.city, f, m.fn)) fs.push([f, r.vol, r.share]); }
+      for (const f of m.fn.list) { if (f===opening || f.T.hub) continue; const gate=CM.Fac.accessPoint?.(f,g.city)||f; const r = CM.Tasks.facShareOf(m, f, CM.Tasks.facBasis(f)); if (r && r.vol > 4000 && r.share < 0.08 &&
+        (!g.city.buildArea || g.city.inBuildArea(gate.x,gate.y)) && CM.Tasks.facServable(g.city, f, m.fn)) fs.push([f, r.vol, r.share]); }
       fs.sort(function (a, b) { return b[1] - a[1]; });
       // 设施步行 10 分钟内已有运营车站时，不说「附近没有地铁站」，改说到访者住处离地铁远
       const acc = m.net.acc, C2 = m.net.C;
@@ -209,7 +212,18 @@
     const usedPic = new Set();
     for (const p of list) if (p.dd && p.id % 10 < 4 && !usedPic.has(p.dd[0])) { p.pic = p.dd; usedPic.add(p.dd[0]); }
     if (!list.slice(0, 4).some(function (p) { return p.pic; })) { const f = list.slice(0, 4).find(function (p) { return p.dd; }); if (f) f.pic = f.dd; }
+    CM.CircleLife.append(g,list);
+    const story=g.tutorial && CM.Tutorial?.citizen?.(g);
+    if(story){
+      post(story.positive?'good':'idea','city',story.message,0,story.line?{line:story.line}:null,['青湾'],'南岸','小林',null,{t:story.positive?'qw-open':'qw-intro'});
+      const item=out.pop();
+      Object.assign(item.who,{nick:'南岸小林',ch:'林',handle:'@qingwan_lin'});
+      item.ago=0;list.unshift(item);
+    }
+    const round = new Map();
+    for (const p of list) CM.CircleTalk.decorate(g,p,round);
     archive(g, list);
+    CM.Circle.hot(g,list);
     Voices.cache = { g: g, key: key, list: list };
     return list;
   };
@@ -217,27 +231,31 @@
   const ARCH = 12;
   const BIO = { cover: '住在{p}，盼着地铁修到家门口', newst: '常在{p}站进出', xfer: '每天在{p}站换乘', crowd: '每天早高峰挤地铁', fare: '精打细算过日子', road: '每天在路上通勤', fac: '常去{p}', line: '每天坐地铁通勤', city: '关心城市发展的{p}市民' };
   const bioOf = function (p) { return fill(BIO[p.topic] || BIO.city, { p: short(p.place) || (p.meta && (p.meta.x || p.meta.r || p.meta.l)) || '' }).replace(/^住在，|^常去$/, ''); };
-  const keep = function (p) { return { id: p.id, ym: p.ym, kind: p.kind, topic: p.topic, text: p.text, tags: p.tags, at: p.at, place: p.place, meta: p.meta, pic: p.pic || null, likes: p.likes, replies: p.replies, reposts: p.reposts, views: p.views, ago: p.ago }; };
+  const keep = function (p) { return { id: p.id, ym: p.ym, kind: p.kind, topic: p.topic, text: p.text, tags: p.tags, at: p.at, place: p.place, meta: p.meta, pic: p.pic || null, likes: p.likes, reposts: p.reposts, views: p.views, ago: p.ago }; };
   const archive = function (g, list) {
     const F = Voices.follows(g);
     for (const p of list) { const f = F[p.who.handle]; if (!f || f.posts.some(function (q) { return q.id === p.id; })) continue; f.posts.unshift(keep(p)); if (f.posts.length > ARCH) f.posts.length = ARCH; }
   };
+  Voices.archive = archive;
   Voices.bioOf = bioOf;
   Voices.follows = function (g) { return (g && g.voices && g.voices.follow) || {}; };
   Voices.isFollowed = function (g, hd) { return !!Voices.follows(g)[hd]; };
   Voices.setFollow = function (g, p, on) {
     const V = g.voices || (g.voices = { follow: {}, seen: 0 }), hd = p.who.handle;
+    V.follow ||= {};
     if (!on) { delete V.follow[hd]; return false; }
-    if (!V.follow[hd]) { V.follow[hd] = { who: { nick: p.who.nick, color: p.who.color, ch: p.who.ch, handle: hd }, bio: bioOf(p), since: g.ym(), posts: [] }; archive(g, Voices.generate(g)); }
+    if (!V.follow[hd]) { V.follow[hd] = { who: { nick: p.who.nick, color: p.who.color, ch: p.who.ch, handle: hd }, bio: bioOf(p), since: g.ym(), posts: [] }; archive(g, Voices.generate(g)); if (Number.isFinite(p.id)) archive(g,[p]); }
     return true;
   };
   // 某位市民的动态：本月的加上关注后存下的，新的在前
   Voices.postsOf = function (g, hd) {
     const f = Voices.follows(g)[hd], arch = f ? f.posts : [];
-    // 与存档里同一条动态（措辞相同）按第一次出现的月份显示
+    // 旧版的相同动态保留首次发布时间。
     const out = Voices.generate(g).filter(function (p) { return p.who.handle === hd; }).map(function (p) { const q = arch.find(function (x) { return x.id === p.id; }); return q && q.ym < p.ym ? Object.assign({}, p, { ym: q.ym, ago: q.ago }) : p; });
-    for (const q of arch) if (!out.some(function (p) { return p.id === q.id; })) out.push(Object.assign({ who: f.who }, q));
-    return out.sort(function (a, b) { return (b.ym || 0) - (a.ym || 0) || a.ago - b.ago; });
+    for (const q of arch) if (!out.some(p => p.id === q.id)) out.push(CM.Circle.localize(g,{who:f.who,...q}));
+    if (CM.CircleLife.idOf(g,hd) != null) for (const p of CM.CircleLife.postsOf(g,hd)) if (!out.some(q => q.id === p.id)) out.push(p);
+    out.sort((a,b) => (b.ym || 0) - (a.ym || 0) || a.ago - b.ago);
+    return out.slice(0,ARCH);
   };
   // 关注的人在上次打开「关注」之后发的新动态数（关注当月已有的动态不算）
   Voices.newCount = function (g) {
@@ -246,92 +264,14 @@
     return n;
   };
   Voices.badCount = function (g) { return Voices.generate(g).filter(function (p) { return p.kind === 'bad'; }).length; };
-  // 评论区（v2.3）：每条动态两三条回复，内容引用同一份模拟数据（片区人口与最近车站、车站负荷、换乘步行、线路满载率、
-  // 道路拥堵指数、设施到访与地铁比例、票价……），运营方账号对其中一部分作出说明。按动态固定，不随机
-  const RP = {
-    cover: ['{p}这一片住着约 {pop}人，离最近的「{st}」站直线还有 {km} km。', '+1，每天出门光走到车站就要二十多分钟。'],
-    coverOff: '已收到。{p}的居住人口与通勤需求已经记录，线网规划会优先研究这一带。',
-    newst: ['{s}站开通后，日均进出站约 {flow}人次，比想象中热闹。', '在这里还能换乘 {lines}，方便多了。', '终于不用再转两趟公交了！'],
-    xfer: ['{m} 米大约要走 {min} 分钟，加上进出闸机更久。', '同感，{s}和{t}要是能同站换乘就好了。'],
-    xferOld: '{m} 米大约要走 {min} 分钟，加上进出检票口更久。',
-    xferOff: '两站之间步行约 {min} 分钟，每天约 {xf}人次在这里换乘，已转交规划研究同站换乘。',
-    level: ['天地换乘要走一段垂直通道，高峰时电梯口排长队。', '每天约 {xf}人次在{s}站换乘，确实该优化。'],
-    crowd: ['{s}站高峰小时进出站约 {peak} 人次，设计容量 {cap}，负荷 {pct}。', '建议把{s}站扩建成大型站。', '我现在都提前二十分钟出门。'],
-    crowdOff: '高峰时段已加派站务疏导客流；车站扩建与列车加长正在评估。',
-    lineCrowd: ['{l}最挤的一段早高峰满载率约 {lf}。', '{l}每天上车约 {riders}人次，不挤才怪。', '能不能升级沿线车站，把列车加长？'],
-    lineGood: ['{l}每天上车约 {riders}人次，早高峰最挤的区段满载率也只有 {lf}。', '同感，换乘也方便。'],
-    impact: ['地铁出行分担率已经到 {share}。', '新线开通后，每天多了约 {add}人次坐地铁。'],
-    fare: ['平均每次乘车约 {fu}。', '能不能出个月票或学生优惠？', '票款也要养活运营，地铁本来就不太赚钱。'],
-    road: ['{r}早高峰拥堵指数约 {ci}（1.0 为畅通，1.6 以上为严重拥堵）。', '坐地铁至少能准时到。'],
-    roadOk: ['{r}最近确实顺多了。', '车少了，公交也快了。'],
-    fac: ['{x}每天约 {vol}人次到访，坐地铁来的只有 {share}。', '附近要是有站，周末肯定更方便。'],
-    facnear: ['{x}每天约 {vol}人次到访，坐地铁来的只有 {share}。', '{s}站离{x}步行约 {w} 分钟，可到访的人多数住得离地铁站很远，线网铺开以后会好起来。'],
-    city: ['本月乘客满意度 {sat} 分，地铁分担率 {share}。', '同意！'],
-  };
-  // 路人闲聊（v3.0）：不引用数据的日常回复，按帖子固定选取；楼主接话按话题
-  const CHAT = {
-    cover: ['同一片的，早上公交站排队排到马路上。', { a: 2010, t: '我们小区群里天天在问地铁什么时候来。' }, { b: 2010, t: '街坊们见面就问地铁什么时候来。' }, '前几年就说要规划了，到现在还没动静。',
-      { a: 1910, t: '晚上打车要等半天，司机还不太愿意来。' }, { b: 1910, t: '晚上雇车要等半天，车夫还不太愿意来。' }],
-    newst: [{ a: 1980, t: '昨天去坐了，站里很凉快！' }, { b: 1980, t: '昨天去坐了，站里比外面暖和！' }, '房东已经在说要涨房租了……',
-      { a: 2016, t: '出口那边能不能多放点共享单车？' }, { b: 2016, t: '出口那边要是多开几家小店就好了。' }, '恭喜恭喜，我们那儿还在等。'],
-    xfer: ['下雨天走这段最难受。', '第一次来还以为自己走错了。', '换乘通道要是能加个顶棚就好了。', '老人小孩走这一段真的累。'],
-    crowd: [{ a: 2015, t: '同款早高峰，我已经练成单脚站立了。' }, { b: 2015, t: '一样的早高峰，我已经练成单脚站立了。' }, { a: 2010, t: '每天早上都在怀疑人生。' }, { b: 2010, t: '每天早上都像打了一仗。' },
-      '错峰吧，八点半以后会好一点。', '上周差点被挤下车……'],
-    line: ['确实，比公交靠谱多了。', '这条线开得很稳，站着都能看书。', '晚上回家还能有座，幸福。', '早上能准点到公司，全靠它。'],
-    fare: ['学生能打折就好了。', { a: 1950, t: '算下来还是比开车便宜，就是每天心疼一下。' }, { a: 1910, b: 1950, t: '算下来还是比打车便宜，就是每天心疼一下。' }, { b: 1910, t: '算下来还是比雇马车便宜，就是每天心疼一下。' },
-      '公司有交通补贴的举个手。', '多坐几站少坐几站，价格差不了多少。'],
-    road: ['同堵，我在车上把早饭都吃完了。', { a: 1970, t: '每天在这条路上能听完一整张专辑。' }, { b: 1970, t: '每天在这条路上能看完一整份报纸。' },
-      { a: 1995, t: '骑电动车都比开车快。' }, { a: 1950, b: 1995, t: '骑自行车都比开车快。' }, { b: 1950, t: '走路都比坐车快。' }, '下雨天更别提了。'],
-    fac: ['上次去等公交等了半个小时。', '周末带孩子去，公交挤得不行。', '修个站吧，真的很需要。', { a: 1950, t: '附近停车也难，只能打车。' }, { b: 1950, t: '附近也不好叫车，只能走过去。' }],
-    city: ['确实，这几年变化挺大的。', '外地朋友也这么说。', '还有进步空间，继续加油。', '希望明年更好。'],
-  };
-  const OP = { cover: '谢谢大家顶，希望规划的人能看到。', newst: [{ a: 2015, t: '下次约着一起去打卡！' }, { b: 2015, t: '下次约着一起去坐一趟！' }], xfer: '是啊，尤其是拿着东西的时候。', crowd: '看来不止我一个人这样……', line: '对，推荐给大家。', fare: '主要是天天都要坐，积少成多。', road: '明天试试坐地铁。', fac: '对，就差一个站。', city: '一起加油。' };
-  const fillN = function (t, v) { return t.replace(/\{(\w+)\}/g, function (m, k) { return v[k] != null ? v[k] : ''; }); };
-  Voices.replies = function (g, p) {
-    curY = Number.isFinite(p.ym) ? Math.floor(p.ym / 12) : g.clock.y;
-    const M = p.meta || {}, out = [], off = { nick: (CM.DATA.city || '') + '地铁', handle: '@metro_official', color: 'var(--x-blue)', ch: '', official: true };
-    const add = function (tpl, v, official, who, to) {
-      const sd = hash(p.id + ':' + out.length);
-      out.push({ id: sd, who: official ? off : (who || author(p.topic, null, sd)), text: fillN(tpl, v), ago: Math.max(1, p.ago - sd % Math.max(1, p.ago)), likes: Math.max(1, Math.round(p.likes * (0.04 + (sd % 30) / 100))), official: !!official, op: who === p.who, to: to || null });
-    };
-    const pct = function (v) { return U.fmtPct(v, 0); }, ppl = function (v) { return U.fmtPeople(v); };
-    if(M.urban){
-      add(CM.I18n?.get()==='en'?'Open the station panel to see changes within 800 m. Metro effects are estimates.':'车站详情可以查看周围 800 米的变化，地铁带动的净迁入是估算值。',{},true);
-      return out;
-    }
-    switch (p.topic) {
-      case 'mobility': {
-        if (M.inn>0) add(CM.I18n?.get()==='en' ? 'About {n} daily entries here. See Riders for estimated origins and access modes.' : '本站日均约有 {n} 人次进站。打开车站的客流页，可以查看乘客来源和接驳方式。', {n:ppl(M.inn)},true);
-        break;
-      }
-      case 'cover': { const nr = M.near || {}; const v = { p: M.p || p.place, pop: ppl(M.pop || 0), st: nr.name || '', km: nr.km != null ? U.fmtNum(nr.km, 1) : '?' }; if (nr.name) add(RP.cover[0], v); add(RP.cover[1], v); add(RP.coverOff, v, true); break; }
-      case 'newst': { const v = { s: M.s, flow: ppl(M.flow || 0), lines: (M.lines || []).join('、') }; add(RP.newst[0], v); if ((M.lines || []).length > 1) add(RP.newst[1], v); add(RP.newst[2], v); break; }
-      case 'xfer': if (M.passage) { add('每天约 {xf}人次使用这条换乘通道。', { xf: ppl(M.xf || 0) }, true); } else if (M.levels) { const v = { s: M.s, xf: ppl(M.xf || 0) }; add(RP.level[0], v); add(RP.level[1], v); } else { const v = { s: M.s, t: M.t, m: M.m, min: Math.ceil((M.m || 0) / CFG.walk.mPerMin), xf: ppl(M.xf || 0) }; add(curY < 1965 ? RP.xferOld : RP.xfer[0], v); add(RP.xfer[1], v); add(RP.xferOff, v, true); } break;
-      case 'crowd': if (M.l) { const v = { l: M.l, lf: pct(M.lf || 0), riders: ppl(M.riders || 0) }; add(RP.lineCrowd[0], v); add(RP.lineCrowd[1], v); add(RP.lineCrowd[2], v); } else { const v = { s: M.s, peak: U.fmtInt(M.peak || 0), cap: U.fmtInt(M.cap || 0), pct: pct((M.peak || 0) / Math.max(1, M.cap || 1)) }; add(RP.crowd[0], v); add(RP.crowd[1], v); add(RP.crowdOff, v, true); } break;
-      case 'line': if (M.l) { const v = { l: M.l, riders: ppl(M.riders || 0), lf: pct(M.lf || 0) }; add(RP.lineGood[0], v); add(RP.lineGood[1], v); } else { const v = { share: pct(M.share || 0), add: ppl(Math.max(0, M.add || 0)) }; add(RP.impact[0], v); add(RP.impact[1], v); } break;
-      case 'fare': { const v = { fu: M.fu || (M.f ? M.f + ' ' + CFG.money.unit : '') }; if (v.fu) add(RP.fare[0], v); add(RP.fare[1], v); add(RP.fare[2], v, true); break; }
-      case 'road': { const v = { r: M.r, ci: (M.ci || 1).toFixed(2) }; if (M.ok) { add(RP.roadOk[0], v); add(RP.roadOk[1], v); } else { add(RP.road[0], v); add(RP.road[1], v); } break; }
-      case 'fac': {
-        if(M.opening){
-          add(CM.I18n?.get()==='en'?'Check the facility layer for weekday and weekend visits.':'打开设施出行需求图层，能对比工作日和周末的到访情况。',{},true);
-          return out;
-        }
-        const v = { x: M.x, vol: ppl(M.vol || 0), share: pct(M.share || 0), s: M.s || '', w: M.w || 0 }, R2 = M.s ? RP.facnear : RP.fac; add(R2[0], v); add(R2[1], v); break; }
-      default: { const v = { sat: Math.round(M.sat || g.econ.sat), share: pct(M.share || 0) }; add(RP.city[0], v); add(RP.city[1], v); }
-    }
-    // 路人闲聊插在第二条，有时回复的是楼上；约三分之一的帖子楼主接一句（官方说明保持在最后）
-    const tk = CHAT[p.topic] ? p.topic : 'city', hs = hash('chat' + p.id), offi = out.length && out[out.length - 1].official ? out.pop() : null;
-    const prev = out.length ? out[0] : null, chat = M.passage ? ['第一次来还以为自己走错了。', '老人小孩走这一段真的累。'] : eraList(CHAT[tk]); add(chat[hs % chat.length], {}, false, null, prev && hs % 2 ? prev.who.handle : null);
-    if (hs % 3 === 0 && OP[tk]) add(Array.isArray(OP[tk]) ? eraList(OP[tk])[0] : OP[tk], {}, false, p.who, out[out.length - 1].who.handle);
-    if (offi) out.push(offi);
-    return out;
-  };
+  // 官方发言和乘客讨论共用一个帖子，回复顺序和列表计数保持一致。
+  Voices.replies = (g,p) => CM.Circle.replies(g,p);
   Voices.eraRole = eraRole;   // folks.js 的固定市民用同一套年代叫法
   CM.Voices = Voices;
 
-  // ======================== 「地铁圈」App：乘客之声（v2.3，仿社交平台） ========================
+  // ======================== 「地铁圈」App：乘客、市民与运营方 ========================
   // 点右下角满意度入口，窗口从入口处放大打开（像打开手机 App）；按 Esc、点「回到城市」或窗口外收回入口。
-  // 左栏导航；中间时间线：运营方置顶动态（满意度与投票）+ 乘客动态（话题标签、偶尔附随手涂鸦）；右栏搜索、满意度构成与热议话题
+  // 左栏导航、乘客动态与运营方记录、右栏搜索与本月热榜。移动端共用五个底栏入口。
   const SVG = function (d, cls) { return '<svg viewBox="0 0 24 24" class="' + (cls || 'vx-i') + '" aria-hidden="true">' + d + '</svg>'; };
   const XI = {
     reply: SVG('<path d="M4.5 5.5h15v10h-9l-4 3.5v-3.5h-2z"/>'),
@@ -340,7 +280,6 @@
     views: SVG('<path d="M5 19v-7M10 19V6M15 19v-9M20 19v-4"/>'),
     verified: SVG('<path class="vb" d="M12 2.5l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 21.5l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z"/><path class="ck" d="M8.3 12.2l2.5 2.5 4.9-5"/>', 'vx-ver'),
   };
-  const KIND = { bad: '吐槽', good: '点赞', idea: '建议' };
   const sfx = function (n) { if (CM.Sound) CM.Sound.play(n); };
   const num = function (n) { n = Math.round(n); return n >= 1e4 ? U.fmtPeople(n) : String(n); };
   const clean = function (s) { return String(s || '').replace(/（.*?）/g, ''); };
@@ -348,16 +287,28 @@
     const g = this.g(); if (!g) return;
     if (this.voApp) { if (view) this.voApp.show(view); else this.voApp.close(); return; }
     const self = this, st = { f: this._voF || 'all', q: '', topic: '', view: view || 'feed' }, I18 = function (el) { if (CM.I18n) CM.I18n.localize(el); return el; };
-    const liked = this._voLiked || (this._voLiked = new Set()), shared = this._voShared || (this._voShared = new Set());
+    const sessions = this._voSessions || (this._voSessions = new WeakMap());
+    if (!sessions.has(g)) sessions.set(g, { liked:new Set(), shared:new Set() });
+    const { liked, shared } = sessions.get(g);
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // 英文界面：头像上的字取翻译后名字的首字母（单个汉字没法翻译）；分句之间补空格
     const isEnglish = function () { return CM.I18n && CM.I18n.get() === 'en'; };
     const topicText = function (tag) { return CM.I18n ? CM.I18n.text(tag) : tag; };
+    const tr = (zh, en) => isEnglish() ? en : topicText(zh);
+    const kindName = k => ({bad: '吐槽', good: '点赞', idea: '建议', life: tr('日常', 'Life')})[k] || '动态';
+    const operator = () => topicText(CM.DATA.city) + tr('地铁', ' Metro');
+    const savedChange = function () { g.touch(); self.markUnsaved(); self.scheduleAutosave(); };
+    const citizen = hd => {
+      const id = CM.CircleLife.idOf(g, hd);
+      return id != null ? CM.Folks.byId(g, id) : null;
+    };
+    const bio = p => CM.CircleLife.profile(g, p.who.handle) || CM.CircleTalk.persona(g, p) || CM.Voices.bioOf(p);
     const AV = function (who) {
+      const c = citizen(who.handle); if (c) return AVF(c);
       const glyph = isEnglish() ? (CM.I18n.text(who.nick).match(/[A-Za-z]/)?.[0] || '·').toUpperCase() : topicText(who.ch);
       return h('span', { 'data-no-i18n': '' }, glyph);
     };
-    let closing = false, list = [];
+    let closing = false, list = [], sheet = null;
     const back = h('div', { class: 'vx-back', onclick: function () { close(); } });
     const app = h('div', { class: 'vx-app', role: 'dialog', 'aria-modal': 'true', 'aria-label': '地铁圈 · 乘客之声', tabindex: '-1' });
     const search = h('input', { type: 'search', class: 'vx-q', placeholder: '搜索动态、地点或 #话题', 'aria-label': '搜索动态', autocomplete: 'off' });
@@ -367,7 +318,7 @@
       if (st.view === 'feed') { drawFeed(); tl.scrollTop = 0; }
     });
     const submitQuery = () => {
-      st.topic = ''; st.q = search.value.trim(); st.f = 'all'; search.blur();
+      st.topic = ''; st.q = search.value.trim(); st.f = self._voF = 'all'; search.blur();
       setView('feed');
     };
     search.addEventListener('keydown', e => {
@@ -379,15 +330,17 @@
     tl.append(head, feed);
     // 关闭 App 后再执行（定位、打开详情），地图不被窗口挡住
     const then = function (fn) { return function () { close(fn); }; };
-    const setQ = function (tag) { st.topic = tag; st.q = search.value = topicText(tag); app.classList.remove('side-open'); if (st.view !== 'feed') setView('feed'); else drawFeed(); tl.scrollTop = 0; };
+    const setQ = function (tag) { st.topic = tag; st.q = search.value = topicText(tag); st.f = self._voF = 'all'; setView('feed'); };
     // 视图：feed 时间线、following 关注的市民、sat 居民满意度（原指标详情页，融入 App），以及从中打开的 post 帖子与评论区、user 市民主页；
     // 打开帖子或主页时记下来处，左上角的返回箭头回到原来的视图和滚动位置
     st.root = st.view; st.hist = [];
     const show = function (s, top) {
-      st.view = s.view; st.post = s.post || null; st.user = s.user || null;
+      if (sheet) dismissSheet();
+      st.view = s.view; st.post = s.post ?? null; st.user = s.user ?? null;
       navs.home.classList.toggle('on', st.root === 'feed'); navs.fol.classList.toggle('on', st.root === 'following'); navs.sat.classList.toggle('on', st.root === 'sat');
       navs.story.classList.toggle('on', st.root === 'stories'); navs.route.classList.toggle('on', st.root === 'nav');
-      app.classList.remove('side-open'); draw(); tl.scrollTop = top || 0;
+      navs.mine.classList.toggle('on', st.root === 'mine');
+      toggleSide(false); draw(); tl.scrollTop = top || 0;
       rail.querySelector('.vx-nav.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
     const setView = function (v) { st.root = v; st.hist = []; show({ view: v }); };
@@ -397,29 +350,46 @@
     const openUser = function (hd) { if (st.view === 'user' && st.user === hd) return; open({ view: 'user', user: hd }); };
     const backBtn = function () { return h('button', { class: 'vx-backbtn', 'aria-label': '返回', onclick: goBack }, ic('arrowL', 18)); };
     const ymText = function (ym) { return Math.floor(ym / 12) + '年' + (ym % 12 + 1) + '月'; };
-    const when = function (p) { return p.ym && p.ym < g.ym() ? ymText(p.ym) : p.ago + '天'; };
-    const nav = function (icon, label, fn, on) { return h('button', { class: 'vx-nav' + (on ? ' on' : ''), 'data-v': icon, 'aria-label': label, onclick: fn }, ic(icon, 22), h('span', null, label)); };
+    const when = function (p) { return p.ym && p.ym < g.ym() ? ymText(p.ym) : p.ago ? tr(p.ago + '天前',p.ago + 'd ago') : tr('刚刚','Just now'); };
+    // data-v 和 .vx-exit 供教程定位。横竖屏复用同一组按钮，切换方向不丢失阅读位置。
+    const nav = function (icon, label, fn, on) { return h('button', { class: 'vx-nav' + (on ? ' on' : ''), 'data-v': icon, 'aria-label':label, onclick: fn }, ic(icon, 22), h('span', {class:'vx-full'}, label), h('span', {class:'vx-short'})); };
     const navs = {
-      home: nav('home', '首页', function () { st.f = 'all'; st.topic = ''; st.q = ''; search.value = ''; setView('feed'); }, st.view === 'feed'),
+      home: nav('home', '首页', function () { setQ(''); }, st.view === 'feed'),
       fol: nav('people', '关注的人', function () { setView('following'); }, st.view === 'following'),
       story: nav('book', '市民故事', function () { setView('stories'); }, st.view === 'stories'),
       route: nav('route', '导航', function () { setView('nav'); }, st.view === 'nav'),
       sat: nav('smile', '满意度', function () { setView('sat'); }, st.view === 'sat'),
+      mine: nav('metro', tr('我的回复', 'My replies'), function () { setView('mine'); }, st.view === 'mine'),
+    };
+    const explore = h('button', { class: 'vx-nav vx-explore vx-mobile-explore', 'aria-label': '探索', 'aria-expanded':'false', onclick: () => toggleSide(!app.classList.contains('side-open')) }, ic('search', 20),ic('close',20));
+    const toggleSide = on => {
+      app.classList.toggle('side-open', on);
+      explore.setAttribute('aria-expanded', String(on));
+      if (on) side.scrollTop = 0;
+      else if (document.activeElement === search) search.blur();
+    };
+    const navLabels = () => {
+      const names = {home:['首页','Home'],fol:['关注','Following'],route:['导航','Routes'],story:['市民','People'],mine:['我的','Me']};
+      for (const name of Object.keys(names)) navs[name].querySelector('.vx-short').textContent = tr(...names[name]);
+      const label = tr('我的回复','My replies');
+      navs.mine.querySelector('.vx-full').textContent = label;
+      navs.mine.setAttribute('aria-label', label);
     };
     // 「关注」上的蓝色角标：关注的市民在上次查看之后发的新动态数；「市民故事」上的角标：上次查看之后的新故事
     const folBadge = h('i', { class: 'vx-badge' }); navs.fol.appendChild(folBadge);
     const storyBadge = h('i', { class: 'vx-badge' }); navs.story.appendChild(storyBadge);
+    const replyBadge = h('i', { class: 'vx-badge' }); navs.mine.appendChild(replyBadge);
     const updBadge = function () {
       const n = CM.Voices.newCount(g); folBadge.textContent = n > 9 ? '9+' : (n ? String(n) : ''); folBadge.style.display = n ? '' : 'none';
       const s = CM.Folks && st.view !== 'stories' ? CM.Folks.newCount(g) : 0; storyBadge.textContent = s > 9 ? '9+' : (s ? String(s) : ''); storyBadge.style.display = s ? '' : 'none';
+      const u = CM.Circle.summary(g).unread;
+      replyBadge.textContent = u > 9 ? '9+' : String(u); replyBadge.style.display = u ? '' : 'none';
     };
     const rail = h('nav', { class: 'vx-rail' },
       h('div', { class: 'vx-logo' }, h('span', { class: 'vx-mark' }, ic('metro', 20)), h('b', null, '地铁圈')),
-      navs.home, navs.fol, navs.story, navs.route, navs.sat,
-      // 窄窗口收起右栏时，「探索」切换显示搜索、满意度、热议话题与推荐关注
-      h('button', { class: 'vx-nav vx-explore', 'aria-label': '探索', onclick: function () { app.classList.toggle('side-open'); } }, ic('search', 22), h('span', null, '探索')),
+      navs.home, navs.fol, navs.route, navs.story, navs.sat, navs.mine, explore,
       h('span', { class: 'grow' }),
-      h('button', { class: 'vx-exit', 'aria-label': '回到城市', onclick: function () { close(); } }, ic('back', 18), h('span', null, '回到城市')));
+      h('button', { class: 'vx-exit', 'aria-label': '回到城市', onclick: function () { close(); } }, ic('map', 19), h('span', null, '回到城市')));
     app.append(rail, tl, side);
     const locateFn = function (at) {
       if (!at) return null;
@@ -432,7 +402,7 @@
         if (at.station) { const s = g.net.stations[at.station]; if (s) { self.select({ kind: 'station', id: at.station }); self.flyTo(s.x, s.y, Math.max(self.R.cam.zoom, 22)); } }
         else if (at.zone != null) self.locateZone(at.zone);
         else if (at.line) self.openPage('line', at.line);
-        else if (at.fac) { const f = CM.Fac.byId(at.fac); if (f) { self.select({ kind: 'facility', id: f.id }); self.locatePoint(f.x, f.y, f.name, Math.max(0.8, f.r), 3); } }
+        else if (at.fac) { const f = CM.Fac.byId(at.fac); if (f) { self.select({ kind: 'facility', id: f.id }); self.locateFacility(f); } }
         else if (at.road) { self.R.layerOpt.cong = 'am'; self.setLayer('cong'); }
       });
     };
@@ -442,7 +412,7 @@
     const followBtn = function (p) {
       const b = h('button', { class: 'vx-follow', 'data-hd': p.who.handle, 'data-silent': '1', onclick: function (e) {
         e.stopPropagation();
-        const on = !CM.Voices.isFollowed(g, p.who.handle); sfx(on ? 'follow' : 'tap'); CM.Voices.setFollow(g, p, on); self.markUnsaved();
+        const on = !CM.Voices.isFollowed(g, p.who.handle); sfx(on ? 'follow' : 'tap'); CM.Voices.setFollow(g, p, on); savedChange();
         app.querySelectorAll('.vx-follow').forEach(function (x) { if (x.dataset.hd === p.who.handle) paintFollow(x); });
         updBadge();
       } });
@@ -457,36 +427,32 @@
     const accRow = function (p) {
       return h('div', { class: 'vx-acc clickable', onclick: function (e) { if (!e.target.closest('button')) openUser(p.who.handle); } },
         h('span', { class: 'vx-ava sm', style: { background: p.who.color } }, AV(p.who)),
-        h('div', { class: 'vx-nm' }, h('b', null, p.who.nick), h('span', { class: 'vx-hd' }, p.who.handle), h('small', null, CM.Voices.bioOf(p))), followBtn(p));
+        h('div', { class: 'vx-nm' }, h('b', null, p.who.nick), h('span', { class: 'vx-hd' }, p.who.handle), h('small', null, bio(p))), followBtn(p));
     };
-    // 帖子：本月的动态，或关注后存下的旧动态
+    // 已回帖保留当时的情境。旧档无关注记录时仍可从「我的回复」回看原帖。
     const findPost = function (id) {
-      const p = list.find(function (x) { return x.id === id; }); if (p) return p;
-      const F = CM.Voices.follows(g); for (const k in F) for (const q of F[k].posts) if (q.id === id) return Object.assign({ who: F[k].who }, q);
-      return null;
+      const p = CM.Circle.find(g, id) || list.find(x => x.id === id);
+      if (p) return p;
+      for (const f of Object.values(CM.Voices.follows(g))) {
+        const q = f.posts.find(x => x.id === id);
+        if (q) return CM.Circle.localize(g, { who: f.who, ...q });
+      }
+      return CM.CircleLife.find(g,id);
     };
-    const toggle = function (set, p, el, base) { if (set.has(p.id)) set.delete(p.id); else set.add(p.id); const on = set.has(p.id); sfx(on ? (set === liked ? 'like' : 'repost') : 'tap'); el.classList.toggle('on', on); el.querySelector('.vx-n').textContent = num(base + (on ? 1 : 0)); if (on) el.classList.add('pop'); setTimeout(function () { el.classList.remove('pop'); }, 400); };
-    // 运营方置顶：本月满意度、最认可与最需改进的方面，以及由满意度推算的投票结果
-    const official = function () {
-      const sp = isEnglish() ? ' ' : '';
-      const sat = g.econ.sat, hist = g.history, prev = hist.length > 1 ? hist[hist.length - 2].sat : null, sf = g.econ.satFactors, fs = sf ? sf.factors : [];
-      const pos = fs.filter(function (f) { return f.v > 0.3; }).sort(function (a, b) { return b.v - a.v; })[0], neg = fs.filter(function (f) { return f.v < -0.3; }).sort(function (a, b) { return a.v - b.v; })[0];
-      // 分句各成一段文字（英文界面按整句翻译）
-      const parts = ['你对本月的地铁服务满意吗？', '本月乘客满意度 ' + Math.round(sat) + ' 分' + (prev != null && Math.abs(sat - prev) >= 0.5 ? '，比上月' + (sat > prev ? '上升 ' : '下降 ') + U.fmtNum(Math.abs(sat - prev), 1) + ' 分' : '') + '。'];
-      if (pos) parts.push('大家最认可：' + clean(pos.label) + '。');
-      if (neg) parts.push('最需要改进：' + clean(neg.label) + '。');
-      parts.push('感谢每一位乘客的反馈！');
-      let ps = U.clamp((sat - 35) / 55, 0.05, 0.9), pb = U.clamp((65 - sat) / 55, 0.04, 0.9), pm = Math.max(0.06, 1 - ps - pb); const t = ps + pb + pm; ps /= t; pb /= t; pm /= t;
-      const mx = Math.max(ps, pm, pb), votes = Math.max(120, Math.round((((g.model.daily && g.model.daily.metro) || 0)) / 40));
-      const poll = h('div', { class: 'vx-poll' }, [['满意', ps], ['一般', pm], ['不满意', pb]].map(function (o) {
-        return h('div', { class: 'vx-opt' + (o[1] >= mx - 1e-9 ? ' top' : '') }, h('i', { style: { width: (o[1] * 100).toFixed(1) + '%' } }), h('span', null, o[0]), h('b', null, U.fmtPct(o[1], 0)));
-      }), h('small', null, num(votes) + ' 票 · 本月结果'));
-      return h('article', { class: 'vx-post official' },
-        h('div', { class: 'vx-pin' }, ic('pin', 13), '置顶'),
-        h('span', { class: 'vx-ava', style: { background: 'var(--accent)' } }, ic('metro', 20)),
-        h('div', { class: 'vx-body' },
-          h('div', { class: 'vx-who' }, h('b', null, CM.DATA.city + '地铁'), h('span', { class: 'vx-vb', html: XI.verified }), h('span', { class: 'vx-hd' }, '@metro_official · ' + g.clock.m + '月' + Math.max(1, g.clock.d - 1) + '日')),
-          h('p', { class: 'vx-text' }, parts.map(function (s, i) { return i ? [sp, s] : s; })), poll));
+    const toggle = function (set, p, el, base) { if (set.has(p.id)) set.delete(p.id); else set.add(p.id); const on = set.has(p.id); sfx(on ? (set === liked ? 'like' : 'repost') : 'tap'); el.classList.toggle('on', on); const value = num(base + Number(on)); el.querySelector('.vx-n').textContent = value; const total = el.closest('.vx-main')?.querySelector(set === liked ? '.vx-like-total' : '.vx-rp-total'); if (total) total.textContent = value; if (on) el.classList.add('pop'); setTimeout(function () { el.classList.remove('pop'); }, 400); };
+    // 置顶区只显示真实月度数据，完整评分组成从这里打开。
+    const pulse = function () {
+      const sat = g.econ.sat, hist = g.history;
+      const prev = hist.length > 1 ? hist[hist.length-2].sat : null;
+      const delta = prev == null ? 0 : sat - prev;
+      const trend = Math.abs(delta) < .05 ? null : h('small', {class:delta > 0 ? 'good' : 'bad'}, (delta > 0 ? '↑ ' : '↓ ') + U.fmtNum(Math.abs(delta),1));
+      const summary = CM.Circle.summary(g);
+      return h('div', {class:'vx-pulse'},
+        h('button', {class:'vx-pulse-sat', onclick:() => setView('sat')}, ic(sat >= 60 ? 'smile' : sat >= 40 ? 'meh' : 'frown', 18),
+          h('span', null, tr('满意度','Satisfaction')), h('b', null, Math.round(sat)), trend),
+        h('button', {class:'vx-pulse-mine', onclick:() => setView('mine')}, h('span', {class:'vx-vb',html:XI.verified}),
+          h('span', null, summary.unread ? tr('新反馈','New replies') : tr('公众信任','Trust')),
+          h('b', null, summary.unread || Math.round(summary.trust)), ic('chev',12)));
     };
     const postEl = function (p, isNew) {
       const like = act('like' + (liked.has(p.id) ? ' on' : ''), XI.like, num(p.likes + (liked.has(p.id) ? 1 : 0)), '点赞', function () { toggle(liked, p, like, p.likes); });
@@ -496,13 +462,13 @@
       return h('article', { class: 'vx-post k-' + p.kind + ' clickable' + (isNew ? ' new' : ''), onclick: function (e) { if (!e.target.closest('button')) openPost(p); } },
         h('button', { class: 'vx-ava', style: { background: p.who.color }, 'aria-label': '查看主页', onclick: user }, AV(p.who)),
         h('div', { class: 'vx-body' },
-          h('div', { class: 'vx-who' }, h('button', { class: 'vx-nick', onclick: user }, p.who.nick), CM.Voices.isFollowed(g, p.who.handle) ? h('span', { class: 'vx-fol', 'data-tip': '已关注' }, ic('people', 12)) : null, h('span', { class: 'vx-hd' }, p.who.handle + ' · ' + when(p)), isNew ? h('span', { class: 'vx-newtag' }, '新') : null, h('span', { class: 'grow' }), h('span', { class: 'vx-kind' }, KIND[p.kind])),
+          h('div', { class: 'vx-who' }, h('button', { class: 'vx-nick', onclick: user }, p.who.nick), CM.Voices.isFollowed(g, p.who.handle) ? h('span', { class: 'vx-fol', 'data-tip': '已关注' }, ic('people', 12)) : null, h('span', { class: 'vx-hd' }, when(p)), isNew ? h('span', { class: 'vx-newtag' }, '新') : null, h('span', { class: 'grow' }), CM.Circle.hasReply(g,p.id) ? h('span', {class:'vx-replied'}, ic('check',12),tr('已回复','Replied')) : h('span', { class: 'vx-kind' }, kindName(p.kind))),
           h('p', { class: 'vx-text' }, p.text + ' ', p.tags.map(function (t) { return h('button', { class: 'vx-tag', onclick: function () { setQ('#' + t); } }, '#' + t); })),
           p.pic && CM.Sketch && CM.Sketch.doodle ? h('div', { class: 'vx-media', html: CM.Sketch.doodle(p.pic[0], p.id, p.pic[1]) }) : null,
           h('div', { class: 'vx-acts' },
-            h('button', { class: 'vx-act rep', 'aria-label': '查看回复', 'data-silent': '1', onclick: function () { openPost(p); } }, h('span', { class: 'vx-ib', html: XI.reply }), h('span', { class: 'vx-n' }, num(p.replies))),
+            h('button', { class: 'vx-act rep', 'aria-label': '查看回复', 'data-silent': '1', onclick: function () { openPost(p); } }, h('span', { class: 'vx-ib', html: XI.reply }), h('span', { class: 'vx-n' }, num(CM.Circle.replyCount(g,p)))),
             rp, like,
-            h('span', { class: 'vx-act' }, h('span', { class: 'vx-ib', html: XI.views }), h('span', { class: 'vx-n' }, num(p.views))),
+            h('span', { class: 'vx-act vx-views' }, h('span', { class: 'vx-ib', html: XI.views }), h('span', { class: 'vx-n' }, num(p.views))),
             loc ? h('button', { class: 'vx-loc', onclick: loc }, ic('locate', 14), p.at.line ? '看线路' : (p.at.road ? '拥堵图层' : '定位')) : null)));
     };
     const match = function (p) {
@@ -520,7 +486,7 @@
     };
     const drawFeed = function () {
       const shown = list.filter(match), nodes = [];
-      if (st.f === 'all' && !st.q) nodes.push(official());
+      if (st.f === 'all' && !st.q) nodes.push(pulse());
       if (st.q) nodes.push(h('div', { class: 'vx-qbar' }, ic('search', 14), h('span', { class: 'grow' }, '「' + st.q + '」的动态 · ' + shown.length + ' 条'), h('button', { class: 'vx-tag', onclick: function () { setQ(''); } }, '清除')));
       for (const p of shown) nodes.push(postEl(p));
       if (!list.length) nodes.push(h('div', { class: 'vx-empty' }, ic('people', 28), h('b', null, '乘客还没有说什么'), h('span', null, g.model.trafficReady() ? '修好第一条线后，乘客会在这里聊他们的出行。' : '交通数据正在更新，稍后再来看看。')));
@@ -561,37 +527,170 @@
       feed.replaceChildren.apply(feed, nodes);
       I18(head); I18(feed);
     };
-    // 单条动态与评论区（X 式的帖子页）：大号正文、发布时间与查看数、转发与喜欢，下方是按热度排列的回复（模拟生成，只读）
+    // 只画真实线路/行程上的点。旧帖不拿今天的线路当作当年的配图。
+    const journeyCard = p => {
+      if (p.ym !== g.ym() || !J.ready(g)) return null;
+      const paths = [], stops = [];
+      let caption = '', detail = '';
+      const c = citizen(p.who.handle);
+      if (c) {
+        const plan = FK.plan(g,c), ch = plan?.ok && FK.choose(c,plan,g.clock.y);
+        if (!ch) return null;
+        const route = tripRoute(plan,ch.mode);
+        for (const leg of route.legs) {
+          if (!leg.pts?.length) continue;
+          paths.push({pts:leg.pts, color:leg.color || c.color, dashed:leg.k === 'walk'});
+        }
+        if (!paths.length) return null;
+        stops.push([c.home.x,c.home.y],[c.dest.x,c.dest.y]);
+        caption = c.home.name + ' → ' + c.dest.name;
+        detail = (ch.mode === 'bus' ? tr('公交示意','Bus estimate') : topicText(J.modeName[ch.mode])) + ' · ' + fmtM(ch.min) + tr(' 分钟',' min');
+      } else {
+        const C = g.model.net?.C, lineId = p.at?.line, sid = p.at?.station;
+        if (!C || (lineId == null && sid == null)) return null;
+        const index = C.sIndex.get(sid);
+        const service = C.routes.find(r => lineId != null ? r.lineId === lineId : index != null && r.stIdx.includes(index));
+        if (!service?.pts?.length || service.stIdx.length < 2) return null;
+        const stations = Array.from(service.stIdx, i => C.stations[i]);
+        const step = Math.max(1,Math.ceil(stations.length / 32));
+        for (let i=0; i<stations.length; i++) {
+          const s = stations[i];
+          if (s.id === sid || i === stations.length-1 || i % step === 0) stops.push([s.x,s.y,s.id === sid]);
+        }
+        paths.push({pts:service.pts,color:service.color});
+        caption = stations[0].name + ' → ' + stations.at(-1).name;
+        detail = service.label;
+      }
+      let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
+      for (const path of paths) for (const [a,b] of path.pts) {
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+        x = Math.min(x,a); y = Math.min(y,b); right = Math.max(right,a); bottom = Math.max(bottom,b);
+      }
+      const dx = right - x, dy = bottom - y;
+      if (!(dx + dy)) return null;
+      const scale = Math.min(312/dx,80/dy), tx = a => +(170+(a-x-dx/2)*scale).toFixed(1), ty = b => +(52+(b-y-dy/2)*scale).toFixed(1);
+      const svg = (name,attrs) => {
+        const s = document.createElementNS('http://www.w3.org/2000/svg',name);
+        for (const k in attrs) s.setAttribute(k,attrs[k]);
+        return s;
+      };
+      const img = svg('svg', {viewBox:'0 0 340 104','aria-hidden':'true'});
+      for (const line of paths) {
+        const step = Math.max(1,Math.ceil(line.pts.length/600));
+        const coords = line.pts.filter((p,i) => i%step === 0 || i === line.pts.length-1).map(p => tx(p[0])+','+ty(p[1])).join(' ');
+        const color = /^#[0-9a-f]{3,8}$/i.test(line.color) ? line.color : 'var(--accent)';
+        img.append(svg('polyline',{points:coords,fill:'none',stroke:color,'stroke-width':line.dashed?2.5:4,'stroke-linejoin':'round','stroke-linecap':'round','stroke-dasharray':line.dashed?'3 5':'none'}));
+      }
+      for (const [a,b,highlight] of stops) img.append(svg('circle',{cx:tx(a),cy:ty(b),r:highlight?5:c?4:2.5,stroke:highlight?'var(--accent)':'var(--text)',fill:'var(--surface-solid)','stroke-width':highlight?3:1.4}));
+      return h('figure',{class:'vx-route-card'},h('figcaption',null,ic(c?'route':'metro',15),h('b',null,detail),h('small',null,tr('本月路线示意','Route this month'))),img,h('div',null,caption));
+    };
+    const dismissSheet = () => {
+      if (!sheet) return;
+      const {overlay,owner} = sheet; sheet = null;
+      overlay.remove();
+      for (const el of [rail,tl,side]) el.inert = false;
+      owner?.focus({preventScroll:true});
+    };
+    const openChoices = (p,owner) => {
+      if (sheet || closing) return;
+      const choices = CM.Circle.options(g,p);
+      if (!choices.length) { draw(); return; }
+      let selected = null;
+      const cancel = h('button',{class:'vx-cancel','aria-label':tr('取消回复','Cancel reply'),onclick:dismissSheet}, ic('close',19));
+      const note = h('span',{'aria-live':'polite'});
+      const send = h('button',{class:'vx-send',disabled:true,onclick:() => {
+        if (!sheet || !selected || send.disabled) return;
+        send.disabled = true;
+        const current = findPost(p.id);
+        if (CM.game !== g || !current || !CM.Circle.send(g,current,selected.id)) {
+          dismissSheet(); draw(); self.toast(tr('乘客动态已更新，请重新选择。','This post has changed. Choose a reply again.'),'info'); return;
+        }
+        savedChange(); dismissSheet(); sfx('follow'); draw();
+        const official = feed.querySelector('.official-r');
+        if (official) {
+          official.focus({preventScroll:true});
+          feed.querySelector('.vx-sent').scrollIntoView({block:'start',behavior:reduce?'instant':'smooth'});
+        }
+      }}, tr('发送回复','Send reply'));
+      const hint = () => {
+        note.textContent = selected?.promise
+          ? [selected.note,tr('结果影响信任。','Results affect trust.')].filter(Boolean).join(' ')
+          : tr('仅本局可见。只有承诺会影响信任。','Only in this save. Only commitments affect trust.');
+        note.classList.toggle('commit', !!selected?.promise);
+        send.textContent = selected?.promise ? tr('确认承诺','Commit') : tr('发送回复','Send reply');
+      };
+      hint();
+      const buttons = choices.map(option => {
+        const b = h('button',{class:'vx-choice','data-choice':option.id,'aria-pressed':'false',onclick:() => {
+          selected = option; send.disabled = false;
+          for (const item of buttons) item.setAttribute('aria-pressed',String(item === b));
+          hint();
+        }}, h('span',{class:'vx-choice-mark'},ic('check',13)),h('span',null,
+          option.promise ? h('b',null,tr('承诺','Commitment')) : null,option.text));
+        return b;
+      });
+      const title = tr('回复乘客','Reply to passenger');
+      const panel = h('section',{class:'vx-sheet',role:'dialog','aria-modal':'true','aria-label':title},
+        h('header',null,h('span',{class:'vx-ava sm'},ic('metro',17)),h('div',{class:'vx-nm'},h('b',null,operator(),h('span',{class:'vx-vb',html:XI.verified})),h('small',null,tr('回复 ','Reply to '),p.who.nick)),cancel),
+        h('div',{class:'vx-choices'},h('blockquote',null,p.text),buttons),
+        h('footer',null,note,send));
+      const overlay = h('div',{class:'vx-reply-overlay',onclick:e=>{if(e.target===overlay)dismissSheet();}},panel);
+      sheet = {overlay,owner};
+      for (const el of [rail,tl,side]) el.inert = true;
+      app.append(overlay); cancel.focus({preventScroll:true});
+    };
+    // 同一楼下的回应保持上下文。窄屏只缩进两级，更深的对话用被回复者的名字标注。
+    const conversation = (p,replies) => {
+      const map = new Map(replies.map(r => [r.id,r]));
+      return replies.map(r => {
+        const parent = map.get(r.parentId), depth = parent ? map.has(parent.parentId) ? 2 : 1 : 0;
+        const click = r.official ? () => setView('mine') : (r.op || citizen(r.who.handle)) ? () => openUser(r.who.handle) : null;
+        const stamp = r.ym ? ymText(r.ym) : p.ym && p.ym < g.ym() ? ymText(p.ym) : r.ago ? when(r) : tr('刚刚','Just now');
+        return h('article', { class:'vx-post vx-reply vx-depth-' + depth + (r.official ? ' official-r' : ''),tabindex:r.official?'-1':null },
+          h(click?'button':'span', { class:'vx-ava', style:{background:r.who.color}, 'aria-label':click?r.who.nick:null,onclick:click }, r.official ? ic('metro', 18) : AV(r.who)),
+          h('div', { class:'vx-body' },
+            h('div',{class:'vx-who'},h('b',null,r.who.nick),r.official ? h('span',{class:'vx-vb',html:XI.verified}) : null,
+              r.op ? h('span',{class:'vx-optag'},'作者') : null,h('span',{class:'vx-hd'},stamp)),
+            parent || r.to && r.to!==p.who.handle ? h('div',{class:'vx-to'},tr('回复 ','To '),h('span',null,parent?.who.nick || r.to)) : null,
+            h('p',{class:'vx-text'},r.text),r.likes ? h('span',{class:'vx-like-count',html:XI.like},num(r.likes)) : null));
+      });
+    };
+    // 打开原帖后才清除该楼的回访提醒。
     const threadView = function () {
       const p = findPost(st.post);
       head.replaceChildren(h('div', { class: 'vx-ht' }, backBtn(), h('b', null, '帖子')));
       if (!p) { feed.replaceChildren(h('div', { class: 'vx-empty' }, ic('search', 26), h('b', null, '这条动态已经不在了'), h('span', null, '动态按月更新，换个话题看看。'))); I18(head); I18(feed); return; }
       const like = act('like' + (liked.has(p.id) ? ' on' : ''), XI.like, num(p.likes + (liked.has(p.id) ? 1 : 0)), '点赞', function () { toggle(liked, p, like, p.likes); });
       const rp = act('rp' + (shared.has(p.id) ? ' on' : ''), XI.repost, num(p.reposts + (shared.has(p.id) ? 1 : 0)), '转发', function () { toggle(shared, p, rp, p.reposts); });
-      const loc = locateFn(p.at), reps = CM.Voices.replies(g, p), hh = 7 + p.id % 12, mm = p.id % 60;
+      if (CM.Circle.read(g,p.id)) savedChange();
+      const loc = locateFn(p.at), reps = CM.Voices.replies(g,p), answered = reps.some(r=>r.official);
+      const quick = tr('回复乘客','Reply to passenger');
+      const reply = e => openChoices(p,e.currentTarget);
       const main = h('article', { class: 'vx-main k-' + p.kind },
-        h('div', { class: 'vx-who big' }, h('button', { class: 'vx-ava', style: { background: p.who.color }, 'aria-label': '查看主页', onclick: function () { openUser(p.who.handle); } }, AV(p.who)), h('div', { class: 'vx-nm' }, h('button', { class: 'vx-nick', onclick: function () { openUser(p.who.handle); } }, p.who.nick), h('span', { class: 'vx-hd' }, p.who.handle)), h('span', { class: 'grow' }), h('span', { class: 'vx-kind' }, KIND[p.kind]), followBtn(p)),
+        h('div', { class: 'vx-who big' }, h('button', { class: 'vx-ava', style: { background: p.who.color }, 'aria-label': '查看主页', onclick: function () { openUser(p.who.handle); } }, AV(p.who)), h('div', { class: 'vx-nm' }, h('button', { class: 'vx-nick', onclick: function () { openUser(p.who.handle); } }, p.who.nick), h('span', { class: 'vx-hd' }, p.who.handle)), h('span', { class: 'grow' }), h('span', { class: 'vx-kind' }, kindName(p.kind)), followBtn(p)),
         h('p', { class: 'vx-text big' }, p.text + ' ', p.tags.map(function (t) { return h('button', { class: 'vx-tag', onclick: function () { setQ('#' + t); } }, '#' + t); })),
-        p.pic && CM.Sketch && CM.Sketch.doodle ? h('div', { class: 'vx-media', html: CM.Sketch.doodle(p.pic[0], p.id, p.pic[1]) }) : null,
-        h('div', { class: 'vx-time' }, (hh < 12 ? '上午 ' : '下午 ') + (hh > 12 ? hh - 12 : hh) + ':' + String(mm).padStart(2, '0') + ' · ' + (p.ym && p.ym < g.ym() ? ymText(p.ym) : p.ago + ' 天前') + ' · ', h('b', null, num(p.views)), ' 查看'),
-        h('div', { class: 'vx-stats' }, h('span', null, h('b', null, num(p.reposts)), ' 转发'), h('span', null, h('b', null, num(p.likes)), ' 喜欢'), h('span', null, h('b', null, num(p.replies)), ' 回复')),
-        h('div', { class: 'vx-acts big' }, h('span', { class: 'vx-act' }, h('span', { class: 'vx-ib', html: XI.reply })), rp, like, loc ? h('button', { class: 'vx-loc', onclick: loc }, ic('locate', 14), p.at.line ? '看线路' : (p.at.road ? '拥堵图层' : '在地图上定位')) : null));
-      const compose = h('div', { class: 'vx-compose' }, h('span', { class: 'vx-ava sm', style: { background: 'var(--x-blue)' } }, ic('metro', 15)), h('span', { class: 'grow' }, '发布你的回复'), h('small', null, '乘客动态由模拟生成，只能浏览'));
-      const rl = reps.map(function (r, i) {
-        return h('article', { class: 'vx-post vx-reply' + (r.official ? ' official-r' : '') },
-          h('span', { class: 'vx-ava', style: { background: r.who.color } }, r.official ? ic('metro', 18) : AV(r.who)),
-          h('div', { class: 'vx-body' },
-            h('div', { class: 'vx-who' }, h('b', null, r.who.nick), r.official ? h('span', { class: 'vx-vb', html: XI.verified }) : null, r.op ? h('span', { class: 'vx-optag' }, '作者') : null, h('span', { class: 'vx-hd' }, r.who.handle + ' · ' + r.ago + '天')),
-            h('div', { class: 'vx-to' }, '回复 ', h('span', null, r.to || p.who.handle)),
-            h('p', { class: 'vx-text' }, r.text),
-            h('div', { class: 'vx-acts' }, h('span', { class: 'vx-act' }, h('span', { class: 'vx-ib', html: XI.reply })), h('span', { class: 'vx-act' }, h('span', { class: 'vx-ib', html: XI.like }), h('span', { class: 'vx-n' }, num(r.likes))))));
-      });
-      feed.replaceChildren.apply(feed, [main, compose].concat(rl, [h('div', { class: 'vx-end' }, '只显示最热门的几条回复；回复同样由本月的模拟数据生成（客流、负荷、步行距离、拥堵指数等）。')]));
+        journeyCard(p) || (p.pic && CM.Sketch && CM.Sketch.doodle ? h('div', { class: 'vx-media', html: CM.Sketch.doodle(p.pic[0], p.id, p.pic[1]) }) : null),
+        h('div', { class: 'vx-time' }, when(p), ' · ', h('b', null, num(p.views)), tr(' 查看',' views')),
+        h('div', { class: 'vx-stats' }, h('span', null, h('b',{class:'vx-rp-total'}, num(p.reposts + Number(shared.has(p.id)))), tr(' 转发',' Reposts')), h('span', null, h('b',{class:'vx-like-total'},num(p.likes + Number(liked.has(p.id)))), tr(' 喜欢',' Likes')), h('span', null, h('b', null, num(reps.length)), tr(' 回复',' Replies'))),
+        h('div', { class: 'vx-acts big' }, !answered ? h('button', { class: 'vx-act rep', 'aria-label':quick, onclick:reply }, h('span', { class: 'vx-ib', html: XI.reply })) : null, rp, like, loc ? h('button', { class: 'vx-loc', onclick: loc }, ic('locate', 14), p.at.line ? '看线路' : (p.at.road ? '拥堵图层' : '在地图上定位')) : null));
+      const compose = answered ? h('div',{class:'vx-sent',role:'status'},
+        ic('check',16),tr('你已回复','Reply sent'),h('button',{class:'vx-tag',onclick:()=>setView('mine')},tr('我的回复','My replies'),ic('chev',13)))
+        : h('button',{class:'vx-compose','aria-haspopup':'dialog',onclick:reply},
+          h('span',{class:'vx-ava sm'},ic('metro',17)),
+          h('span',{class:'vx-nm'},h('b',null,operator(),h('span',{class:'vx-vb',html:XI.verified})),h('small',null,tr('回复仅在本局可见','Visible in this save only'))),
+          h('strong',null,quick,ic('chev',13)));
+      feed.replaceChildren(main, compose, ...conversation(p,reps));
       I18(head); I18(feed);
     };
     // 市民主页：头像与简介、关注按钮、获赞与常聊的话题，下面是他的动态（本月的加上关注后存下的）
     const userView = function () {
-      const hd = st.user, ps = CM.Voices.postsOf(g, hd), f = CM.Voices.follows(g)[hd], who = (ps[0] && ps[0].who) || (f && f.who);
+      const hd = st.user, ps = CM.Voices.postsOf(g, hd).slice(), f = CM.Voices.follows(g)[hd], c = citizen(hd);
+      if (!ps.length && c) {
+        const recent = CM.CircleLife.postOf(g,hd);
+        if (recent) ps.push(recent);
+      }
+      if (!ps.length) for (const r of CM.Circle.history(g)) if (r.post.who.handle === hd) ps.push(r.post);
+      const who = ps[0]?.who || f?.who;
       head.replaceChildren(h('div', { class: 'vx-ht' }, backBtn(), h('div', { class: 'vx-nm' }, h('b', null, who ? who.nick : hd), h('small', null, ps.length + ' 条动态'))));
       if (!who) { feed.replaceChildren(h('div', { class: 'vx-empty' }, ic('people', 28), h('b', null, '这位市民这个月没有发动态'), h('span', null, '动态按月更新，下个月再来看看。'))); I18(head); I18(feed); return; }
       const p0 = ps[0] || { who: who, topic: 'city', place: '' }, likes = ps.reduce(function (a, p) { return a + p.likes; }, 0), tags = [];
@@ -600,8 +699,9 @@
         h('div', { class: 'vx-banner', style: { '--c': who.color } }),
         h('div', { class: 'vx-prow' }, h('span', { class: 'vx-ava xl', style: { background: who.color } }, AV(who)), h('span', { class: 'grow' }), followBtn(p0)),
         h('b', { class: 'vx-pn' }, who.nick), h('div', { class: 'vx-hd' }, hd),
-        h('p', { class: 'vx-bio' }, (f && f.bio) || CM.Voices.bioOf(p0)),
-        h('div', { class: 'vx-pmeta' }, ic('calMonth', 14), h('span', null, f ? '关注于 ' + ymText(f.since) : '本月发了 ' + ps.length + ' 条动态'), h('span', null, h('b', null, num(likes)), ' 获赞')),
+        h('p', { class: 'vx-bio' }, bio(p0)),
+        c ? h('button', {class:'vx-folk-link',onclick:() => openFolk(c.id)}, ic('book',16),tr('查看市民故事与通勤路线','Story and commute'),ic('chev',13)) : null,
+        h('div', { class: 'vx-pmeta' }, ic('calMonth', 14), h('span', null, f ? '关注于 ' + ymText(f.since) : ps.length + ' 条动态'), h('span', null, h('b', null, num(likes)), ' 获赞')),
         tags.length ? h('div', { class: 'vx-ptags' }, h('span', null, '常聊'), tags.slice(0, 5).map(function (tg) { return h('button', { class: 'vx-tag', onclick: function () { setQ('#' + tg); } }, '#' + tg); })) : null);
       const nodes = [prof, h('div', { class: 'vx-tabs vx-ptabs' }, h('span', { class: 'vx-tab on' }, h('span', null, '动态')))];
       for (const p of ps) nodes.push(postEl(p));
@@ -629,7 +729,7 @@
         for (const p of all) nodes.push(postEl(p, isNew(p)));
         if (!all.length) nodes.push(h('div', { class: 'vx-empty' }, h('b', null, '关注的市民这个月还没有发动态'), h('span', null, '他们的生活有变化时（新站开通、换乘、拥挤…）会再来说说。')));
         nodes.push(h('div', { class: 'vx-end' }, '每位市民最多保存 12 条动态，随存档保存；取消关注会删除这些记录。'));
-        if (g.voices) g.voices.seen = g.ym();
+        if (g.voices && g.voices.seen !== g.ym()) { g.voices.seen = g.ym(); savedChange(); }
       }
       feed.replaceChildren.apply(feed, nodes);
       I18(head); I18(feed);
@@ -676,20 +776,41 @@
       else { icon = ic('route', 15); title = L.inSt ? '在' + L.st + '站换乘' : L.passage ? '从' + L.st + '站经换乘通道到' + L.to + '站' : '从' + L.st + '站步行到' + L.to + '站换乘'; sub = L.inSt ? (L.label || '站内通道') : Math.round(L.m || 0) + ' 米'; }
       return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, (L.k === 'xfer' || L.k === 'delay' || L.inside ? U.fmtNum(L.min, 1) : fmtM(L.min)) + ' 分钟'));
     };
-    // 多种方式的对比：最快的标「最快」，chosen 为这位市民实际选的方式
-    const optList = function (P, chosen, noCar) {
+    // 公交按同一批出行的平均换乘次数估计，不虚构站序或班次。
+    const busChanges = n => n < .25 ? tr('多为直达','Usually direct') :
+      n < .75 ? tr('可能需换乘','May need a transfer') :
+      n < 1.2 ? tr('预计换乘 1 次','About 1 transfer') : tr('预计换乘 1–2 次','1–2 transfers likely');
+    const busBreakdown = bus => {
+      // 累计取整再求差，保证各项与显示的总分钟数相加一致。
+      let total = 0;
+      const parts = [
+        [tr('步行','Walk'),bus.walk],
+        [tr('候车','Wait'),bus.wait],
+        [tr('乘车','Ride'),bus.ride],
+        [tr('换乘步行','Transfer walk'),bus.xfer]
+      ];
+      return h('div', { class: 'nv-bus-times' }, parts.map(([name,time]) => {
+        const before = Math.round(total);
+        total += time;
+        const min = Math.round(total) - before;
+        return min > 0 ? h('span', null, name + ' ', h('b', null, String(min)), tr(' 分钟',' min')) : null;
+      }));
+    };
+    // 导航中各种出行方式的预计用时。
+    const optList = function (P) {
       const rows = [];
       const opt = function (mode, min, sub, off) {
-        const best = !off && P.best === mode, pick = chosen === mode;
-        return h('div', { class: 'nv-opt' + (best ? ' best' : '') + (pick ? ' pick' : '') + (off ? ' off' : '') }, h('span', { class: 'nv-oi' }, modeIcon(mode, 17)),
+        const best = !off && P.best === mode;
+        return h('div', { class: 'nv-opt' + (mode === 'bus' ? ' nv-bus' : '') + (best ? ' best' : '') + (off ? ' off' : '') }, h('span', { class: 'nv-oi' }, modeIcon(mode, 17)),
           h('div', { class: 'nv-ot' }, h('b', null, J.modeName[mode]), h('small', null, sub)),
           h('div', { class: 'nv-om' }, off ? h('b', null, '—') : [h('b', null, fmtM(min)), h('small', null, '分钟')]),
-          pick ? h('em', { class: 'pick' }, '他的选择') : (best ? h('em', null, '最快') : null));
+          best ? h('em', null, '最快') : null,
+          mode === 'bus' ? busBreakdown(P.bus) : null);
       };
       const m = P.metro;
       rows.push(opt('metro', m ? m.min : null, m ? ((m.xfers > 0 ? '换乘 ' + m.xfers + ' 次' : '直达') + ' · 票价约 ' + money(U.cur(m.fare))) : (P.why || '暂时无法乘坐'), !m));
-      if (P.bus) rows.push(opt('bus', P.bus.min, (P.bus.name ? P.bus.name : '路面公交') + ' · 含候车 ' + Math.round(P.bus.wait || 0) + ' 分钟', false));
-      if (P.car) rows.push(opt('car', P.car.min, noCar ? '家里没有车' : '含停车取车 ' + Math.round(P.car.park) + ' 分钟 · 油费停车约 ' + money(U.cur(P.car.cost)), !!noCar));
+      if (P.bus) rows.push(opt('bus', P.bus.min, busChanges(P.bus.xfers), false));
+      if (P.car) rows.push(opt('car', P.car.min, '含停车取车 ' + Math.round(P.car.park) + ' 分钟 · 油费停车约 ' + money(U.cur(P.car.cost)), false));
       if (P.bike) rows.push(opt('bike', P.bike.min, U.fmtNum(P.bike.km ?? P.km, 1) + ' km', false));
       rows.push(opt('walk', P.walk.min, U.fmtNum(P.walk.km ?? P.km * 1.3, 1) + ' km', P.walk.min > 90));
       return h('div', { class: 'nv-opts' }, rows);
@@ -704,7 +825,7 @@
         h('span', { class: 'fk-st-ava', style: { background: c.color } }, AVF(c)),
         h('div', { class: 'fk-st-body' },
           h('div', { class: 'fk-st-who' }, h('b', null, c.nick), h('span', null, ymText(p.ym)), isNew ? h('i', { class: 'fk-new' }, '新') : null, h('span', { class: 'grow' }), TONE[p.tone] ? h('em', null, TONE[p.tone]) : null),
-          h('p', null, p.text),
+          h('p', null, FK.busStory(m.busChange) || p.text),
           dl ? h('div', { class: 'fk-chg ' + (m.b < m.a ? 'good' : 'bad') }, h('span', null, '通勤'), h('s', null, fmtM(m.a)), ic('arrowR', 11), h('b', null, fmtM(m.b) + ' 分钟'), m.mode ? h('small', null, J.modeName[m.mode]) : null) : null));
     };
     // 顶部的一排市民：头像外环是他现在的通勤方式（地铁蓝、公交绿、开车褐、步行橙），角标是单程分钟
@@ -735,14 +856,13 @@
         if (!ps.length) nodes.push(h('div', { class: 'vx-empty' }, h('b', null, '交通数据正在更新'), h('span', null, '稍后再来看看他们每天怎么出门。')));
         nodes.push(h('div', { class: 'vx-end' }, '市民故事由模拟数据生成：每位市民的通勤按交通模型的结果计算（步行、候车、乘车、换乘，以及开车与公交），只读取、不影响客流与满意度。线网变化让通勤明显变快变慢、家门口开了新站或天天挤车时，他们会发动态；几年里也会搬家、换工作、孩子上学。'));
         FK.markSeen(g);
-        if (S !== old || S.seq !== seq || S.seen !== seen) { g.touch(); self.markUnsaved(); self.scheduleAutosave(); }
+        if (S !== old || S.seq !== seq || S.seen !== seen) savedChange();
       }
       feed.replaceChildren.apply(feed, nodes);
       I18(head); I18(feed);
     };
     // 多种方式并排对比：他选的那种高亮，最快的加一个小标，坐不了、开不了的画成灰色
-    const cmpRow = function (P, chosen, noCar) {
-      const can = [['metro', P.metro && P.metro.min], ['bus', P.bus && P.bus.min], ['car', !noCar && P.car && P.car.min], ['bike', P.bike && P.bike.min], ['walk', P.walk.min <= 90 && P.walk.min]].filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return a[1] - b[1]; }), fast = can.length ? can[0][0] : null;
+    const cmpRow = function (P, chosen, noCar, fast) {
       const it = function (mode, min, off, note) {
         return h('div', { class: 'fk-cmp-i' + (chosen === mode ? ' on' : '') + (off ? ' off' : '') }, h('span', { class: 'fk-cmp-ic m-' + mode }, modeIcon(mode, 15)), h('small', null, J.modeName[mode]),
           h('b', null, off ? '—' : fmtM(min)), h('em', null, note || (off ? '' : (fast === mode ? '最快' : '分钟'))));
@@ -750,9 +870,8 @@
       return h('div', { class: 'fk-cmp' }, it('metro', P.metro && P.metro.min, !P.metro, !P.metro ? '坐不了' : null), it('bus', P.bus && P.bus.min, !P.bus), it('car', P.car && P.car.min, noCar || !P.car, noCar ? '没有车' : null), P.bike ? it('bike', P.bike.min, false) : null, it('walk', P.walk.min, P.walk.min > 90, P.walk.min > 90 ? '太远' : null));
     };
     // 他没选最快的那种时说明原因（与 folks.js choose 的取舍一致：地铁准点略偏好，开车要找车位、付油费，30 分钟以内能走到宁可走路）
-    const whyNotFastest = function (P, chosen, noCar) {
-      const can = [['metro', P.metro && P.metro.min], ['bus', P.bus && P.bus.min], ['car', !noCar && P.car && P.car.min], ['bike', P.bike && P.bike.min], ['walk', P.walk.min <= 90 && P.walk.min]].filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return a[1] - b[1]; });
-      const fast = can.length ? can[0][0] : null; if (!fast || fast === chosen) return '';
+    const whyNotFastest = function (chosen, fast) {
+      if (!fast || fast === chosen) return '';
       if (fast === 'walk') return '走路虽然最快，但要走半个小时以上，他嫌累，不走。';
       if (fast === 'car') return '开车快一点，但要找车位、付油费和停车费，快不了多少时他不开车。';
       if (chosen === 'walk') return '路程不远，走路不用等车、不花钱，快不了几分钟时他宁可走路。';
@@ -768,34 +887,40 @@
     // 市民主页：他是谁、住哪、去哪；每天的路（路线条、地图、各段分钟、换乘步骤与多种方式对比）、孩子上学、历年通勤时间与他的动态
     const folkView = function () {
       const c = FK && FK.byId(g, st.user), ym = g.ym();
+      const socialHandle = c && CM.CircleLife.handleOf(g,c);
       head.replaceChildren(h('div', { class: 'vx-ht' }, backBtn(), h('div', { class: 'vx-nm' }, h('b', null, c ? c.nick : '市民'), h('small', null, c ? c.role : ''))));
       if (!c) { feed.replaceChildren(h('div', { class: 'vx-empty' }, h('b', null, '找不到这位市民'))); I18(head); I18(feed); return; }
       const nodes = [];
       nodes.push(h('section', { class: 'vx-prof fk-prof' },
         h('div', { class: 'vx-banner', style: { '--c': c.color } }),
-        h('div', { class: 'vx-prow' }, h('span', { class: 'vx-ava xl', style: { background: c.color } }, AVF(c)), h('span', { class: 'grow' })),
-        h('b', { class: 'vx-pn' }, c.nick), h('div', { class: 'vx-hd' }, c.handle),
+        h('div', { class: 'vx-prow' }, h('span', { class: 'vx-ava xl', style: { background: c.color } }, AVF(c)), h('span', { class: 'grow' }),
+          socialHandle ? h('button', {class:'vx-folk-link vx-social-link',onclick:() => openUser(socialHandle)}, ic('people',15),tr('地铁圈主页','View posts'),ic('chev',12)) : null),
+        h('b', { class: 'vx-pn' }, c.nick), h('div', { class: 'vx-hd' }, socialHandle || c.handle),
         h('p', { class: 'vx-bio' }, '住在' + c.home.name + '，' + (c.kind === 'retiree' ? '常去' + c.dest.name : '在' + c.dest.name + FK.purpose(c)) + '。'),
         h('div', { class: 'fk-tags' }, h('span', null, c.role + ' · ' + FK.age(c, ym) + ' 岁'), h('span', null, FK.hasCar(c, g.clock.y) ? '家里有车' : '家里没有车'), h('span', null, ymText(c.since) + ' 起'))));
       // 「每天的路」与「换一种走法」用同一份现算的结果（v3.9 玩家反馈：地铁明明更快，他却坐公交——以前选法取自上次结算）
-      const P = J.ready(g) ? FK.plan(g, c) : null, ch = P && FK.choose ? FK.choose(c, P, g.clock.y) : null;
-      const cur = ch ? Object.assign({}, c.cur, ch, { labels: ch.mode === 'metro' && P.metro ? P.metro.legs.filter(function (l) { return l.k === 'ride'; }).map(function (l) { return l.label; }) : [] }) : c.cur;
+      const P = FK.plan(g, c), ch = P.ok && FK.choose(c, P, g.clock.y);
       const sec = h('section', { class: 'fk-sec' }, h('h4', null, '每天的路', h('small', null, J.PER[FK.perOf(c)][0] + ' · 单程')));
-      if (P && cur) {
-        const mode = cur.mode, route = tripRoute(P, mode), pd = pinDest(c), pins = [pinHome(c), pd];
+      if (ch) {
+        const mode = ch.mode, route = tripRoute(P, mode), pd = pinDest(c), pins = [pinHome(c), pd];
         sec.appendChild(h('div', { class: 'fk-rib m-' + mode },
           h('div', { class: 'fk-rib-end' }, h('i', { class: 'fk-pin home', 'data-no-i18n': '' }, pinCh('home')), h('span', null, c.home.name)),
-          h('div', { class: 'fk-rib-mid' }, h('span', { class: 'fk-rib-tag' }, modeIcon(mode, 14), h('b', null, fmtM(cur.min)), h('small', null, '分钟'))),
+          h('div', { class: 'fk-rib-mid' }, h('span', { class: 'fk-rib-tag' }, modeIcon(mode, 14), h('b', null, fmtM(ch.min)), h('small', null, '分钟'))),
           h('div', { class: 'fk-rib-end r' }, h('span', null, c.dest.name), h('i', { class: 'fk-pin dest', 'data-no-i18n': '' }, pd.ch))));
-        if (mode === 'metro' && cur.labels && cur.labels.length) sec.appendChild(h('div', { class: 'fk-lines' }, cur.labels.map(function (l, i) { return [i ? ic('chev', 11) : null, h('span', null, l)]; })));
+        if (mode === 'metro') sec.appendChild(h('div', { class: 'fk-lines' }, P.metro.legs.filter(l => l.k === 'ride').map((l, i) => [i ? ic('chev', 11) : null, h('span', null, l.label)])));
         const mv = activeMap = J.mapView(g, { cls: 'fk-map' }); mv.setPins(pins); mv.setRoute(route, { color: c.color });
         sec.appendChild(mv.el);
-        sec.appendChild(h('div', { class: 'fk-mapbar' }, h('small', null, '小点沿路线移动：他每天就这样走'), h('span', { class: 'grow' }),
+        sec.appendChild(h('div', { class: 'fk-mapbar' }, h('small', null, mode === 'bus' ? tr('公交走向示意','Approximate bus route') : '小点沿路线移动：他每天就这样走'), h('span', { class: 'grow' }),
           h('button', { class: 'btn sm', onclick: then(function () { J.showOnMap(self, route, pins, c.nick); }) }, ic('locate', 13), '在城市地图上看')));
         if (mode === 'metro' && P.metro) { sec.appendChild(segLegend(P.metro)); sec.appendChild(h('div', { class: 'nv-legs' }, P.metro.legs.map(legRow))); }
+        if (mode === 'bus' && P.bus) {
+          sec.appendChild(h('h5', null, busChanges(P.bus.xfers)));
+          sec.appendChild(busBreakdown(P.bus));
+        }
         sec.appendChild(h('h5', null, '换一种走法'));
-        sec.appendChild(cmpRow(P, mode, !FK.hasCar(c, g.clock.y)));
-        const why = whyNotFastest(P, mode, !FK.hasCar(c, g.clock.y));
+        const noCar = !FK.hasCar(c, g.clock.y), fast = noCar ? J.fastest(P, true) : P.best;
+        sec.appendChild(cmpRow(P, mode, noCar, fast));
+        const why = whyNotFastest(mode, fast);
         if (why) sec.appendChild(h('p', { class: 'fk-note' }, why));
         if (!P.metro && P.why) sec.appendChild(h('p', { class: 'fk-note' }, '坐地铁：' + P.why));
       } else sec.appendChild(h('div', { class: 'vx-empty' }, h('span', null, '交通数据正在更新，稍后再来看看。')));
@@ -807,7 +932,13 @@
       // 历年通勤时间
       if (c.hist.length) {
         const ser = []; let k = 0; const y0 = c.hist[0][0];
-        for (let t = y0; t <= ym && ser.length < 720; t++) { while (k + 1 < c.hist.length && c.hist[k + 1][0] <= t) k++; ser.push(c.hist[k][1]); }
+        // 超过 60 年的历史等距抽样，起点和本月都保留。
+        const span = Math.max(0, ym - y0), samples = Math.min(span, 719);
+        for (let i = 0; i <= samples; i++) {
+          const t = samples ? y0 + Math.round(i * span / samples) : ym;
+          while (k + 1 < c.hist.length && c.hist[k + 1][0] <= t) k++;
+          ser.push(c.hist[k][1]);
+        }
         if (ser.length < 2) ser.push(ser[0]);
         const evs = c.hist.filter(function (x) { return x[3]; });
         const EVN = { move: '搬家', job: '换工作', kid: '孩子上学', kid2: '孩子升学', grad: '毕业工作', uni: '上大学', retire: '退休', routine: '换了去处' };
@@ -834,13 +965,20 @@
     };
     // 导航搜索（v3.4 玩家反馈）：车站、设施与地名，按名称（英文界面也认译名）查找；选中后设为当前要选的起点或终点
     const navIndex = function (N) {
-      const key = [g.netVersion, g.city.terrainVer, g.ym(), CM.I18n && CM.I18n.get(), g.city.lockVer, !!g.city.unlockAll].join(':');
+      const key = [g.netVersion, g.rev, g.city.terrainVer, g.ym(), CM.I18n?.get(), g.city.lockVer, !!g.city.unlockAll].join(':');
       if (N.idx && N.idx.key === key) return N.idx.list;
       const list = [], seen = new Map(), S = CM.I18n && CM.I18n.search ? CM.I18n.search : function (s) { return String(s).toLowerCase(); };
       // 同名、相距 1.5 km 以内的车站、设施与地名只留一条（按车站、设施、地名的顺序取先到的）
       const add = function (name, x, y, kind) { if (!name || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= g.city.W || y >= g.city.H) return; const l = seen.get(name); if (l && l.some(function (q) { return Math.hypot(q.x - x, q.y - y) < 6; })) return; const it = { name: name, x: x, y: y, kind: kind, key: S(name).normalize('NFC') }; if (l) l.push(it); else seen.set(name, [it]); list.push(it); };
-      for (const id in g.net.stations) { const s = g.net.stations[id]; if (!s.virtual) add(s.name, s.x, s.y, 'st'); }
-      for (const f of CM.Fac ? CM.Fac.list(g.city) : []) if (!f.ext && f.t !== 'event' && (!(f.life||f.gen) || CM.Fac.active(f,g.year(),g.city))) add(f.label || f.name, f.x, f.y, 'fac');
+      for (const id in g.net.stations) { const s = g.net.stations[id]; if (!CM.Metro.isVirt(s)) add(s.name, s.x, s.y, 'st'); }
+      for (const f of CM.Fac ? CM.Fac.list(g.city) : []) if (!f.ext && f.t !== 'event' && (!(f.life||f.gen||f.groupId) || CM.Fac.active(f,g.year(),g.city))){
+        const p=CM.Fac.accessPoint?.(f,g.city)||f;
+        add(f.label || f.name,p.x,p.y,'fac');
+      }
+      if(CM.DATA._campuses)for(const group of CM.DATA._campuses.values()){
+        const first=group.members.find(m=>CM.Fac.active(m,g.year(),g.city)&&CM.Fac.entries(m,g.city)?.length);
+        if(first){const p=CM.Fac.accessPoint(first,g.city);add(group.name,p.x,p.y,'fac');}
+      }   // 临时的活动设施（场馆活动、大型活动）不进搜索
       for (const p of CM.DATA.places || []) add(p[0], p[1], p[2], 'pl');
       N.idx = { key: key, list: list }; return list;
     };
@@ -867,7 +1005,7 @@
           h('span', { class: 'nv-dot k-' + k, 'data-no-i18n': '' }, pinCh(k)), h('span', { class: 'grow' }, p ? p.name : (k === 'a' ? '点地图选择起点' : '点地图选择终点')));
       };
       const bar = h('div', { class: 'nv-top' }, chip('a'),
-        h('button', { class: 'btn sm ghost nv-swap', 'aria-label': '交换起终点', onclick: function () { const t = N.a; N.a = N.b; N.b = t; navView(); } }, ic('route', 14)),
+        h('button', { class: 'btn sm ghost nv-swap', 'aria-label': '交换起终点', onclick: function () { [N.a, N.b] = [N.b, N.a]; if (!N.a || !N.b) N.next = N.a ? 'b' : 'a'; navView(); } }, ic('route', 14)),
         chip('b'),
         h('button', { class: 'btn sm ghost', onclick: function () { N.a = N.b = null; N.next = 'a'; navView(); } }, '清除'));
       // 搜索框：输入时只更新下拉列表（不重画整页，输入框不丢焦点）；回车选第一项，上下键移动
@@ -892,12 +1030,13 @@
       };
       sIn.addEventListener('input', function () { hi = 0; showHits(); });
       sIn.addEventListener('keydown', function (e) {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (hits.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; showHits(); } }
+        if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (hits.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; showHits(); sList.children[hi]?.scrollIntoView({block:'nearest'}); } }
         else if (e.key === 'Enter') { e.preventDefault(); choose(hits[hi]); }
         else if (e.key === 'Escape') { if (sIn.value) { e.stopPropagation(); sIn.value = ''; showHits(); } }
         e.stopPropagation();   // 输入时不触发游戏快捷键
       });
-      sIn.addEventListener('blur', function () { setTimeout(function () { sList.classList.remove('on'); }, 120); });
+      sIn.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== sIn) sList.classList.remove('on'); }, 120); });
       sIn.addEventListener('focus', function () { if (sIn.value.trim()) showHits(); });
       const sBox = h('div', { class: 'nv-search' }, h('span', { class: 'nv-sicon' }, ic('search', 14)), sIn, sList);
       const pers = h('div', { class: 'seg-ctl sm nv-per' }, J.PER.map(function (p) { return h('button', { class: N.per === p[1] ? 'on' : '', onclick: function () { N.per = p[1]; navView(); } }, p[0]); }));
@@ -913,13 +1052,14 @@
       nodes.push(h('section', { class: 'nv-panel' }, sBox, bar, mv.el, h('div', { class: 'nv-sub' }, pers, h('small', { class: 'muted' }, '工作日 · 按本月交通模型'))));
       if (N.a && N.b) {
         const P = J.plan(g, N.a, N.b, { per: N.per, geom: true });
+        if(g.tutorial)CM.Tutorial?.tripResult?.(g,P);
         if (!P.ok && P.why) res.appendChild(h('div', { class: 'vx-empty' }, h('b', null, P.why)));
         else {
           const best = P.best;
           res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '居民会怎么走'), h('small', null, '直线 ' + U.fmtNum(P.km, 1) + ' km')));
           if (P.modeShares && CM.MobilityUI) res.appendChild(CM.MobilityUI.navigation(P.modeShares));
           else if (P.share != null) res.appendChild(h('p', { class: 'nv-share' }, isEnglish() ? 'About '+U.fmtPct(P.share, 0)+' of trips between these places use the metro.' : '这两个地方之间，约 ' + U.fmtPct(P.share, 0) + ' 的人会坐地铁。'));
-          res.appendChild(optList(P, null, false));
+          res.appendChild(optList(P));
           if (P.metro) {
             res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '地铁路线'), h('small', null, isEnglish() ? [['Walk',P.metro.walk],['Feeder',P.metro.feed],['Wait',P.metro.wait],['Ride',P.metro.ride],['Transfer',P.metro.xfer],['Delay',P.metro.delay]].filter(x=>x[1]>=.05).map(x=>x[0]+' '+U.fmtNum(x[1],1)).join(' · ')+' min' : '步行 ' + fmtM(P.metro.walk) + (P.metro.feed > 0 ? ' · 接驳 ' + fmtM(P.metro.feed) : '') + ' · 候车 ' + fmtM(P.metro.wait) + ' · 乘车 ' + fmtM(P.metro.ride) + (P.metro.xfer > 0.05 ? ' · 换乘 ' + U.fmtNum(P.metro.xfer, 1) : '') + (P.metro.delay >= 0.05 ? ' · 换乘额外耗时 ' + U.fmtNum(P.metro.delay, 1) : '') + ' 分钟')));
             res.appendChild(legBar(P.metro));
@@ -929,7 +1069,7 @@
           if (P.car && P.car.pts && P.metro) route.car = P.car;
           mv.setRoute(Object.assign({ showCar: !!P.metro }, route, { car: P.car }));
           if (N.fitPending) { N.fitPending = false; requestAnimationFrame(function () { mv.fit(true, true); }); }
-          res.appendChild(h('div', { class: 'fk-mapbar' }, h('small', { class: 'muted' }, P.metro ? (P.metro.feed > 0 ? '橙色虚线为接驳，彩色实线为乘车，灰线为驾车' : '彩色线是地铁路线，灰线是开车路线') : (best==='walk' ? '虚线为步行路线' : best==='bike' ? '虚线为骑行路线' : best==='bus' ? '灰线为公交路线' : '灰线是开车路线')), h('span', { class: 'grow' }),
+          res.appendChild(h('div', { class: 'fk-mapbar' }, h('small', { class: 'muted' }, P.metro ? (P.metro.feed > 0 ? '橙色虚线为接驳，彩色实线为乘车，灰线为驾车' : '彩色线是地铁路线，灰线是开车路线') : (best==='walk' ? '虚线为步行路线' : best==='bike' ? '虚线为骑行路线' : best==='bus' ? tr('公交走向示意','Approximate bus route') : '灰线是开车路线')), h('span', { class: 'grow' }),
             h('button', { class: 'btn sm', onclick: then(function () { J.showOnMap(self, route, pins(), N.a.name + ' → ' + N.b.name); }) }, ic('locate', 13), '在城市地图上看')));
         }
       } else res.appendChild(h('div', { class: 'vx-empty nv-tip' }, ic('route', 26), h('b', null, N.a ? '再点一下选择终点' : '先点一下选择起点'), h('span', null, '可拖动地图，用双指或滚轮缩放。结果按本月的交通模型计算：进出站接驳、候车、乘车和换乘，并与驾车、公交、骑行、步行对比。')));
@@ -937,37 +1077,100 @@
       feed.replaceChildren.apply(feed, nodes);
       I18(head); I18(feed);
     };
+    const mineView = function () {
+      const details = CM.Circle.summary(g), rows = CM.Circle.history(g);
+      const statuses = {
+        sent:tr('已回复','Sent'), better:tr('已改善','Improved'), same:tr('变化不大','Little change'),
+        worse:tr('有待改善','Worse'), retired:tr('已结束','Closed')
+      };
+      head.replaceChildren(h('div',{class:'vx-ht'},h('b',null,tr('我的回复','My replies')),
+        details.unread ? h('button',{class:'vx-tag vx-read',onclick:() => {
+          if (CM.Circle.read(g)) savedChange();
+          draw();
+        }},tr('全部已读','Mark all read')) : null));
+      const stats = [
+        [tr('已回复','Replies'),details.total],[tr('跟进中','Tracking'),details.active],[tr('已改善','Improved'),details.improved]
+      ];
+      const hero = h('section',{class:'vx-account'},
+        h('div',{class:'vx-identity'},h('span',{class:'vx-ava'},ic('metro',22)),
+          h('div',{class:'vx-nm'},h('b',null,operator(),h('span',{class:'vx-vb',html:XI.verified})),h('small',null,'@metro_official')),
+          h('div',{class:'vx-trust'},h('strong',null,Math.round(details.trust)),tr('公众信任','Public trust'))),
+        h('div',{class:'vx-account-stats'},stats.map(([label,value])=>h('div',null,h('b',null,value),label))),
+        h('p',null,tr('承诺会在三个月内回访，改善情况会影响公众信任。未回复不扣分。','Commitments are reviewed within three months. Results affect trust. Skipping a reply has no penalty.')));
+      const logs = rows.map(row => {
+        const p = row.post;
+        return h('button',{class:'vx-log' + (row.unread ? ' unread' : ''),onclick:()=>openPost(p)},
+          h('span',{class:'vx-log-head'},h('span',{class:'vx-ava sm',style:{background:p.who.color}},AV(p.who)),
+            h('b',null,p.who.nick),h('small',null,ymText(row.ym)),
+            h('span',{class:'vx-state '+row.status},row.promise && row.status==='sent'?tr('已承诺','Committed'):statuses[row.status])),
+          h('span',{class:'vx-quote'},p.text),
+          h('span',{class:'vx-our-reply'},h('span',{class:'vx-vb',html:XI.verified}),row.text),
+          row.note || row.evidence ? h('span',{class:'vx-evidence'},[row.note,row.evidence].filter(Boolean).join(' ')) : null,
+          row.feedback ? h('span',{class:'vx-response'},ic('arrowR',14),h('span',null,h('b',null,tr('回访','Update')),row.feedback)) : null);
+      });
+      if (!rows.length) logs.push(h('div',{class:'vx-empty'},ic('people',28),
+        h('b',null,tr('你的第一条回复','Your first reply')),
+        h('span',null,tr('从首页打开一条动态，代表地铁公司回复乘客。','Open a post to respond as the operator.')),
+        h('button',{class:'vx-folk-link',onclick:()=>setQ('')},tr('看看乘客在聊什么','Browse posts'),ic('chev',13))));
+      feed.replaceChildren(hero,...logs);
+      I18(head); I18(feed);
+    };
+    // 从当前月确有记录的变化中选取代表性帖子；同一类地点只占一行。
+    const recap = posts => {
+      const changes = new Map();
+      for (const p of posts) {
+        if (p.ym !== g.ym() || !p.meta || p.id === st.post) continue;
+        const m = p.meta;
+        const label = m.urban ? tr('街区成长','Neighbourhoods') :
+          m.folkId ? m.circleEvent !== 'daily' && m.circleEvent !== 'intro' && tr('市民故事','Citizen story') :
+          m.circleEvent || m.opening ? (p.at?.fac ? tr('城市活动','City life') : tr('运营变化','Service change')) :
+          p.topic === 'newst' && tr('新站见闻','New station');
+        if (label && !changes.has(label)) changes.set(label,p);
+        if (changes.size === 3) break;
+      }
+      if (!changes.size) return null;
+      return h('section',{class:'vx-card vx-recap'},h('h4',null,ic('calMonth',16),tr('本月回顾','This month')),
+        [...changes].map(([label,p]) => h('button',{onclick:()=>openPost(p)},
+          h('b',null,label),h('span',null,p.text),ic('chev',14))));
+    };
+    const trendCard = hot => {
+      if (!hot.length) return null;
+      const arrows = {new:tr('新','New'),up:'↑',flat:'·',down:'↓'};
+      const labels = {new:tr('新上榜','New'),up:tr('升温','Rising'),flat:tr('持平','Steady'),down:tr('降温','Cooling')};
+      return h('section',{class:'vx-card vx-hot'},h('h4',null,ic('trend',17),tr('城市热榜','Trending'),h('small',null,tr('本月热度','Monthly heat'))),
+        hot.map(({tag,heat,trend},i) => h('button',{class:'vx-trend',onclick:() => setQ('#'+tag)},
+          h('span',{class:'vx-rank'},i+1),h('b',null,'#'+topicText(tag)),
+          h('em',{class:trend,'aria-label':labels[trend]},arrows[trend]), h('small',null,num(heat)))));
+    };
     const draw = function () {
       if (st.view !== 'nav') closeMap();
       if (st.topic) st.q = search.value = topicText(st.topic);
       list = CM.Voices.generate(g);
-      const counts = { all: list.length, bad: 0, good: 0, idea: 0 }; for (const p of list) counts[p.kind]++;
+      navLabels(); app.dataset.view = st.view;
+      const counts = { all: list.length, bad: 0, good: 0, idea: 0, life:0 }; for (const p of list) counts[p.kind]++;
       if (st.view === 'feed') head.replaceChildren(
         h('div', { class: 'vx-ht' }, h('b', null, '首页'), h('small', null, CM.DATA.city + ' · ' + g.clock.y + '年' + g.clock.m + '月')),
-        h('div', { class: 'vx-tabs', role: 'tablist' }, [['all', '为你推荐'], ['bad', '吐槽'], ['good', '点赞'], ['idea', '建议']].map(function (c) {
+        h('div', { class: 'vx-tabs', role: 'tablist' }, [['all',tr('推荐','Feed')], ['life',tr('日常','Life')], ['bad',tr('吐槽','Issues')], ['good',tr('点赞','Praise')], ['idea',tr('建议','Ideas')]].map(function (c) {
           return h('button', { class: 'vx-tab' + (st.f === c[0] ? ' on' : ''), role: 'tab', 'aria-selected': st.f === c[0] ? 'true' : 'false', 'data-silent': '1', onclick: function () { sfx('tab'); st.f = self._voF = c[0]; draw(); tl.scrollTop = 0; } }, h('span', null, c[1], h('small', null, String(counts[c[0]]))));
         })));
       // 右栏：搜索、满意度构成、热议话题
       const sat = g.econ.sat, sk = sat >= 60 ? 'smile' : (sat >= 40 ? 'meh' : 'frown'), sf = g.econ.satFactors;
       const fs = sf ? sf.factors.slice().sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); }).slice(0, 5) : [], fmx = Math.max(1, ...fs.map(function (f) { return Math.abs(f.v); }));
-      const topics = {}; for (const p of list) for (const t of p.tags) { const o = topics[t] || (topics[t] = { n: 0, likes: 0, bad: 0 }); o.n++; o.likes += p.likes; if (p.kind === 'bad') o.bad++; }
-      const hot = Object.entries(topics).sort(function (a, b) { return b[1].likes - a[1].likes; }).slice(0, 6);
+      const hot = CM.Circle.hot(g,list);
       // 原生 replaceChildren 会把空值转成文字，先过滤隐藏的可选卡片。
       side.replaceChildren.apply(side, [
         h('div', { class: 'vx-search' }, ic('search', 16), search, h('button', { class: 'ws-find-feed', 'aria-label': '搜索动态', onclick: submitQuery }, ic('chev', 16))),
+        trendCard(hot), recap(list),
         st.view === 'sat' ? null : h('section', { class: 'vx-card vx-sat ' + sk },
           h('h4', null, '居民满意度'),
           h('div', { class: 'vx-score' }, h('span', { class: 'vx-face' }, ic(sk, 24)), h('b', null, String(Math.round(sat))), h('span', null, '/ 100' + (sf ? ' · 目标 ' + Math.round(sf.target) : ''))),
           fs.length ? h('div', { class: 'vx-fs' }, fs.map(function (f) { return h('div', { class: 'vx-f ' + (Math.abs(f.v) < 0.05 ? 'zero' : (f.v > 0 ? 'good' : 'bad')) }, h('span', null, clean(f.label)), h('i', null, h('em', { style: { width: (Math.abs(f.v) / fmx * 100).toFixed(0) + '%' } })), h('b', null, (f.v >= 0 ? '+' : '') + U.fmtNum(f.v, 1))); })) : null,
           st.view === 'sat' ? null : h('button', { class: 'vx-more', onclick: function () { setView('sat'); } }, '查看满意度构成', ic('chev', 13))),
-        hot.length ? h('section', { class: 'vx-card vx-hot' }, h('h4', null, '热议话题'), hot.map(function (e, i) {
-          return h('button', { class: 'vx-trend', onclick: function () { setQ('#' + e[0]); } }, h('small', null, (i + 1) + ' · 地铁 · ' + (e[1].bad > e[1].n / 2 ? '吐槽较多' : '热议中')), h('b', null, '#' + e[0]), h('small', null, e[1].n + ' 条动态 · ' + num(e[1].likes) + ' 赞'));
-        })) : null,
         // 推荐关注的市民（关注页还没有关注的人时，推荐放在时间线里）
         (function () { const r = st.view === 'following' && !Object.keys(CM.Voices.follows(g)).length ? [] : recs(3); return r.length ? h('section', { class: 'vx-card vx-who2' }, h('h4', null, '推荐关注的市民'), r.map(accRow), st.root === 'following' ? null : h('button', { class: 'vx-more', onclick: function () { setView('following'); } }, '查看关注的人', ic('chev', 13))) : null; })(),
         h('div', { class: 'vx-foot' }, '地铁圈 · ' + (g.econ.mode === 'challenge' ? '满意度影响每月拨款' : '满意度仅供参考'))].filter(Boolean));
       I18(head); I18(side);
-      if (st.view === 'sat') satView(); else if (st.view === 'post') threadView(); else if (st.view === 'user') userView(); else if (st.view === 'following') followingView();
+      if (st.view === 'mine') mineView(); else if (st.view === 'sat') satView(); else if (st.view === 'post') threadView(); else if (st.view === 'user') userView(); else if (st.view === 'following') followingView();
       else if (st.view === 'stories') storiesView(); else if (st.view === 'folk') folkView(); else if (st.view === 'nav') navView(); else drawFeed();
       updBadge();
       self.voSeen = { g: g, n: CM.Voices.badCount(g), key: CM.Voices.cache && CM.Voices.cache.key };
@@ -979,10 +1182,29 @@
       const f = d.getBoundingClientRect(), t = app.getBoundingClientRect(); if (!f.width || !t.width) return null;
       return 'translate(' + (f.left + f.width / 2 - t.left - t.width / 2).toFixed(1) + 'px,' + (f.top + f.height / 2 - t.top - t.height / 2).toFixed(1) + 'px) scale(' + (f.width / t.width).toFixed(3) + ',' + (f.height / t.height).toFixed(3) + ')';
     };
-    const key = function (e) { self.appKey(e, app, close); };
+    const escape = () => {
+      if (sheet) dismissSheet();
+      else if (app.classList.contains('side-open')) toggleSide(false);
+      else if (st.hist.length) goBack();
+      else close();
+    };
+    const key = function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape' && e.target.matches?.('.nv-sin') && e.target.value) return;
+      const root = sheet?.overlay || app;
+      if (self.appKey) { self.appKey(e,root,escape); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); escape(); }
+      if (e.key !== 'Tab') return;
+      const items = Array.from(root.querySelectorAll('button:not([disabled]),input:not([disabled])')).filter(x => x.getClientRects().length);
+      const first = items[0], last = items.at(-1), focus = document.activeElement;
+      if (!first) return;
+      if (focus === (e.shiftKey ? first : last) || !root.contains(focus)) {
+        e.preventDefault(); (e.shiftKey ? last : first).focus();
+      }
+    };
     const close = function (after, instant) {
       if (closing) return; closing = true;
-      closeMap();
+      dismissSheet(); closeMap();
       document.removeEventListener('keydown', key, true);
       if (self.voApp === api) self.voApp = null;
       if (self.satDock) self.satDock.classList.remove('vx-on');
@@ -993,7 +1215,7 @@
       back.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' });
       app.animate(fr ? [{ transform: 'none', opacity: 1, borderRadius: '22px' }, { transform: fr, opacity: 0.15, borderRadius: '60px' }] : [{ transform: 'none', opacity: 1 }, { transform: 'scale(.94)', opacity: 0 }], { duration: 300, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' }).onfinish = done;
     };
-    const api = { close: close, refresh: function () { if (CM.game !== g) { close(null, true); return; } draw(); }, show: function (v) { setView(v); }, el: app };
+    const api = { close: close, refresh: function () { if (CM.game !== g) { close(null, true); return; } dismissSheet(); draw(); }, show: function (v) { setView(v); }, el: app };
     this.voApp = api;
     sfx('socialOpen');
     document.getElementById('app').append(back, app);
@@ -1018,6 +1240,7 @@
     if (b._v !== v) { b._v = v; b.querySelector('.sd-v').textContent = v; }
     if ((!CM.Voices.cache || CM.Voices.cache.g !== g) && !g.jumping && g.model.trafficReady()) { try { CM.Voices.generate(g); } catch (e) { console.error(e); } }
     const C = CM.Voices.cache, unseen =C && C.g === g && (!this.voSeen || this.voSeen.g !== g || this.voSeen.key !== C.key) ? C.list.filter(function (p) { return p.kind === 'bad'; }).length : 0;
-    const dot = b.querySelector('.sd-dot'); dot.textContent = unseen ? String(unseen) : ''; dot.style.display = unseen ? '' : 'none';
+    const notify = unseen + (g.voices?.circle?.threads?.some(r => r.unread) ? 1 : 0);
+    const dot = b.querySelector('.sd-dot'); dot.textContent = notify ? String(notify) : ''; dot.style.display = notify ? '' : 'none';
   };
 })(window.CM);

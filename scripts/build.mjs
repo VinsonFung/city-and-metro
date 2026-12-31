@@ -34,6 +34,7 @@ await import('./test-road-settlement-perf.mjs');
 await import('./test-rail-systems.mjs');
 await import('./test-v31-rail.mjs');
 await import('./test-v34-sync.mjs');
+await import('./test-visible-blocks.mjs');
 await import('./test-section-budget.mjs');
 await import('./test-development-layer.mjs');
 const source = await writeManifest(root);

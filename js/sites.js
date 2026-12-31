@@ -174,11 +174,11 @@
     return {rows,links};
   }
 
-  function build(city,index,lm,year,reserved) {
+  function build(city,index,lm,year,reserved,hub) {
     const data=CM.DATA.groundSites?.[lm.id],style=data?.style || styles[lm.kind];
     if (!style) return;
     const campus=E.campus.has(style),garden=style==='garden',clinic=style==='clinic',station=style==='station';
-    const center=[lm.x*cell,lm.y*cell],rng=random('site:'+lm.id);
+    const center=hub?[hub.room.x,hub.room.y]:[lm.x*cell,lm.y*cell],rng=random('site:'+lm.id);
     const ring=data?.ring || (garden && parkRing(index,center,lm));
     const w=clamp(lm.w*(clinic?1.65:campus?1.12:1.28),100,1800);
     const d=clamp(lm.d*(clinic?1.7:campus?1.1:1.3),85,1450);
@@ -219,11 +219,13 @@
       let score=Infinity;
       for (const tr of tracks.slice(0,40)) {
         if (tr.d>800) continue;
+        // 优先采用与设计器站场同向的背景股道，仍须通过水域、道路和既有建筑避让。
+        const headingCost=hub?240*Math.abs(Math.sin(tr.angle-hub.angle)):0;
         for (const side of [1,-1]) for (const scale of [1,.76,.54,.36]) {
           const a=tr.angle+(side<0?Math.PI:0),xy=frame(...tr.q,a);
           const width=clamp(lm.w*.61,98,330)*scale,depth=clamp(lm.d*.38,45,106)*scale;
           for (const shift of [0,-.28,.28]) for (const gap of [18,33,51,74]) {
-            const u=width*shift,p=xy(u,gap+depth/2),s=dist(p,center)+tr.d*.3+Math.abs(u)*.42+gap*.84+(1-scale)*230;
+            const u=width*shift,p=xy(u,gap+depth/2),s=dist(p,center)+headingCost+tr.d*.3+Math.abs(u)*.42+gap*.84+(1-scale)*230;
             if (s>=score) continue;
             const r=[...p,width,depth,a/rad];
             if (!clear(r,false,3)) continue;
@@ -289,6 +291,14 @@
     for (const r of data?.yards||[]) add(r,'yard',[1,.87,.72],22);
     for (const r of data?.wings||[]) add(r,'building',[1,.87,.72],18);
     const sample=()=>[extent[0]+(extent[2]-extent[0])*rng(),extent[1]+(extent[3]-extent[1])*rng()];
+    // 有足够的临街空地才放入口广场，沿用园路求解的同一避让表。
+    const commercial=style==='office'||style==='retail';
+    if(main && !data && (commercial || clinic || style==='sports')){
+      const xy=frame(main[0],main[1],main[4]*rad);
+      const sides=[-1,1].map(s=>xy(0,s*(main[3]*.5+13)));
+      if(primary)sides.sort((a,b)=>dist(a,primary.q)-dist(b,primary.q));
+      for(const q of sides)if(add([...q,clamp(main[2]*.62,22,72),16,main[4],0],'yard',[1,.74]))break;
+    }
     if (campus && !yards.some(q=>q[5]===1) && square>56000) {
       for (let i=0;i<90;i++) {
         const p=sample(),a=angle/rad+(i%2?90:0);
@@ -301,7 +311,7 @@
     // 楼群跟随最接近的街道并成组变化，同一场地跨缩放、日期、读档不重新掷点。
     let count=campus?clamp(Math.round(square/10500),4,112):clinic?clamp(Math.round(square/8200),3,15):
       style==='halls'?clamp(Math.round(square/26000),2,15):garden?clamp(Math.floor(square/97000),0,7):
-      style==='sports'?3:style==='office'?4:style==='retail'?2:0;
+      style==='sports'?4:commercial?clamp(Math.round(square/(style==='office'?7200:6800)),3,10):0;
     if (data?.wings?.length) count=Math.min(count,Math.ceil(data.wings.length*1.07));
     for (let attempt=0;attempt<count*10 && wings.length<count;attempt++) {
       const p=sample();
@@ -336,6 +346,7 @@
     const net=g.netVersion,terrain=city.terrainVer;
     if (previous && previous.stamp===stamp && previous.net===net && previous.terrain===terrain && previous.yr===yr) return previous;
     // 医院等小院区可能在大学或公园内。先保留站场与内院，外围楼栋再绕开它们。
+    const railSites=CM.HubLinks?.buildings(city,g.year?.()??yr,true)||[];
     const priority=lm=>styles[lm.kind]==='station'?0:lm.kind==='hospital'?1:CM.DATA.groundSites?.[lm.id]?2:lm.fac?4:3;
     ids.sort((a,b)=>priority(a)-priority(b));
     const metro=space();
@@ -343,11 +354,13 @@
     const reserved=space(),byId=new Map(),cells=new Map(),trees=new Map(),list=[];
     for (const lm of ids) {
       const a=lm.x*cell,b=lm.y*cell,h=styles[lm.kind]==='station'?910:hypot(lm.w,lm.d)+(lm.generated?cell:0);
-      const key=[lm.x,lm.y,lm.w,lm.d,terrain,styles[lm.kind]==='station'?yr:0,
+      const hub=styles[lm.kind]==='station'&&railSites.find(q=>lm.id==='st_'+q.id||
+        (lm.name===q.f.name&&hypot(q.f.x-lm.x,q.f.y-lm.y)<3.2));
+      const key=[lm.x,lm.y,lm.w,lm.d,terrain,styles[lm.kind]==='station'?yr:0,hub?.form||'',
         ...reserved.nearby([a-h,b-h,a+h,b+h]).map(o=>o.id)].join('/');
       let rec=index.prepared.get(lm.id);
       if (!rec || rec.key!==key) {
-        let base=build(city,index,lm,yr,reserved);
+        let base=build(city,index,lm,yr,reserved,hub);
         if (!base && lm.generated && !CM.DATA.groundSites?.[lm.id]) {
           // 片区生成的商场和医院可能挤在同一格。只为这类虚拟设施搜索同片区的邻近空地。
           const c=city.cellAt(lm.x,lm.y);
@@ -417,12 +430,115 @@
       if (!o.isMesh || !o.material) return;
       for (const m of Array.isArray(o.material)?o.material:[o.material]) materials.add(m);
     });
-    return {group,custom:true,plot:site,night,ownedMaterials:[...materials],animate:rec.model?.animate};
+    return {group,custom:true,packed:!!rec.model?.packed,plot:site,night,ownedMaterials:[...materials],animate:rec.model?.animate};
   }
   function stationLandmark(city,f) {
     if (f.t!=='rail' || !f.name) return;
     return CM.DATA.landmarks.find((lm,i)=>city.landmarkOn[i] && styles[lm.kind]==='station' &&
       lm.name===f.name && hypot(lm.x-f.x,lm.y-f.y)<3.2);
   }
-  CM.GroundSites={stationLandmark,usesPlot:kind=>!!styles[kind],catalog,conflict,inside,model};
+  // 机坪跟随已开放的登机位。只在机场用地内向已通航的跑道或既有滑行道接出联络道。
+  function airside(city,year,airs,area,rwy) {
+    const paths=[],strips=(CM.DATA.runways||[]).filter(r=>year>=r.from);
+    if(rwy)strips.push({a:rwy[0],b:rwy[1]});
+    const valid=([x,y])=>{
+      const c=city.cellAt(x/cell,y/cell);
+      return c>=0 && (city.lu[c]===CM.LU.AIRPORT || city.regions[city.region[c]]?.hub) &&
+        !city.waterAt(x/cell,y/cell);
+    };
+    const pavement=(a,b,width,id)=>{
+      const len=dist(a,b),angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      if(len<1)return;
+      const xy=frame(...a,angle),n=Math.ceil(len/35);
+      for(let k=0;k<=n;k++)for(const s of [-.5,0,.5])if(!valid(xy(len*k/n,s*width)))return;
+      paths.push([a[0]/cell,a[1]/cell,b[0]/cell,b[1]/cell,width/cell]);
+      const mid=xy(len*.5,0);
+      area(id).polys.push(api.Mesh.rect(...mid,len,width,angle));
+      return true;
+    };
+    for(const h of airs){
+      const lm=h.lm,xy=frame(h.x*cell,h.y*cell,(lm.rot||0)*rad),ends=[];
+      if(lm.parts){
+        for(const [x,y,nx,ny,length,bridge] of CM.TerminalStands(lm.parts)){
+          const end=length+(bridge?38:22),p=xy(x+nx*end,y+ny*end);
+          if(pavement(xy(x,y),p,length+12,h.fac))ends.push({p,dir:[p[0]-xy(x,y)[0],p[1]-xy(x,y)[1]]});
+        }
+      }else for(const s of [-1,1]){
+        const p=xy(s*lm.w*.35,lm.d*.5),o=xy(s*lm.w*.35,0);
+        ends.push({p,dir:[p[0]-o[0],p[1]-o[1]]});
+      }
+      const links=[];
+      for(const r of strips){
+        const a=r.a.map(v=>v*cell),b=r.b.map(v=>v*cell);
+        for(const {p,dir} of ends){
+          const q=nearest(p,a,b),d=dist(p,q);
+          if(d<48 || d>690 || (q[0]-p[0])*dir[0]+(q[1]-p[1])*dir[1]<d*hypot(...dir)*.65)continue;
+          links.push({p,q,d:d+(r.taxi?0:130)});
+        }
+      }
+      const used=[];
+      for(const {p,q} of links.sort((a,b)=>a.d-b.d)){
+        if(used.some(u=>dist(u,p)<180))continue;
+        if(pavement(p,q,27,h.fac))used.push(p);
+        if(used.length>=2)break;
+      }
+    }
+    return paths;
+  }
+  // 商圈借用已有街坊，楼基、门前步道和道路避让不另做一套。重叠范围按相对距离归属。
+  function districts(city,year,plots,airs,rwy) {
+    if(!CM.Fac || city.mapId==='tutorial')return null;
+    const byCell=new Map(),byId=new Map(),LU=CM.LU;
+    const area=id=>{
+      if(!byId.has(id))byId.set(id,{polys:[],cells:[]});
+      return byId.get(id);
+    };
+    for(const f of CM.Fac.list(city)){
+      if(f.ext || f.gen || !CM.Fac.active(f,year,city))continue;
+      const site=plots?.byId.get(f.lmK>=0?CM.DATA.landmarks[f.lmK]?.id:'fac_'+f.id);
+      if(site && ['uni','stadium','hosp','venue','cbd','shop'].includes(f.t))area(f.id).polys.push(site.poly);
+      if(f.t!=='cbd' && f.t!=='shop' || f.life && f.r<.8)continue;
+      const age=year-f.open,phase=age<4?1:age<12?2:3;
+      const radius=clamp(f.r*1.25+.42,1.2,3.6)*(.7+.1*phase);
+      for(let j=Math.max(0,Math.floor(f.y-radius));j<Math.min(city.H,f.y+radius);j++)
+        for(let i=Math.max(0,Math.floor(f.x-radius));i<Math.min(city.W,f.x+radius);i++){
+          const c=j*city.W+i,d=hypot(i+.5-f.x,j+.5-f.y)/radius;
+          if(d>1 || city.landFrac[c]<.55 || city.protectedId[c] || !city.street[c] ||
+             ![LU.RES,LU.COM,LU.MIX].includes(city.lu[c]) || (byCell.get(c)?.d??2)<=d ||
+             city.crossesRiver(f.x,f.y,i+.5,j+.5))continue;
+          byCell.set(c,{id:f.id,d,phase,office:f.t==='cbd'});
+        }
+    }
+    for(const [c,o] of byCell)area(o.id).cells.push(c);
+    for(const h of airs){
+      const lm=h.lm,xy=frame(h.x*cell,h.y*cell,(lm.rot||0)*rad);
+      const a=area(h.fac);
+      if(lm.parts){
+        for(const p of lm.parts){
+          const outline=CM.TerminalOutline(p);
+          if(outline?.length>2)a.polys.push(outline.map(([x,y])=>xy(x,y)));
+        }
+      }else{
+        const end=Math.max(lm.d*.5,(lm.rwOff||0)-95);
+        a.polys.push([xy(-lm.w/2,-lm.d/2),xy(lm.w/2,-lm.d/2),xy(lm.w/2,end),xy(-lm.w/2,end)]);
+      }
+    }
+    return {byCell,byId,airside:airside(city,year,airs,area,rwy)};
+  }
+  function districtPolys(R,id,view) {
+    const a=R._facm?.districts?.byId.get(id);
+    if(!a)return [];
+    const polys=a.polys.slice(),W=R.game.city.W;
+    for(const c of a.cells){
+      const i=c%W,j=Math.floor(c/W);
+      if(view && (i+1<view.x0 || i>view.x1 || j+1<view.y0 || j>view.y1))continue;
+      for(const b of R.cellBuildings(c)||[]){
+        if(!b[13])continue;
+        polys.push(api.Mesh.rect((i+(b[0]+b[2])/2)*cell,(j+(b[1]+b[3])/2)*cell,
+          (b[2]-b[0])*cell,(b[3]-b[1])*cell,b[6]||0));
+      }
+    }
+    return polys;
+  }
+  CM.GroundSites={districts,districtPolys,stationLandmark,usesPlot:kind=>!!styles[kind],catalog,conflict,inside,model};
 })(window.CM);

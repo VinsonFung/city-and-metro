@@ -97,16 +97,27 @@
   const yrOf = function (v) { return v == null ? null : (Array.isArray(v) ? v[0] + ((v[1] || 1) - 1) / 12 : v); };
   const curve = function (v) { return typeof v === 'number' ? [[0, v]] : v; };
 
-  // 设施中心落在水面上（如公园的中心是湖）时移到最近的陆地（v2.6.1）：中心不在陆地的设施永远不会启用，玩家也看不出原因。按现代陆地判断，填海地不受影响
+  // 按现代岸线核对客流点。填海格在成陆前仍由启用规则控制，地标本体保持原位。
+  function onWater(city, x, y) {
+    if (!city.wmask || city._nativeCoast) return false;
+    const id = city.wmask[Math.floor(y * city.FS) * city.FW + Math.floor(x * city.FS)];
+    return id > 0 && id <= 60000;
+  }
   function snapToLand(f, city) {
     const LM = city.landMax, c0 = city.cellAt(f.x, f.y);
-    if (!LM || c0 < 0 || LM[c0] >= 0.5) return;
+    if (!LM || c0 < 0 || (LM[c0] >= 0.5 && !onWater(city, f.x, f.y))) return;
     const i0 = Math.floor(f.x), j0 = Math.floor(f.y);
-    let best = null, bd = 1e9;
-    for (let j = j0 - 8; j <= j0 + 8; j++) for (let i = i0 - 8; i <= i0 + 8; i++) {
+    const S = city.wmask && !city._nativeCoast ? city.FS : 1;
+    // 半水半陆时优先在原格内找干地，整格不可用才查邻格，避免吸到河对岸或湖心。
+    const r = LM[c0] >= 0.5 ? 0 : 8;
+    let best = null, bd = Infinity;
+    for (let j = j0 - r; j <= j0 + r; j++) for (let i = i0 - r; i <= i0 + r; i++) {
       if (i < 0 || j < 0 || i >= city.W || j >= city.H || LM[j * city.W + i] < 0.5) continue;
-      const d = U.dist(i + 0.5, j + 0.5, f.x, f.y);
-      if (d < bd) { bd = d; best = [i + 0.5, j + 0.5]; }
+      for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) {
+        const x = i + (u + 0.5) / S, y = j + (v + 0.5) / S;
+        const d = (x - f.x) ** 2 + (y - f.y) ** 2;
+        if (d < bd && !onWater(city, x, y)) { bd = d; best = [x, y]; }
+      }
     }
     if (best) { f.x = best[0]; f.y = best[1]; }
   }
@@ -144,7 +155,7 @@
     if (!city && D._facSrc === D.facilities) city = c0;
     const out = [];
     const lms = D.landmarks || [];
-    (D.facilities || []).concat(Fac.venueEvents(), city?.planFac || []).concat(CM.Life?.records() || []).forEach(function (s, i) {
+    function appendFacility(s, i) {
       const T = TYPES[s.t]; if (!T) return;
       const f = { k: out.length, id: s.id || ('f' + i), name: s.n, label: s.label || s.n, t: s.t, T: T, x: 0, y: 0, r: s.r != null ? s.r : T.r, lmK: -1,
         open: null, openMonth: Array.isArray(s.y0) ? s.y0[1] : null, close: yrOf(s.y1), w: s.w != null ? curve(s.w) : null, pax: s.pax || null, p: s.p || T.p, we: s.we || null, note: s.note || '', src: s.src || null,
@@ -158,11 +169,20 @@
       else return;
       if (f.open == null) f.open = -1e9;
       CM.Life?.prepare(f,s);
+      if(s.trainingEntry) f.trainingEntry=true;
+      if (s.groupId) {
+        f.groupId=s.groupId; f.groupName=s.groupName; f.ratio=s.ratio;
+        if(f.work)f.work*=s.ratio;
+      }
       // 需求点落在水面格时挪到最近的陆地格（引用地标的设施也挪，地标模型仍在原处，如沙面、鱼尾狮、悉尼歌剧院）
       if (city && !f.ext) snapToLand(f, city);
       out.push(f);
-    });
+    }
+    const records=(D.facilities || []).concat(Fac.venueEvents(), city?.planFac || []).concat(CM.Life?.records() || []);
+    if(Fac.expandSites)Fac.expandSites(records,appendFacility);
+    else records.forEach(appendFacility);
     if (city) genDistrict(out, city);
+    Fac.indexSites?.(out);
     D._fac = out; D._facSrc = D.facilities; D._facCity = city || null; D._facPV = pv;
     return out;
   };
@@ -268,9 +288,72 @@
     }
     return c.pop[k] || 0;
   };
-  Fac.byId = function (id) { const L = Fac.list(); for (const f of L) if (f.id === id) return f; return null; };
+  Fac.byId = function (id) { const L = Fac.list(); if(D._facIndex)return D._facIndex.get(id)||null; for (const f of L) if (f.id === id) return f; return null; };
   // 是否在运营：启用年份之后、停用年份之前；引用地标的须地标已落成（填海等场地成陆后），其余须所在格为陆地
+  Fac.taskTarget = Fac.byId;
+  // 经典图的航站楼在同一机场节点内分期开放。模型和接驳取同一张表。
+  Fac.terminals = function(f,year) {
+    if(f.t!=='air' || f.ext || D.nativeDesign) return [];
+    const table=CM.TERMINALS?.[CM.mapId]?.[f.id],p=CM.GEOS?.[CM.mapId]?.proj;
+    if(!table || !p)return [];
+    const pose=CM.HubSites?.[CM.mapId]?.[f.id]?.terminalPose;
+    return table.filter(t=>CM.TerminalActive(t,year)).map(source=>{
+      const t=pose?.[source.id]?{...source,...pose[source.id]}:source;
+      return {t,x:(t.lon-p.lon0)*p.kx,y:(p.lat0-t.lat)*p.ky};
+    });
+  };
+  Fac.nodeKey = function (list, year) {
+    return list.map(f=>f.t==='air' && !f.ext ? f.id+'@'+Fac.terminals(f,year).map(q=>q.t.id).join('+') : f.id).join(',');
+  };
+  const areas=new Set(['uni','hosp','stadium','venue','shop','cbd','air','school','market','industry','tech','theme','culture']);
+  // 接驳只依赖当前城市步行图。按场地外围的四个方向挑选可步行路口，不依赖镜头或绘制进度。
+  Fac.walkGates = function(f,city,year) {
+    if(f.t==='air')Fac.updateTerminalYear?.(f,year);
+    const points=Fac.entries?.(f,city);
+    if(points)return Fac.entryMap(points);
+    if(city.nativePhase!=null || city.mapId==='tutorial' || !areas.has(f.t) || f.ext || f.gen ||
+       !city.walk?.deg || !city.vx || city.walk.samples)return null;
+    const terminals=Fac.terminals(f,year), gates=new Map(), scale=CM.CFG.CELL_M;
+    for(const p of terminals.length?terminals:[f]){
+      const radius=terminals.length?.72:U.clamp(f.r,.38,2.4);
+      const limit=radius+1.12, picks=[];
+      for(let j=Math.max(0,Math.ceil(p.y-limit));j<=Math.min(city.H,p.y+limit);j++)
+        for(let i=Math.max(0,Math.ceil(p.x-limit));i<=Math.min(city.W,p.x+limit);i++){
+          const v=j*city.VW+i;
+          if(!city.walk.deg[v] || city.waterAt(city.vx[v],city.vy[v]))continue;
+          const dx=city.vx[v]-p.x,dy=city.vy[v]-p.y,d=Math.hypot(dx,dy);
+          if(d>limit || city.crossesRiver(p.x,p.y,city.vx[v],city.vy[v]))continue;
+          const side=Math.abs(dx)>Math.abs(dy)?(dx<0?0:1):(dy<0?2:3);
+          const score=Math.abs(d-radius*.82)+.16*d;
+          if(!picks[side] || score<picks[side].score)picks[side]={v,score,
+            walk:Math.round(Math.max(25,(Math.max(0,d-radius)+.32*Math.min(d,radius))*scale))};
+        }
+      for(const gate of picks)if(gate && (!gates.has(gate.v) || gates.get(gate.v)>gate.walk))gates.set(gate.v,gate.walk);
+    }
+    const sites=Fac.streetEntries?.(f,city,gates,terminals);
+    return sites?Fac.entryMap(sites):gates.size?gates:null;
+  };
+  // 步行路口可能位于合并后的车行路段中间。沿步行图找到实际路口，禁止隔河或穿越封闭场地直连。
+  Fac.roadEntrances=function(city,gates){
+    const road=city.car,walk=city.walk,links=[],limit=CM.CFG.walk.maxAccessM;
+    if(!road?.vertNode || !walk)return links;
+    const heap=new U.Heap(32),dist=new Map();
+    for(const [v,m] of gates){dist.set(v,m);heap.push(m,v);}
+    while(heap.n && links.length<4){
+      const u=heap.pop(),m=heap.lastKey;
+      if(m>limit)break;
+      if(m!==dist.get(u))continue;
+      const node=road.vertNode[u];
+      if(node>=0 && node<road.nN){links.push({node,km:m/1000});continue;}
+      for(let e=walk.start[u];e<walk.start[u+1];e++){
+        const v=walk.to[e],d=m+walk.len[e];
+        if(d<=limit && d<(dist.get(v)??Infinity)){dist.set(v,d);heap.push(d,v);}
+      }
+    }
+    return links;
+  };
   Fac.active = function (f, yr, city) {
+    if (f.members) return f.members.some(m=>Fac.active(m,yr,city));
     if (yr < f.open || (f.close != null && yr >= f.close)) return false;
     if (f.lmK >= 0) return !!(city.landmarkOn && city.landmarkOn[f.lmK]);
     if (f.life) {
@@ -301,6 +384,8 @@
   Fac.seasonK = function (yr) { const S = D.tourSeason; if (!S || S.length !== 12) return 1; return S[((Math.round((yr - Math.floor(yr)) * 12) % 12) + 12) % 12]; };
   // 无街道接入时，客流模型和任务选址共用这条短途步行规则。返回步行距离（米），负值表示走不通。
   Fac.localWalk = function (city, f, cells, x, y) {
+    const points=Fac.entries?.(f,city);
+    if(points)return Fac.entryWalk(city,points,x,y);
     const scale = CM.CFG.CELL_M;
     const d = U.dist(x, y, f.x, f.y) * scale * 1.35 - Math.sqrt(cells.length) * scale * 0.5;
     if (d > CM.CFG.walk.maxAccessM * 0.8) return -1;

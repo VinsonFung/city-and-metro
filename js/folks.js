@@ -115,12 +115,15 @@
     const facPick = function (types, maxKm, scale, minKm) {
       for (const f of facs) {
         if (!f || (f.T && f.T.hub) || types.indexOf(f.t) < 0) continue;
-        if (g.city.buildArea && !g.city.inBuildArea(f.x, f.y)) continue;
-        const d = pkm(home, f); if (d > maxKm || d < (minKm || 0) || short(f.name) === notName) continue;
+        const p = CM.Fac?.accessPoint?.(f, g.city) || f;
+        if (g.city.buildArea && !g.city.inBuildArea(p.x, p.y)) continue;
+        const d = pkm(home, p); if (d > maxKm || d < (minKm || 0) || short(f.name) === notName) continue;
         items.push([f, Math.exp(-d / scale)]);
       }
       const f = weighted(r, items); items.length = 0;
-      return f ? { x: f.x, y: f.y, f: f.id, name: short(f.name), type: type } : null;
+      if (!f) return null;
+      const p = CM.Fac?.accessPoint?.(f, g.city) || f;
+      return { x: p.x, y: p.y, f: f.id, name: short(f.name), type: type };
     };
     if (type === 'uni') return facPick(['uni'], 30, 10) || pickDest(g, r, 'cbd', home, notName);
     if (type === 'hosp') return facPick(['hosp'], 25, 8) || pickDest(g, r, 'job', home, notName);
@@ -298,6 +301,9 @@
     const rides = ch.mode === 'metro' ? P.metro.legs.filter(function (l) { return l.k === 'ride'; }) : [];
     let worst = null; for (const l of rides) if (!worst || l.crowd > worst.crowd) worst = l;
     return { ym: g.ym(), mode: ch.mode, min: ch.min, metro: P.metro ? P.metro.min : null, bus: P.bus ? P.bus.min : null, car: P.car ? P.car.min : null, walk: P.walk ? P.walk.min : null,
+      busWait: P.bus?.wait || 0, busChanges: P.bus?.xfers || 0,
+      busToMetro: ch.mode === 'metro' && P.metro.legs.some(l => l.k === 'feed' && l.mode === 'bus' && l.to),
+      direct: rides.length === 1 && !P.metro.feed,
       lines: rides.map(function (l) { return l.line; }), labels: rides.map(function (l) { return l.label; }), crowd: worst ? worst.crowd : 1,
       cl: worst ? { l: worst.label, s: worst.from, t: worst.to } : null };
   };
@@ -317,12 +323,35 @@
     const t = c.kind === 'student' || c.kind === 'teen' ? T.introSchool : c.kind === 'nurse' ? T.introNurse : c.kind === 'retiree' ? T.introDaily : c.kind === 'courier' ? (oldCourier(c) ? T.introCourierOld : T.introCourier) : T.introWork;
     return fill(t, { a: c.home.name, b: c.dest.name, m: HOW[cur.mode], c: mins(cur.min) });
   };
+  // 只在本人确实改乘地铁时讲述这次变化。保留当时的目的地和用时，旧动态不会按今天的网络改写。
+  F.busStory = function (change, lang = CM.I18n?.get()) {
+    if (!change) return '';
+    const { kind, to, saved, wait } = change;
+    const en = lang === 'en', place = en ? CM.I18n?.text(to) || to : to;
+    if (kind === 'feed') return en ?
+      'I take the bus to the metro now. Even with the change, getting to ' + place + ' takes ' + saved + ' minutes less.' :
+      '现在先坐公交到地铁站。算上换车，去' + place + '也能少花 ' + saved + ' 分钟。';
+    if (kind === 'direct') return en ?
+      'I used to change buses on my way to ' + place + '. Now I can stay on one train and get there ' + saved + ' minutes sooner.' :
+      '以前去' + place + '，坐公交经常得换车。现在一趟地铁就到，能省 ' + saved + ' 分钟。';
+    if (kind === 'wait') return en ?
+      'I used to allow about ' + wait + ' minutes just for waiting at bus stops. Taking the metro to ' + place + ' saves me ' + saved + ' minutes each way.' :
+      '以前光等公交就得预留 ' + wait + ' 分钟。现在去' + place + '改坐地铁，单程能省 ' + saved + ' 分钟。';
+    return '';
+  };
   // 线网变化后的通勤动态
   const commutePost = function (g, S, c, old, nw) {
     const a = old.min, b = nw.min, drop = a - b, v = { a: c.home.name, b: c.dest.name, c: mins(a), d: mins(b), e: mins(b - a), m: HOW[old.mode] };
-    const fresh = nw.lines.find(function (l) { return old.lines.indexOf(l) < 0; }), L = fresh && g.net.lines[fresh];
+    const fresh = nw.lines.find(function (l) { return !old.lines?.includes(l); }), L = fresh && g.net.lines[fresh];
     const meta = { a: a, b: b, mode: nw.mode, old: old.mode };
-    if (nw.mode === 'metro' && old.mode !== 'metro') { v.l = nw.labels[0] || (L ? L.name : '地铁'); return post(S, c, 'metro', 'good', fill(T.metro, v), meta); }
+    if (old.mode === 'bus' && nw.mode === 'metro' && drop >= 5 && g.clock?.y >= 1910) {
+      const kind = nw.busToMetro ? 'feed' : old.busChanges >= .75 && nw.direct ? 'direct' : old.busWait >= 8 ? 'wait' : '';
+      if (kind) {
+        meta.busChange = { kind, to: v.b, saved: Math.round(a) - Math.round(b), wait: Math.round(old.busWait) };
+        return post(S, c, 'metro', 'good', F.busStory(meta.busChange, 'zh-CN'), meta);
+      }
+    }
+    if (nw.mode === 'metro' && old.mode !== 'metro' && Math.round(b) < Math.round(a)) { v.l = nw.labels[0] || (L ? L.name : '地铁'); return post(S, c, 'metro', 'good', fill(T.metro, v), meta); }
     if (drop >= Math.max(4, a * 0.12)) { if (L) { v.l = L.name; return post(S, c, 'better', 'good', fill(T.better, v), meta); } return post(S, c, 'better', 'good', fill(T.betterAny, v), meta); }
     if (-drop >= Math.max(5, a * 0.2)) return post(S, c, 'worse', 'bad', fill(T.worse, v), meta);
     return null;
@@ -408,9 +437,10 @@
     S._ym = ym;
     for (const c of S.list) {
       if (c.cur && c.next <= ym && n < MAX_POSTS && c.lastPost !== ym) { const ev = lifeEvent(g, S, c, ym); if (ev) { n++; continue; } }
-      if (c.netV === nv && c.cur && ym - c.cur.ym < 6) continue;
+      if (c.netV === nv && c.cur?.busWait != null && ym - c.cur.ym < 6) continue;
       const nw = evalTrip(g, c, c.home, c.dest); if (!nw) continue;
-      const old = c.cur, netChanged = c.netV != null && c.netV !== nv;
+      // 旧快照没有分时段公交候车数据，刷新时不把模型变化误报成新线效果。
+      const old = c.cur, netChanged = old?.busWait != null && c.netV != null && c.netV !== nv;
       c.cur = nw; c.netV = nv; pushHist(c, nw);
       if (!old) { post(S, c, 'intro', 'life', introText(c, nw), { ym: ym, b: nw.min, mode: nw.mode }); continue; }
       if (n >= MAX_POSTS || c.lastPost === ym) continue;
@@ -439,9 +469,10 @@
     S._ym = ym;
     for (const c of S.list) {
       if (!c.cur) { const nw = evalTrip(g, c, c.home, c.dest); if (!nw) continue; c.cur = nw; c.netV = nv; pushHist(c, nw); post(S, c, 'intro', 'life', introText(c, nw), { ym: ym, b: nw.min, mode: nw.mode }); continue; }
-      if (c.netV === nv && c.cur.ym === ym && (c.cur.mode !== 'car' || hasCar(c, g.clock.y))) continue;
+      if (c.netV === nv && c.cur.busWait != null && c.cur.ym === ym && (c.cur.mode !== 'car' || hasCar(c, g.clock.y))) continue;
       const nw = evalTrip(g, c, c.home, c.dest); if (!nw) continue;
-      const old = c.cur, netChanged = c.netV != null && c.netV !== nv;
+      // 旧快照没有分时段公交候车数据，刷新时不把模型变化误报成新线效果。
+      const old = c.cur, netChanged = old?.busWait != null && c.netV != null && c.netV !== nv;
       c.cur = nw; c.netV = nv; pushHist(c, nw);
       if (netChanged && n < MAX_POSTS && c.lastPost !== ym && commutePost(g, S, c, old, nw)) n++;
     }
@@ -449,12 +480,14 @@
   };
   F.choose = function (c, P, y) { return choose(c, P, y); };
   F.restore = function (g, state) {
-    if (!state || state.v !== 1 || !Array.isArray(state.list) || !Array.isArray(state.log)) return;
+    if (!state || state.v != null && state.v !== 1 || !Array.isArray(state.list) || !Array.isArray(state.log)) return;
     const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && typeof p.name === 'string';
     const list = state.list.slice(0, ORDER.length).filter(c => c && Object.hasOwn(ROLES, c.rid) && point(c.home) && point(c.dest) && Array.isArray(c.hist)).map(c => ({
       ...c,
+      hist: c.hist.filter(p => Array.isArray(p) && Number.isInteger(p[0]) && Number.isFinite(p[1])).slice(-MAX_HIST),
       color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : AVA[hash(c.id) % AVA.length],
-      netV: state.netVersion != null && c.netV != null && c.netV !== state.netVersion ? -1 : g.netVersion,
+      // 旧档没有保存当时线网版本，首轮静默更新；有版本的档保留真实的待处理变化。
+      netV: state.netVersion == null ? null : c.netV != null && c.netV !== state.netVersion ? -1 : g.netVersion,
     }));
     if (!list.length) return;
     g.folks = { ...state, list, log: state.log.filter(p => p && typeof p.text === 'string').slice(-MAX_LOG).map(p => ({ ...p })) };

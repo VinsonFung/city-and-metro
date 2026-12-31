@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 export async function checkStartup({ evaluate: E, send, until }) {
   const ready = '!!window.CM?.ui && !!document.querySelector(".start-menu") && !document.querySelector("#boot")';
   await until(ready);
+  const count = await E('CM.MAP_LIST.length');
+  assert.ok(await E("CM.MAP_LIST.includes('xm') && CM.MAP_LIST.includes('gz') && CM.MAP_LIST.includes('tk')"));
   const run = fn => E('(' + fn.toString() + ')()');
   const stats = () => run(() => {
     const all = performance.getEntriesByType('resource').filter(e => e.name.startsWith(location.origin + '/'));
@@ -14,21 +16,21 @@ export async function checkStartup({ evaluate: E, send, until }) {
       duplicates: scripts.length-new Set(scripts).size, geo, resident: CM.MAP_ORDER.filter(CM.geoReady),
       theme: document.documentElement.dataset.theme, wrongTheme: previews.filter(p=>!p.endsWith('-'+document.documentElement.dataset.theme+'.webp')) };
   });
-  await until("performance.getEntriesByType('resource').filter(e=>e.name.includes('/img/previews/')).length>=21");
+  await until("performance.getEntriesByType('resource').filter(e=>e.name.includes('/img/previews/')).length>="+count);
   const initial = await stats();
   console.log('Startup',initial);
-  assert.equal(initial.previews,21);
+  assert.equal(initial.previews,count);
   assert.deepEqual(initial.wrongTheme,[]);
   assert.equal(initial.duplicates,0);
   assert.deepEqual(initial.geo,[]);
   assert.deepEqual(initial.resident,['tutorial']);
   await run(()=>{CM.ui.showMapSelect('gz');return true});
-  await until("document.querySelectorAll('.ms2-thumb img').length===21 && [...document.querySelectorAll('.ms2-thumb img,.ms2-poster img')].every(i=>i.complete&&i.naturalWidth>0)");
+  await until("document.querySelectorAll('.ms2-thumb img').length==="+count+" && [...document.querySelectorAll('.ms2-thumb img,.ms2-poster img')].every(i=>i.complete&&i.naturalWidth>0)");
   const opposite=initial.theme==='light'?'dark':'light';
   await E("CM.Settings.set('theme', '"+opposite+"');CM.ui.showMapSelect('tk');true");
-  await until("document.querySelectorAll('.ms2-thumb img').length===21 && [...document.querySelectorAll('.ms2-thumb img,.ms2-poster img')].every(i=>i.naturalWidth>0&&i.src.includes('-"+opposite+".webp'))");
+  await until("document.querySelectorAll('.ms2-thumb img').length==="+count+" && [...document.querySelectorAll('.ms2-thumb img,.ms2-poster img')].every(i=>i.naturalWidth>0&&i.src.includes('-"+opposite+".webp'))");
   assert.deepEqual((await stats()).geo,[]);
-  console.log('PASS 42 previews without fetching geometry or binary tiles');
+  console.log('PASS '+(count*2)+' previews without fetching geometry or binary tiles');
   await run(()=>{CM.ui.showStart();CM.Settings.set('autosave',false);CM.Settings.set('sound',false);return true});
   await send('Network.enable');
   await run(async()=>{

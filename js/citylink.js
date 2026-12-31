@@ -238,22 +238,26 @@
     const L = info(), s = latest(g.mode);
     if (!s) { clearPreview(); return; }
     const key = g.id + '|' + s.slotId + '|' + s.savedAt;
-    if (st.key === key || st.loading === key || (st.failedKey === key && performance.now() < st.retryAt)) return;
-    st.loading = key; st.data = null;
+    if (st.key === key || st.loading?.key === key) return;
+    if (st.failedKey === key && performance.now() < st.retryAt) return;
+    // 同一进度重载、断开后重接都可能再次读取同一槽位。旧请求不得写回或取消新的读取。
+    const request = { key };
+    st.loading = request; st.key = null; st.data = null; st.failedKey = null;
     CM.Save.linePreview(s.slotId).then(function (pv) {
-      if (st.loading !== key || CM.game !== g) return;
+      if (st.loading !== request || CM.game !== g) return;
       const current = latest(g.mode);
       if (!visible() || (!frontier() && !connected(g)) || !current || g.id + '|' + current.slotId + '|' + current.savedAt !== key) { clearPreview(); return; }
-      st.loading = null; st.key = key; st.data = convert(pv, L, s);
-      st.failedKey = null;
+      if (!pv) throw new Error('存档没有有效的线网预览');
+      st.data = convert(pv, L, s);
+      st.loading = null; st.key = key;
       if (CM.ui && CM.ui.opsApp && CM.ui.opsApp.state().root === 'gates') CM.ui.opsApp.refresh();
     }).catch(function (e) {
-      if (st.loading !== key) return;
+      if (st.loading !== request) return;
       st.loading = null; st.key = null; st.data = null; st.failedKey = key; st.retryAt = performance.now() + 10000;
       console.warn('对岸存档读不出来，不显示线网', e);
     });
   };
-  // 线网变化时看一下是否接通；读对岸存档只在接通后、换了存档时做一次，结果缓存
+  // 线网、月份变化时重查口岸，其余时间两秒核对一次槽位，只在存档变更或重试时读取线网。
   const tick = function (g) {
     if (st.g !== g) { st.g = g; st.nv = -1; st.ym = -1; clearPreview(); }
     const ym = Math.floor(g.year() * 12 + 1e-6), now = performance.now();

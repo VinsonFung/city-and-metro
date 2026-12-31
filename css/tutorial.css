@@ -1,0 +1,160 @@
+/* 青湾教学沿用游戏主题和安全区。屏幕上的按钮只用内外描边，不修改布局和命中区域。 */
+#app #coach.qw-coach {
+  inset:auto; top:var(--qw-y,92px); left:var(--qw-x,78px);
+  width:var(--qw-w,310px);max-width:none;max-height:var(--qw-h,45vh);
+  min-height:0;zoom:1;z-index:21;overflow-y:auto;overscroll-behavior:contain;
+  padding:12px 14px;gap:9px;box-sizing:border-box;display:flex;flex-direction:column;
+  border-radius:18px;background:var(--surface);color:var(--text);border:1px solid var(--line-strong);
+  box-shadow:0 6px 22px #12305217;animation:none;scrollbar-width:none;touch-action:pan-y;
+}
+#app #coach.qw-coach[hidden],body.following #app #coach.qw-coach {display:none}
+#coach.qw-coach > * {flex-shrink:0}
+#coach.qw-coach button,.qw-dialog button,.qw-inline button {font:inherit;color:inherit;cursor:var(--cur-pointer,pointer);touch-action:manipulation}
+#coach.qw-coach button:focus-visible,.qw-dialog button:focus-visible,.qw-inline button:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+#coach.qw-coach button,.qw-dialog button:not(.switch),.qw-inline button {border:0;transition:background .16s,transform .16s,box-shadow .16s}
+#coach.qw-coach button:active,.qw-dialog button:active,.qw-inline button:active {transform:scale(.96)}
+#coach.qw-coach .qw-glyph,.qw-dialog .qw-glyph {padding:0;display:grid;place-items:center;flex:none;width:32px;height:32px;background:transparent;color:var(--muted);border-radius:11px}
+.qw-head,.qw-actionline,.qw-dialog header,.qw-goal,.qw-call,.qw-inline,.qw-unfold,.qw-switch,.qw-actions,.qw-ribbon {display:flex;align-items:center;gap:8px}
+.qw-heading,.qw-copy,.qw-inline>span,.qw-post>div {min-width:0;flex:1;overflow-wrap:anywhere}
+.qw-number,.qw-avatar,.qw-no {display:grid;place-items:center;flex:none;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:750;border-radius:12px;height:36px;min-width:42px;font-variant-numeric:tabular-nums}
+.qw-chapter,.qw-kicker {font-size:11px;line-height:1.4;color:var(--accent);font-weight:700;letter-spacing:.04em}
+.qw-heading strong {font-size:15px;line-height:1.4;display:block}
+.qw-rail {display:flex;gap:4px;height:3px}
+.qw-rail i {flex:1;border-radius:3px;background:var(--line-strong)}
+.qw-rail .done {background:var(--teal)}
+.qw-rail .now {background:var(--accent)}
+.qw-copy {font-size:13px;font-weight:650;line-height:1.5;animation:qwAppear .22s ease-out}
+.qw-detail {font-size:12px;line-height:1.5;color:var(--muted)}
+#app #coach.qw-coach .qw-next,#app #coach.qw-coach .qw-go,.qw-inline .qw-next,.qw-inline .qw-go {
+  padding:6px 10px;flex:none;border-radius:10px;min-height:34px;font-size:12px;
+  color:var(--accent);font-weight:700;background:var(--accent-soft)
+}
+#app #coach.qw-coach .qw-next,.qw-inline .qw-next {background:var(--grad);color:white}
+#app #coach.qw-coach.qw-done .qw-number {color:var(--good);background:var(--good-soft);animation:qwCheck .28s ease-out}
+#app #coach.qw-coach .qw-stuck {display:flex;align-items:center;gap:6px;justify-content:center;background:var(--accent-soft);color:var(--accent);border-radius:11px;padding:8px;font-size:12px}
+#app #coach.qw-coach.qw-mini {padding:0;border-radius:14px}
+#app #coach.qw-coach .qw-unfold {width:100%;background:transparent;font-size:13px;min-height:40px;justify-content:center;padding:8px;font-weight:650}
+#app #coach.qw-coach.qw-compact {padding:4px 8px;gap:0;border-radius:14px}
+#app #coach.qw-compact .qw-number {height:26px;min-width:35px;border-radius:8px;font-size:11px}
+#app #coach.qw-compact .qw-chapter,#app #coach.qw-compact .qw-detail,#app #coach.qw-compact .qw-rail {display:none}
+#app #coach.qw-compact .qw-heading strong {font-size:13px}
+#app #coach.qw-compact .qw-copy {font-size:12px;line-height:1.35}
+#app #coach.qw-compact .qw-head,#app #coach.qw-compact .qw-actionline {gap:4px}
+#app #coach.qw-compact .qw-glyph {width:36px;height:36px}
+#app #coach.qw-low {padding:2px 6px;max-width:290px}
+#app #coach.qw-low .qw-head {height:31px}
+#app #coach.qw-low .qw-glyph {width:33px;height:31px}
+#app #coach.qw-low .qw-stuck {display:none}
+#app #coach.qw-low .qw-actionline {min-height:31px}
+#app #coach.qw-low .qw-copy {font-size:11.5px}
+#app .qw-glow {outline:2px solid #158fce;outline-offset:-2px;animation:qwGlow 1.48s ease-in-out infinite!important}
+#app .qw-glow:is(.nv-map,.mc-table tr) {outline-offset:-3px}
+.qw-inline {margin:5px 0 10px;padding:9px 11px;border:1px solid var(--line);border-radius:14px;background:var(--accent-soft);font-size:13px;color:var(--text);font-weight:600;flex-shrink:0}
+.qw-inline>.ico,.qw-goal>.ico,.qw-call>.ico {flex:none;color:var(--accent)}
+#screen .card.qw-dialog {width:min(450px,calc(100vw - 24px));max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px);border-radius:22px;overflow:auto;padding:20px 22px;box-sizing:border-box;zoom:1;scrollbar-width:none;overscroll-behavior:contain;font-size:14px;text-align:left;line-height:1.55;overflow-wrap:anywhere;color:var(--text)}
+#screen .qw-dialog.qw-start {width:min(480px,calc(100vw - 24px))}
+.qw-dialog header {margin-bottom:13px;justify-content:space-between}
+.qw-dialog header h2 {font-weight:800;font-size:21px;line-height:1.35;letter-spacing:0;margin:3px 0 0}
+.qw-kicker {font-size:12px}
+.qw-dialog p {margin:0;line-height:1.62}
+.qw-story,.qw-list {display:flex;flex-direction:column;gap:11px}
+.qw-story>*,.qw-list>* {flex-shrink:0;min-width:0}
+.qw-sketch {padding:6px 0;border-radius:16px;background:linear-gradient(135deg,var(--accent-soft),var(--teal-soft));overflow:hidden}
+.qw-sketch svg {display:block;width:100%;max-height:min(23vh,185px);margin:auto}
+.qw-post {display:flex;gap:12px;padding:13px;border:1px solid var(--line);background:var(--surface-2);border-radius:16px}
+.qw-avatar {border-radius:50%;height:36px;min-width:36px;color:white;font-size:16px;background:linear-gradient(135deg,#28aa9c,#116477)}
+.qw-post b {font-size:14px}
+.qw-post small {display:inline-block;padding-left:9px}
+.qw-dialog small,.qw-dialog .qw-row small {color:var(--muted);font-size:12px;line-height:1.4}
+.qw-post p {font-size:13px;margin-top:4px}
+.qw-goal,.qw-call {font-weight:650;font-size:14px}
+.qw-goal {padding:0 5px}
+.qw-actions {flex-wrap:wrap;justify-content:flex-end;margin-top:4px}
+.qw-dialog .qw-action,.qw-dialog .qw-choice,.qw-dialog .qw-row {background:var(--surface-2);border-radius:13px;padding:10px 12px;min-height:43px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:650;line-height:1.45;gap:7px}
+.qw-dialog .qw-action.primary {color:#fff;background:var(--grad);box-shadow:0 3px 10px #144e9626}
+.qw-dialog .qw-action.muted {color:var(--muted);background:transparent}
+.qw-dialog .qw-actions .primary {flex:1 0 auto}
+.qw-dialog .qw-section {font-weight:650;color:var(--accent);font-size:12px;margin-top:3px}
+.qw-dialog .qw-row {width:100%;padding:6px 11px;justify-content:flex-start;text-align:left}
+.qw-dialog .qw-row b {flex:1}
+.qw-dialog .qw-row.on {background:var(--accent-soft);color:var(--accent)}
+.qw-no {height:27px;min-width:27px;border-radius:9px}
+.qw-switch {justify-content:space-between;font-size:13px}
+.qw-choices {display:grid;gap:9px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.qw-dialog .qw-choice {padding:14px;text-align:left;gap:10px;justify-content:flex-start}
+.qw-choice>.ico,.qw-ribbon>.ico,.qw-no>.ico {color:var(--accent);flex:none}
+.qw-choice small {display:block;font-weight:500}
+.qw-ribbon {padding:10px;background:var(--teal-soft);border-radius:13px;color:var(--text);justify-content:center}
+.qw-stats>div {display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;padding:6px 0;font-variant-numeric:tabular-nums}
+.qw-stats b {text-align:right;color:var(--accent);animation:qwAppear .27s ease-out}
+.qw-stats>div+div {border-top:1px solid var(--line)}
+.qw-stat-note {text-align:center}
+.qw-dialog::-webkit-scrollbar,#coach.qw-coach::-webkit-scrollbar {display:none}
+@media(hover:hover){#app #coach.qw-coach .qw-glyph:hover,.qw-dialog :is(.qw-glyph,.qw-choice,.qw-action:not(.primary),.qw-row):hover {background:var(--accent-soft);color:var(--accent)}}
+@media(max-width:480px),(max-height:540px){
+  #screen .card.qw-dialog {padding:14px;font-size:13px;border-radius:18px}
+  .qw-dialog header {margin-bottom:9px}
+  .qw-dialog header h2 {font-size:18px}
+  .qw-dialog .qw-action {font-size:12px;padding:8px 10px;min-height:42px}
+  .qw-dialog .qw-choice {padding:11px;gap:6px}
+  .qw-dialog .qw-choice small {font-size:11px}
+  .qw-actions {gap:5px;justify-content:space-evenly}
+  .qw-story,.qw-list {gap:8px}
+  .qw-dialog .qw-glyph {width:40px;height:40px}
+  .qw-inline {font-size:12px;padding:6px;gap:5px}
+  .qw-post {padding:10px;gap:8px}
+  .qw-post p {font-size:12px}
+}
+@media(max-height:510px) and (min-width:570px){
+  #screen .card.qw-start,#screen .card.qw-award {width:min(670px,calc(100vw - 32px))}
+  .qw-story,.qw-award .qw-list {display:grid;align-items:center;grid-template-columns:minmax(185px, .94fr) 1.15fr;gap:8px 16px}
+  .qw-sketch {grid-row:span 3}
+  .qw-sketch svg {max-height:46vh}
+  .qw-award .qw-list>.qw-ribbon,.qw-award .qw-list>.qw-stats,.qw-award .qw-list>.qw-stat-note {grid-column:1}
+  .qw-award .qw-post {grid-column:2;grid-row:1/3}
+  .qw-award .qw-list>.primary {grid-column:2;grid-row:3}
+  .qw-award .qw-actions {grid-column:1/-1;margin:0}
+}
+@keyframes qwGlow {0%,100%{box-shadow:0 0 0 1px #0683c744}50%{box-shadow:0 0 0 5px #329cdb54}}
+@keyframes qwAppear {from{transform:translateY(3px);opacity:.35}to{transform:translateY(0);opacity:1}}
+@keyframes qwCheck {0%{transform:scale(.86)}70%{transform:scale(1.09)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){#app .qw-glow,#app #coach .qw-number,#app #coach .qw-copy,#screen .qw-stats b {animation:none!important}}
+
+/* 在设计器标题栏和工作区之间保留一行练习提示，预览和工具随可用高度重排。 */
+#station-studio.qw-teaching {grid-template-rows:auto auto minmax(0,1fr)}
+#station-studio .qw-studio {display:flex;align-items:center;gap:10px;padding:7px 16px;background:var(--accent-soft);font-size:13px;line-height:1.4;color:var(--text);font-weight:600}
+#station-studio .qw-studio b {flex:none;font-variant-numeric:tabular-nums;color:var(--accent)}
+#station-studio .qw-studio span {min-width:0}
+#station-studio.qw-teaching .qw-glow {outline:2px solid var(--accent);outline-offset:-2px}
+#station-studio.qw-teaching.stacked .qw-studio,#station-studio.qw-teaching.landscape .qw-studio {font-size:12px;padding:5px 10px;gap:7px}
+#station-studio.qw-teaching.mini .qw-studio {font-size:11.5px;padding:3px 8px;line-height:1.3}
+#station-studio.qw-teaching.stacked.mini[data-sheet="1"]:not(.sts-collapsed) {--sheet:clamp(150px,36%,206px)}
+.qw-inline {flex-wrap:wrap}
+.qw-inline>span {flex:1 1 112px}
+.qw-answers {display:flex;flex:1 1 100%;gap:6px;align-items:stretch}
+.qw-answers button {flex:1!important;white-space:normal;overflow-wrap:anywhere;line-height:1.3;min-width:0}
+.qw-inline .qw-answers button,#coach.qw-coach .qw-answers button {min-height:39px;border:1px solid var(--line);background:var(--surface);color:var(--accent)}
+.qw-dialog .qw-choice>span {min-width:0}
+#app #coach.qw-coach .qw-number {white-space:nowrap;padding-inline:5px}
+.qw-dialog .qw-choice,.qw-dialog .qw-row {overflow-wrap:anywhere}
+#screen .qw-dialog .qw-list>.qw-actions {margin-top:6px}
+@media(max-width:480px),(max-height:540px) {
+ .qw-dialog .qw-choice {padding:9px 8px;min-height:62px}
+ .qw-dialog .qw-choice b {font-size:12.5px}
+ .qw-dialog .qw-choice small {margin-top:2px}
+ .qw-inline .qw-next,.qw-inline .qw-go {min-height:38px}
+ #app #coach.qw-coach .qw-answers button {font-size:12px}
+}
+
+body.has-coach #rightPanel .station-studio-entry.qw-glow {scroll-margin-top:55px}
+#app #coach.qw-coach .qw-rail>i {min-width:0}
+#app .qw-inline .qw-answers {order:3}
+#app #coach.qw-coach .qw-answers button {white-space:normal}
+
+/* 地铁芯会随客流刷新内容。提示在标题下独立占位，保留可滚动的业务区。 */
+.mc-body > .qw-inline {flex:none;margin:6px 10px 0;max-height:34%;overflow-y:auto}
+@media(max-height:460px) {
+ .mc-body > .qw-inline {margin:2px 6px 0;gap:4px;padding:4px 6px}
+ .mc-body > .qw-inline > .ico {display:none}
+ .mc-body > .qw-inline .qw-answers {flex:1 1 196px}
+}

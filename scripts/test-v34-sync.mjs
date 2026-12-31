@@ -369,7 +369,12 @@ console.log('PASS station drag interrupts camera flight and applies the final to
 {
   for (const file of ['js/native-mesh.js','js/native-architecture.js','js/vendor/three/three.min.js']) await include(file);
   const sites=Object.values(C.MAPS.gz.data.groundSites), {Mesh,Architecture}=C.NativeMap;
-  assert.equal(sites.length,15);
+  const campuses=['scau','sysu_east','gdufs_south','gzucm','gdpu','scut_city','gdut_city','gafa','gzhu','scnu_city','xhcm'];
+  for(const key of campuses){
+    const site=C.MAPS.gz.data.groundSites['fac_gz_'+key];
+    assert.ok(site?.ring.length>=5 && site.main && site.wings.length,key);
+  }
+  assert.equal(sites.length,15+campuses.length);
   const detailed=sites.filter(s=>s.architecture);
   assert.equal(detailed.length,12);
   for(const site of detailed){

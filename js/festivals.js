@@ -6,7 +6,7 @@
 //   fireworks 烟花：节日当晚（深色主题，或游戏时钟在傍晚以后）在离市中心最近的水边连续燃放
 // 农历节日按平均朔望月推算（春节为雨水前最近的朔日，中秋为含秋分的月份的十五），斋月按伊斯兰历的平均年长推算，误差在一天以内，只用于装饰。
 (function (CM) {
-  const U = CM.U, CFG = CM.CFG;
+  const CFG = CM.CFG;
   const DAY = 86400000, SYN = 29.530588861 * DAY, NM0 = Date.UTC(2000, 0, 6, 18, 14), CN = 8 * 3600000;
   const utc = function (y, m, d) { return Date.UTC(y, m - 1, d); };
   const ymdCN = function (ms) { const t = new Date(ms + CN); return utc(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
@@ -44,11 +44,12 @@
   // 当天在过的节日：[{ id, c, off（距节日当天的天数）, fw（今天放烟花） }]
   let actCache = null;
   F.active = function (g) {
-    const D = CM.DATA, list = (D && D.festivals) || [], out = [];
-    if (!g || !g.clock || g.tutorial || !list.length) return out;
+    const list = CM.DATA?.festivals;
+    if (!g || !g.clock || g.tutorial || !list?.length) return [];
     const today = utc(g.clock.y, g.clock.m, g.clock.d);
-    if (actCache && actCache.g === g && actCache.day === today && actCache.list === list) return actCache.out;   // 每帧都会问：同一天直接用上次的结果
-    actCache = { g: g, day: today, list: list, out: out };
+    if (actCache && actCache.day === today && actCache.list === list) return actCache.out;   // 每帧都会问：同一天直接用上次的结果
+    const out = [];
+    actCache = { day: today, list, out };
     for (const id of list) {
       const c = CAT[id]; if (!c) continue;
       for (const y of [g.clock.y - 1, g.clock.y]) {
@@ -106,7 +107,7 @@
     return { cx: cx, cy: cy, pts: pts, sites: sites };
   };
   Fest3D.prototype.clearDeco = function () {
-    for (const o of this.items) { this.group.remove(o); if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== this.mat && o.material !== this.matN && o.material !== this.lanMat) o.material.dispose(); }
+    for (const o of this.items) { this.group.remove(o); if (o.isInstancedMesh) o.dispose(); if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== this.mat && o.material !== this.matN && o.material !== this.lanMat) o.material.dispose(); }
     this.items = [];
   };
   Fest3D.prototype.points = function (pos, col, alpha, size, normal) {

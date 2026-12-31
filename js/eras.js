@@ -246,11 +246,21 @@
 
   // 背景交通（不由玩家经营的公共交通与步行：电车、公共马车、普通铁路、渡轮，不占用道路；写了 road 的为走道路的公交与小巴，v3.0）：
   // share 非地铁出行中背景交通的比例，speed 平均速度（km/h，含步行接驳），wait 候车与换乘（分钟），fare 单程票价（内部货币）
-  Eras.bg = function (t) {
+  Eras.bg = function (t, compiled, freq) {
     const B = D.bg; if (!B) return null;
-    const share = U.interp(B.share, t); if (!(share > 0)) return null;
-    return { share: U.clamp(share, 0, 0.95), speed: U.interp(B.speed, t), wait: U.interp(B.wait, t), fare: B.fare ? U.interp(B.fare, t) : 0, name: B.name || '背景交通', keep: B.roadKeep ? U.interp(B.roadKeep, t) : 0,
-      road: B.road ? U.interp(B.road, t) : null, slow: B.slow ? U.interp(B.slow, t) : 1 };   // 路面公交（v3.0）：road 每位乘客占用的路面（相对小汽车乘客），slow 相对汽车的行程时间倍数
+    const R = B.replacement;
+    let k = R && compiled?.bgReplacement || 0;
+    // 只在每个时段求解前检查一次开行情况，客流逐对分配时复用结果。
+    if (k && freq && compiled.bgSections) {
+      k = 0;
+      for (const part of compiled.bgSections) {
+        for (const r of part.routes) if (freq[r] > 0) { k += part.weight; break; }
+        if (k >= 1) { k = 1; break; }
+      }
+    }
+    const share = U.interp(B.share, t) - (k ? k * U.interp(R.share, t) : 0); if (!(share > 0)) return null;
+    return { share: U.clamp(share, 0, 0.95), speed: U.interp(B.speed, t), wait: U.interp(B.wait, t) + (k ? k * U.interp(R.wait, t) : 0), fare: B.fare ? U.interp(B.fare, t) : 0, name: B.name || '背景交通', keep: B.roadKeep ? U.interp(B.roadKeep, t) : 0,
+      road: B.road ? U.interp(B.road, t) : null, slow: B.slow ? U.interp(B.slow, t) + (k ? k * U.interp(R.slow, t) : 0) : 1 };   // 路面公交（v3.0）：road 每位乘客占用的路面（相对小汽车乘客），slow 相对汽车的行程时间倍数
   };
 
   // 阶段目标：转为本城专属动态任务（economy.js），只在该阶段的时间窗口内发布
@@ -290,7 +300,7 @@
       return { title: gl.title, state: st };
     });
     return { era: L[k], to: Eras.endOf(k), trans: trans, popUp: rank(F.pop, true), popDown: rank(F.pop, false), jobUp: rank(F.jobs, true), jobDown: rank(F.jobs, false),
-      decayHW: dm.decayHW, corr: corr, fx: fx, bg: Eras.bg(t), goals: goals, log: (g.eraLog || []).filter(function (r) { return r.text; }) };
+      decayHW: dm.decayHW, corr: corr, fx: fx, bg: Eras.bg(t, g.compiled), goals: goals, log: (g.eraLog || []).filter(function (r) { return r.text; }) };
   };
 
   // ---------- 阶段记录与总结 ----------

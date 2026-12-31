@@ -75,7 +75,19 @@ function check(m) {
     close(sum(p.desTot), s.trips, '客流图总量');
     const origins = new Float64Array(m.B);
     p.zMetro.forEach((v, z) => { origins[m.zoneBlock[z]] += v; });
-    origins.forEach((v, i) => close(sum(p.desMetro.subarray(i * m.B, (i + 1) * m.B)), v, '出发地客流'));
+    const rows = p.destRows;
+    assert.equal(rows.start[m.B], p.desTot.length);
+    assert.equal(rows.index.length, p.skimLay.n);
+    origins.forEach((v, i) => {
+      const first = rows.start[i], end = rows.start[i+1];
+      close(sum(p.desMetro.subarray(first, end)), v, '出发地客流');
+      for(let k=first;k<end;k++) assert.ok(rows.dest[k]<m.B && (k===first || rows.dest[k-1]<rows.dest[k]));
+    });
+    for(let i=0;i<m.Z;i++)for(let k=p.skimLay.start[i];k<p.skimLay.start[i+1];k++){
+      const pos=rows.index[k], a=m.zoneBlock[i];
+      assert.ok(pos>=rows.start[a] && pos<rows.start[a+1]);
+      assert.equal(rows.dest[pos], m.zoneBlock[p.skimLay.dest[k]]);
+    }
     p.desMetro.forEach((v, i) => assert.ok(v >= 0 && v <= p.desTot[i] + 1e-4));
     close(sum(p.stBoard), s.metro + sum(p.stXfer), '分时上车');
     close(sum(p.stPlat), 2 * sum(p.stBoard), '站台上下车');
@@ -85,6 +97,10 @@ function check(m) {
     close(s.metroPkm, pkm, '客公里');
     for (const k of ['stIn', 'stOut', 'stXfer', 'load']) assert.ok(p[k].every(v => Number.isFinite(v) && v >= 0));
     p.fInM.forEach((v, i) => close(v, sum(p.fPM.subarray(i * 6, i * 6 + 6)), '设施目的明细'));
+    p.fInM.forEach((v,i)=>{
+      const e=.1+p.fIn[i]*.0001;
+      assert.ok(p.fAccess[2*i]>=v-e && p.fAccess[2*i]<=p.fIn[i]+e && p.fAccess[2*i+1]<=p.fIn[i]+e);
+    });
   }
   close(m.stFlowAt(0, m.weights(120), 'stIn'), 0, '停运时段');
 }
@@ -218,8 +234,28 @@ for(const dt of ['wd','we']){
     close(sum(hours.map((a,p)=>a[k][j]*m.pHours[p])),wm[j%5],'分时去返程系数');
 }
 assert.ok(restored.net.stations[firstStop].serviceSince,'孤站接通时记录首个运营月');
-for(const [age,share] of [[0,.68],[.5,.82],[1,.92],[2.5,1]])
+for(const [age,share] of [[0,.78],[.5,.88],[1,.96],[2,1],[3,1]])
   close(api.adopt(restored.model,restored.model.net,()=>age)[0],share,'新站客流培育');
+assert.ok(api.rampAt(0,1,1)>.78);
+close(api.rampAt(0,0,0),.68,'旧档培育起点');
+const trial=JSON.parse(snapshot);
+trial.traffic={v:C.CFG.TRAFFIC_MODEL-1};
+const migrated=C.Game.restore(trial);
+assert.equal(migrated.traffic.v,C.CFG.TRAFFIC_MODEL);
+assert.equal(migrated.econ.funds,game.econ.funds);
+assert.deepEqual(JSON.parse(JSON.stringify(migrated.history)),trial.history);
+assert.equal(migrated.traffic.rampMonth,migrated.ym());
+assert.ok(migrated.model.od.rebalance>=0 && migrated.model.od.rebalance<=.25);
+const reloaded=C.Game.restore(JSON.parse(JSON.stringify(migrated.serialize())));
+assert.equal(reloaded.traffic.rampMonth,migrated.traffic.rampMonth);
+assert.equal(reloaded.model.od.rebalance,migrated.model.od.rebalance);
+check(reloaded.model);
+for(let d=0;d<5;d++)close(api.balance({year:(migrated.ym()+d)/12,rampMonth:migrated.ym()}),Math.min(1,(d+1)/4),'旧档三次月结');
+const gain=(km,time,service,site,outer=0)=>C.Model.railPreference(km,time,5,3,3,service,0,1,.1,outer,site,1);
+assert.ok(gain(11,23,1,2)>gain(11,23,1,0) && gain(11,23,1,0,1)>gain(11,23,1,0));
+assert.ok(gain(11,23,1,0)>gain(11,80,1,0));
+assert.equal(gain(1,10,1,2),0);
+assert.equal(gain(11,23,0,2),0);
 console.log('PASS 出行方式、时段、来源去向、接驳、潜力和首个运营月');
 
 const F = C.Fleet;
@@ -295,6 +331,21 @@ for (const stale of [true, false]) {
   assert.deepEqual(JSON.parse(JSON.stringify(next.history)), raw.history);
   check(next.model);
 }
+const months=[];
+const syncDemand=reloaded.model.refreshCityGen;
+reloaded.model.refreshCityGen=function*(...args){
+  yield* syncDemand.apply(this,args);
+  months.push(this.od.rebalance);
+};
+assert.ok(reloaded.startJump(3));
+for(const step of reloaded.jumping.gen)if(step===C.SIM_WAIT)await new Promise(r=>setTimeout(r,1));
+reloaded.jumping=null;
+assert.deepEqual(months,[.5,.75,1],'旧存档跳月时按月过渡');
+check(reloaded.model);
+const steady=C.Game.restore(JSON.parse(JSON.stringify(reloaded.serialize())));
+assert.equal(steady.model.od.rebalance,1);
+assert.equal(steady.model.daily.metro,reloaded.model.daily.metro);
+console.log('PASS 改版前三次月结、连续快进、再读档与客流恢复');
 const quarter = C.Game.restore(JSON.parse(snapshot));
 const month = quarter.ym();
 assert.ok(quarter.startJump(3));

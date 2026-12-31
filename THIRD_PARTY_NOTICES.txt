@@ -17,7 +17,11 @@ js/geo_sg.js (Singapore), js/geo_sy.js (Sydney), js/geo_nj.js (Nanjing),
 js/geo_mi.js (Miami), js/geo_tj.js (Tianjin), js/geo_cq.js (Chongqing),
 js/geo_cd.js (Chengdu, from the Geofabrik Sichuan extract),
 js/geo_qd.js (Qingdao, from the Geofabrik China and Shandong extracts
-with additional coastline data from Overpass), js/geo_se.js (Seoul), js/geo_mz.js (Macao and Zhuhai)
+with additional coastline data from Overpass),
+js/geo_xm.js (Xiamen, from the
+Geofabrik China and Fujian extracts, with the Kinmen coastline from OpenFreeMap
+https://openfreemap.org/ © OpenMapTiles https://openmaptiles.org/ and © OpenStreetMap
+contributors), js/geo_se.js (Seoul), js/geo_mz.js (Macao and Zhuhai)
 and js/geo_su.js (Suzhou) contain
 preprocessed OpenStreetMap geographic data, including waterways, roads,
 railways, green areas, boundaries and place names.

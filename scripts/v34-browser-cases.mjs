@@ -95,7 +95,7 @@ export async function check3D({evaluate:E,send,until,delay,errors,screenshot}) {
  await E('CM.ui.setLayer("none");true');
  if(map==='gz'){
   const sites=await E('Object.keys(CM.DATA.groundSites).filter(id=>CM.R._facm?.plots?.byId.has(id))');
-  if(sites.length!==14 || !sites.includes('sm') || sites.includes('pzhz')) throw Error('Unexpected 1990 Guangzhou sites: '+sites);
+  if(sites.length!==15 || !sites.includes('fac_gz_scau') || sites.includes('fac_gz_sysu_east') || !sites.includes('sm') || sites.includes('pzhz')) throw Error('Unexpected 1990 Guangzhou sites: '+sites);
   if(!await E('Object.values(CM.DATA.groundSites).filter(s=>s.architecture).length===12 && Object.entries(CM.DATA.groundSites).every(([id,s])=>!s.architecture || id==="pzhz" || CM.NativeMap.Architecture.supports(CM.R._facm.plots.byId.get(id)))')) throw Error('Missing Guangzhou architecture');
   console.log('PASS Guangzhou plots, architecture, Shamian island and phased opening of Pazhou');
   await E('CM.R.orbitBy(.25,-13);CM.R.cam.tz=CM.R.cam.zoom=165;true');
@@ -113,7 +113,7 @@ export async function check3D({evaluate:E,send,until,delay,errors,screenshot}) {
   await E('lostExt.restoreContext();true');
   await until('!CM.R.lostCanvas && CM.R.is3D() && CM.R.cam.t===1',30000);
   await frames(3);
-  if(!await E('CM.game===beforeLoss && document.querySelectorAll("#map3d").length===1')) throw Error('3D recovery replaced the game or duplicated the canvas');
+  if(!await E('CM.game===beforeLoss && document.querySelectorAll("#map3d").length===1 && CM.R.stats.backend==="WebGL 2" && !document.getElementById("map-gpu") && CM.R.v3.r.getContext().getError()===0')) throw Error('3D recovery replaced the game or duplicated the canvas');
   await E('window.lostExt=CM.R.v3.r.getContext().getExtension("WEBGL_lose_context");lostExt.loseContext();true');
   await until('!!CM.R.lostCanvas',10000);
   await E('CM.Settings.set("mapView","2d");true');

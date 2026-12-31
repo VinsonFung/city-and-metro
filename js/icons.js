@@ -61,6 +61,7 @@
     // 工具
     cursor: S('<path d="M5.5 3.5l13 7.4-6 1.6-2.6 5.8z"/>'),
     station: S('<circle cx="12" cy="10" r="5.5"/><circle cx="12" cy="10" r="2"/><path d="M12 15.5V21"/>'),
+    link: S('<circle cx="5" cy="12" r="3.5"/><circle cx="19" cy="12" r="3.5"/><path d="M8 10h8M8 14h8"/>'),
     route: S('<circle cx="5" cy="18.5" r="2.2"/><circle cx="19" cy="5.5" r="2.2"/><path d="M6.8 17C11 13.5 9.5 9.5 13 8s3.5-1 4.3-1.4"/>'),
     pencil: S('<path d="M4 20h4L19.2 8.8a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4 16z"/><path d="M14 6l4 4"/>'),
     bulldozer: S('<path d="M3 15.5h11v-5H8l-2 2.5H3z"/><path d="M14 13h3l3.5-4.5M20.5 8.5L22 15h-5"/><rect x="2.5" y="15.5" width="12" height="4" rx="2"/><circle cx="5.5" cy="17.5" r="0.7"/><circle cx="11.5" cy="17.5" r="0.7"/>'),

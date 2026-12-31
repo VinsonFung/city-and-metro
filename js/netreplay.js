@@ -237,6 +237,11 @@
       const a0 = x.from === x.b ? x.p0 + x.gd : x.p0, b0 = x.from === x.b ? x.p0 : x.p0 + x.gd;
       for (const e of [[x.a, a0], [x.b, b0]]) { if (H.stations[e[0]] && H.stations[e[0]].v) continue; let v = st.get(e[0]); if (!v) st.set(e[0], v = { p0: Infinity, p1: -Infinity, name: H.stations[e[0]].name }); v.p0 = Math.min(v.p0, e[1]); v.p1 = Math.max(v.p1, x.p1); }
     }
+    // 虚拟节点升级时轨道比车站先开通。回放沿用轨道原日期，站点从建站月份开始显示。
+    for (const [id, info] of st) {
+      const built = H.stations[id].built;
+      if (built) info.p0 = Math.max(info.p0, W.t2p(timeOf(built, H.T0)));
+    }
     shots.sort(function (a, b) { return a.w0 - b.w0; });
     return { st: st, shots: shots };
   }

@@ -17,6 +17,8 @@
   const crossing = function (L) { return L.kind === 'ferry' || L.kind === 'cable'; };
   // 线路来源（v2.9 通用机制）：写了 DATA.bg.lines 的地图用真实线路；没写 DATA.bg 的地图把地图上标注的铁路车站和码头串成线路（autoLines），同样进入方式选择，只是班次、速度用通用值；
   // 写了 DATA.bg.share 全市比重的地图不分线路，比重在全城平均分走客流，这时返回 null，图层只显示线路、车站和接驳关系
+  // 分页判断，手工航线不应挡住底图铁路，反之亦然。索道与渡轮共用一页。
+  BgNet.hasLines = (ls, kind) => !!ls && ls.some(L => pageOf(L.kind) === kind);
   BgNet.lines = function () { const D = CM.DATA; if (!D) return null; const B = D.bg; if (B && B.lines && B.lines.length) return B.lines; return B ? null : autoLines(D); };
   BgNet.active = function (L, t) { return (L.y0 == null || t >= yof(L.y0) - 1e-6) && (L.y1 == null || t < yof(L.y1) - 1e-6); };
   // 当年运营中的线路（比较这串字符就知道线网有没有变）
@@ -246,8 +248,16 @@
     surfaceCache.set(ck, S); return S;
   }
   // 标注的主要车站：铁路设施和铁路地标
-  function majorStations(D) {
+  function majorStations(D, t) {
     const out = [], push = function (name, x, y, y0, y1) { for (const s of out) if (U.dist(s.x, s.y, x, y) < 0.8) return; out.push({ name: name, x: x, y: y, y0: y0, y1: y1, major: true }); };
+    // 客运设施完整的地图按客运站计，不把同站的多座站房或停办客运的车站计入接驳。
+    if (D.bg?.railStops === 'facilities' && CM.Fac) {
+      for (const f of CM.Fac.list()) {
+        if (f.t !== 'rail' || f.ext || (t != null && f.pax && CM.Fac.pax(f, t) <= 0)) continue;
+        push(CM.Fac.shortName(f), f.x, f.y, f.open, f.close);
+      }
+      return out;
+    }
     (D.landmarks || []).forEach(function (lm) { if (lm.kind === 'rail') push(lm.name, lm.x, lm.y, lm.year == null ? -1e9 : lm.year, null); });
     if (CM.Fac) for (const f of CM.Fac.list()) if (f.t === 'rail' && !f.ext) push(CM.Fac.shortName(f), f.x, f.y, f.open, f.close);
     return out;
@@ -285,7 +295,7 @@
     const rail = Array.from(byName.values()).sort(function (a, b) { return (a.name ? 1 : 0) - (b.name ? 1 : 0) || a.km - b.km; });   // 无名线路先画，有名线路压在上面
     // 枢纽设施里也有不通铁路的（如公路口岸），约 300 m 内要有铁路（隧道段也算，大中央这样的地下车站不能漏）才算铁路站
     const onRail = function (s) { for (const r of (CM.Geo && CM.Geo.rail) || []) { const b = r.bbox; if (s.x < b[0] - 1.2 || s.x > b[2] + 1.2 || s.y < b[1] - 1.2 || s.y > b[3] + 1.2 || CM.Geo.railIsMetro(r) || !CM.City.railActiveAt(r, t)) continue; for (let i = 0; i + 3 < r.p.length; i += 2) if (U.distToSeg(s.x, s.y, r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3]) <= 1.2) return true; } return false; };
-    const stations = majorStations(D).filter(function (s) { return t >= s.y0 && (s.y1 == null || t < s.y1) && onRail(s); });
+    const stations = majorStations(D, t).filter(function (s) { return t >= s.y0 && (s.y1 == null || t < s.y1) && onRail(s); });
     return (autoCache = { key: key, src: D, rail: rail, stations: stations, named: rail.filter(function (L) { return L.name; }).sort(function (a, b) { return b.km - a.km; }), km: rail.reduce(function (s, L) { return s + L.km; }, 0) });
   };
   // 没写 DATA.bg 的地图：把标注的主要车站沿同名铁路两两串起来（高铁不算，它和市内通勤几乎不竞争），加上标注了码头的渡轮航线
@@ -321,7 +331,7 @@
   // 某年运营的渡轮：只有标注了码头的航线（真实线路的车站、或 DATA.bgViz.ferries 的 piers）
   BgNet.ferries = function (t, visual) {
     const D = CM.DATA, ls = BgNet.lines();
-    if (ls && !ls.auto) { const H = BgNet.hubs(ls); return ls.map(function (L, i) { return { L: L, i: i }; }).filter(function (e) { return e.L.kind === 'ferry' && BgNet.active(e.L, t); }).map(function (e) { return { name: e.L.name, color: e.L.color, pts: H.lineGeo[e.i].pts, piers: e.L.stops.map(function (s) { return [s[0], s[1], s[2]]; }) }; }); }
+    if (BgNet.hasLines(ls, 'ferry') && !ls.auto) { const H = BgNet.hubs(ls); return ls.map(function (L, i) { return { L: L, i: i }; }).filter(function (e) { return e.L.kind === 'ferry' && BgNet.active(e.L, t); }).map(function (e) { return { name: e.L.name, color: e.L.color, pts: H.lineGeo[e.i].pts, piers: e.L.stops.map(function (s) { return [s[0], s[1], s[2]]; }) }; }); }
     const transit = CM.BgTransit, snapped = new Map((transit && transit.city === CM.game?.city ? transit.ferries : []).map(f => [f.f.name, f.r.pts]));
     // 手写的航线年份包含停运年。只在地图显示时按整年读取，客流接驳沿用原来的口径。
     const year = visual ? Math.floor(t) : t;
@@ -479,7 +489,7 @@
   // kind：rail / ferry。有线路数据时按客流画粗细；没有时画自动生成的线路与车站（BgNet.auto）
   BgNet.draw = function (ctx, R, kind) {
     const g = R.game; if (!g) return;
-    const ls = BgNet.lines(), t = g.year(), tmp = {}, P = function (x, y) { const p = R.P(x, y, 0, tmp); return [p.x, p.y]; };
+    const ls = BgNet.lines(), tmp = {}, P = function (x, y) { const p = R.P(x, y, 0, tmp); return [p.x, p.y]; };
     const night = R.themeName === 'dark', halo = night ? 'rgba(14,20,30,0.85)' : 'rgba(255,255,255,0.92)';
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     const poly = function (pts, w, col, dash, alpha) {
@@ -490,7 +500,7 @@
       ctx.strokeStyle = halo; ctx.lineWidth = w + 3; ctx.stroke();
       ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]);
     };
-    if (!ls || ls.auto) { drawAuto(ctx, R, kind, P, halo, night); drawStops(ctx, R, kind, P, halo, night); ctx.restore(); return; }
+    if (!BgNet.hasLines(ls, kind) || ls.auto) { drawAuto(ctx, R, kind, P, halo, night); drawStops(ctx, R, kind, P, halo, night); ctx.restore(); return; }
     const H = BgNet.hubs(ls), st = BgNet.lineStats(g, R.layerOpt.bgDt || 'avg') || [];
     let mx = 1; for (const s of st) if (pageOf(s.L.kind) === kind && s.maxSeg > mx) mx = s.maxSeg;
     const zw = U.clamp(R.z * 0.05, 1, 3.2);

@@ -201,6 +201,45 @@ for (const id of requested.length ? requested : Object.keys(C.MAPS)) {
   // The game postpones locked destinations. Check each radius individually on the developed map.
   const mature = new C.City(); mature.generate(year * 10000 + 101, 2045);
   g.city = mature;
+  if (id === 'xm') {
+    // 在站址和生活设施同时可用的年份验证命名，防止附近学校覆盖站点本身。
+    const empty = M.empty(), BN = C.BgNet;
+    for (const [name,x,y,kind] of D.places) {
+      assert.ok(!mature.waterAt(x,y), name + ' 在水面上');
+      if (kind <= 1) assert.equal(M.suggestName(empty,x,y,mature), name);
+    }
+    for (const [key,name] of [['xm_h1','第一医院'],['xm_n','厦门北站'],['xm_gaoqi_rail','厦门高崎站'],['xm_wanda','湖里万达广场']]) {
+      const f = C.Fac.list(mature).find(f => f.id === key);
+      assert.equal(M.suggestName(empty,f.x,f.y,mature), name);
+    }
+    assert.ok(BN.hasLines(BN.lines(),'ferry') && !BN.hasLines(BN.lines(),'rail'));
+    const stations = t => Array.from(BN.auto(t).stations,s=>s.name).sort();
+    assert.ok(BN.auto(2000).named.some(l=>l.name==='鹰厦线'));
+    assert.deepEqual(stations(2010+2/12),['厦门站']);
+    assert.deepEqual(stations(2010+3/12),['厦门北站','厦门站']);
+    assert.deepEqual(stations(2014+2/12),['厦门北站','厦门高崎站']);
+    assert.deepEqual(stations(2015+1/12),['厦门北站','厦门站','厦门高崎站']);
+    assert.deepEqual(stations(2015+2/12),['厦门北站','厦门站']);
+    assert.deepEqual(stations(2025),['厦门北站','厦门站']);
+    assert.ok(!BN.auto(2023+7/12).named.some(l=>l.name==='甬广高速线'));
+    assert.ok(BN.auto(2023+8/12).named.some(l=>l.name==='甬广高速线'));
+    assert.equal(BN.ferries(2014+8/12).length,1);
+    assert.equal(BN.ferries(2014+9/12).length,3);
+    const airports = t => Array.from(C.Fac.list(mature)).filter(f => f.t === 'air' && C.Fac.active(f,t,mature)).map(f => f.id).sort();
+    assert.deepEqual(airports(2014+10/12), ['xm_gaoqi']);
+    assert.deepEqual(airports(2014+11/12), ['xm_gaoqi','xm_gaoqi4']);
+    assert.deepEqual(airports(2026+11/12), ['xm_gaoqi','xm_gaoqi4']);
+    assert.deepEqual(airports(2027), ['xm_xiang']);
+    assert.deepEqual(Array.from(city.applyReclaim(2017), r => r.id).sort(), ['xm-bay','xm-wy']);
+    assert.deepEqual(Array.from(city.applyReclaim(2018), r => r.id), ['xm_dadong']);
+    assert.deepEqual(Array.from(city.applyReclaim(2022), r => r.id), ['xm_danan']);
+    const rail = C.Geo.rail.findIndex(r => r.name === '甬广高速线');
+    assert.ok(rail >= 0);
+    city.clockY = 2023+7/12; city.applyRoads(2023);
+    assert.equal(city.railOn[rail], 0);
+    city.clockY = 2023+8/12; city.applyRoads(2023);
+    assert.equal(city.railOn[rail], 1);
+  }
   const scenarios = D.scenarios || [], events = (D.events || []).map(e => e.task).filter(Boolean);
   for (const spec of [...D.histTasks, ...(D.dynTasks || []), ...C.Eras.goals(), ...events, ...scenarios]) {
     checked++;

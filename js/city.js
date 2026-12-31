@@ -1483,7 +1483,8 @@
   };
   City.prototype.applyRoads = function (year) { const it = this.applyRoadsGen(year); let r = it.next(); while (!r.done) r = it.next(); return r.value; };
   City.prototype.applyRoadsGen = function* (year, savedGrowth) {
-    let changed = this.updateRail(year);
+    // 道路按年推进，铁路还需处理年中通车和年中存档恢复。
+    let changed = this.updateRail(Math.floor(this.clockY) === year ? this.clockY : year);
     const groups = this.roadGroups;
     for (let k = 0; k < groups.length; k++) {
       const g = groups[k];

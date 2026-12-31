@@ -108,12 +108,28 @@
       if(night)sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\nif(abs(vWall.y)<0.5){float rnd=fract(sin(dot(floor(g),vec2(12.9898,78.233))+uSeed)*43758.5453);float lit=step(0.3,rnd);vec3 light=mix(vec3(1.0,0.78,0.47),vec3(0.78,0.9,1.0),step(0.64,rnd));totalEmissiveRadiance+=light*(lit*pane*close*0.85+(1.0-close)*0.25)*(1.0-uDark);}');
     };mat.customProgramCacheKey=()=> 'cm-landmark-facade-3-'+night+'-'+windowOnly;return mat;
   }
-  function tower(lm,R,lod=1){
+  // 自定义发光在自发光贴图之后叠加，和窗光共用事件层的断电状态。
+  function poweredEmission(mat,sh,code){
+    sh.uniforms.uDark=mat.userData.uDark;
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uDark;')
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+code);
+  }
+  function towerLights(steel,clock){
+    steel.userData.uDark={value:0};
+    steel.onBeforeCompile=sh=>{
+      sh.uniforms.uTowerTime=clock;
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTower;').replace('#include <begin_vertex>','#include <begin_vertex>\nvTower=position;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uTowerTime;varying vec3 vTower;\nvec3 towerRgb(float h){return clamp(abs(fract(h+vec3(0.0,0.666667,0.333333))*6.0-3.0)-1.0,0.0,1.0);}');
+      poweredEmission(steel,sh,'float hue=fract(uTowerTime/16.0+vTower.y/540.0+sin(vTower.y/120.0-uTowerTime*0.24)*0.08);totalEmissiveRadiance+=mix(vec3(0.86,0.9,0.96),towerRgb(hue),0.46)*0.88*(1.0-uDark);');
+    };
+    steel.customProgramCacheKey=()=> 'cm-tower-led-3';
+  }
+  function tower(lm,R){
     const B=new Batch(),night=!!R.th.night,clock={value:0},steel=B.mat(night?0x273747:0xf1f3f6,false),core=B.mat(night?0x34435a:0xd2dae2,false),glass=facade(B,night,29,0xb4c8d5),base=B.mat(night?0x3c4655:0xdfe5e8,false),lamp=B.mat(0xff4646,true,0xff3030);
-    if(night){steel.onBeforeCompile=sh=>{sh.uniforms.uTowerTime=clock;sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTower;').replace('#include <begin_vertex>','#include <begin_vertex>\nvTower=position;');sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uTowerTime;varying vec3 vTower;\nvec3 towerRgb(float h){return clamp(abs(fract(h+vec3(0.0,0.666667,0.333333))*6.0-3.0)-1.0,0.0,1.0);}') .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\nfloat hue=fract(uTowerTime/16.0+vTower.y/540.0+sin(vTower.y/120.0-uTowerTime*0.24)*0.08);totalEmissiveRadiance+=mix(vec3(0.86,0.9,0.96),towerRgb(hue),0.46)*0.88;');};steel.customProgramCacheKey=()=> 'cm-tower-led-3';}
+    if(night)towerLights(steel,clock);
     const V=(x,y,z)=>new T.Vector3(x,y,z),H=454,waist=280/H;
     const point=(t,a)=>{const d=t-waist,rx=Math.sqrt(13.5*13.5+3692*d*d),rz=Math.sqrt(10.5*10.5+2057*d*d),angle=a+t*Math.PI*.9;return V(Math.cos(angle)*rx,t*H,Math.sin(angle)*rz);};
-    const columns=lod?24:16,steps=lod?32:16,braces=lod?12:8,rings=lod?46:20,sides=lod?36:24;
+    const columns=16,steps=16,braces=8,rings=20,sides=24;
     for(let j=0;j<columns;j++)for(let k=0;k<steps;k++)B.rod(point(k/steps,j/columns*Math.PI*2),point((k+1)/steps,j/columns*Math.PI*2),.75,steel);
     for(let j=0;j<braces;j++)for(let k=0;k<steps;k++){const a=j/braces*Math.PI*2-k/steps*Math.PI*1.45,b=j/braces*Math.PI*2-(k+1)/steps*Math.PI*1.45;B.rod(point(k/steps,a),point((k+1)/steps,b),.42,steel);}
     for(let k=1;k<=rings;k++)for(let j=0;j<sides;j++)B.rod(point(k/rings,j/sides*Math.PI*2),point(k/rings,(j+1)/sides*Math.PI*2),.45,steel);
@@ -121,10 +137,10 @@
     for(const [y,r,h] of [[423,28,7],[443,27,5]]){const g=new T.CylinderGeometry(r,r,h,36,true);B.add(g,glass,0,y+h/2,0,1,1,.78);g.dispose();}
     const antenna=new T.CylinderGeometry(.4,1.45,146,10);B.add(antenna,steel,0,527,0);antenna.dispose();
     // 塔顶水平摩天轮的倾斜轨环与球舱，避免把观光层画成普通圆柱电视塔。
-    const rail=new T.TorusGeometry(25,.28,5,lod?48:24);B.add(rail,steel,0,457,0,1,.8,1,Math.PI/2+.08);rail.dispose();
-    const capsule=new T.SphereGeometry(1,lod?10:6,6);for(let i=0;i<16;i++){const a=i/16*Math.PI*2;B.add(capsule,glass,Math.cos(a)*25,459+Math.sin(a)*2,Math.sin(a)*20,1.8,2.3,1.8);}capsule.dispose();
+    const rail=new T.TorusGeometry(25,.28,5,24);B.add(rail,steel,0,457,0,1,.8,1,Math.PI/2+.08);rail.dispose();
+    const capsule=new T.SphereGeometry(1,6,6);for(let i=0;i<16;i++){const a=i/16*Math.PI*2;B.add(capsule,glass,Math.cos(a)*25,459+Math.sin(a)*2,Math.sin(a)*20,1.8,2.3,1.8);}capsule.dispose();
     B.box(0,0,0,84,1.2,64,base);const red=new T.SphereGeometry(.55,8,6);B.add(red,lamp,0,600,0);red.dispose();
-    const model=B.finish(lm);model.animate=R=>{clock.value=R.time*(CM.Settings&&CM.Settings.reducedMotion()?.25:1);};model.lightTime=clock;model.kind='canton-tower';model.lod=lod;return model;
+    const model=B.finish(lm);model.animate=R=>{clock.value=R.time*(CM.Settings&&CM.Settings.reducedMotion()?.25:1);};model.lightTime=clock;model.kind='canton-tower';return model;
   }
   function finance(lm,R){
     const B=new Batch(),N=!!R.th.night,glass=facade(B,N,17,0xc0d0d9),white=B.mat(N?0xa3adba:0xebe8de,N,0x3c3932),podium=B.mat(N?0x657281:0xd6dce0,false),roof=B.mat(N?0x465463:0xb8c5cf,false),light=B.mat(0xdde8ed,N,0xb8d7ee);
@@ -142,12 +158,18 @@
     for(const x of [-28,-14,0,14,28])B.box(x,0,34.7,.8,18,1,white);
     const model=B.finish(lm);model.kind='ctf';model.design=2;return model;
   }
-  function libraryStone(B,N){const m=B.mat(N?0x8a939d:0xe3e2da,N,0x35312b);m.onBeforeCompile=sh=>{
-    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vLibrary;varying vec3 nLibrary;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLibrary=position;nLibrary=normal;');
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vLibrary;varying vec3 nLibrary;');
-    sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat row=floor(vLibrary.y/0.7),axis=abs(nLibrary.x)>0.5?vLibrary.z:vLibrary.x;vec2 g=vec2(axis/8.0+fract(sin(row*17.1)*478.2),vLibrary.y/0.7),fw=max(fwidth(g),vec2(0.0001)),f=fract(g);float slot=step(0.46,fract(sin(floor(g.x)*71.3+row*19.7)*437.8))*smoothstep(0.1,0.1+fw.x,f.x)*(1.0-smoothstep(0.88-fw.x,0.88,f.x))*smoothstep(0.3,0.3+fw.y,f.y)*(1.0-smoothstep(0.82-fw.y,0.82,f.y));float detail=1.0-smoothstep(0.3,0.7,max(fw.x,fw.y));if(abs(nLibrary.y)<0.5)diffuseColor.rgb*=mix(vec3(1.0),vec3(0.44,0.57,0.66),slot*detail);');
-    if(N)sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\nif(abs(nLibrary.y)<0.5)totalEmissiveRadiance+=vec3(1.0,0.84,0.63)*(slot*detail*0.75+(1.0-detail)*0.12);');
-  };m.customProgramCacheKey=()=> 'cm-library-stone-'+N;return m;}
+  function libraryStone(B,N){
+    const m=B.mat(N?0x8a939d:0xe3e2da,N,0x35312b);
+    if(N)m.userData.uDark={value:0};
+    m.onBeforeCompile=sh=>{
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vLibrary;varying vec3 nLibrary;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLibrary=position;nLibrary=normal;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vLibrary;varying vec3 nLibrary;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat row=floor(vLibrary.y/0.7),axis=abs(nLibrary.x)>0.5?vLibrary.z:vLibrary.x;vec2 g=vec2(axis/8.0+fract(sin(row*17.1)*478.2),vLibrary.y/0.7),fw=max(fwidth(g),vec2(0.0001)),f=fract(g);float slot=step(0.46,fract(sin(floor(g.x)*71.3+row*19.7)*437.8))*smoothstep(0.1,0.1+fw.x,f.x)*(1.0-smoothstep(0.88-fw.x,0.88,f.x))*smoothstep(0.3,0.3+fw.y,f.y)*(1.0-smoothstep(0.82-fw.y,0.82,f.y));float detail=1.0-smoothstep(0.3,0.7,max(fw.x,fw.y));if(abs(nLibrary.y)<0.5)diffuseColor.rgb*=mix(vec3(1.0),vec3(0.44,0.57,0.66),slot*detail);');
+      if(N)poweredEmission(m,sh,'if(abs(nLibrary.y)<0.5)totalEmissiveRadiance+=vec3(1.0,0.84,0.63)*(slot*detail*0.75+(1.0-detail)*0.12)*(1.0-uDark);');
+    };
+    m.customProgramCacheKey=()=> 'cm-library-stone-'+N;
+    return m;
+  }
   function library(lm,R){
     const B=new Batch(),N=!!R.th.night,stone=libraryStone(B,N),edge=B.mat(N?0x9ca7b1:0xf0eee7,false),glass=facade(B,N,37,0xb4c8d4),floor=B.mat(N?0x394957:0xd5dde1,false);
     B.box(0,0,0,144,1.1,86,floor);
@@ -159,14 +181,14 @@
     for(let j=-3;j<=3;j++){const z=j*10;B.box(-54,1,z,.9,4,8,floor);B.box(54,1,z,.9,4,8,floor);}
     const model=B.finish(lm);model.kind='guangzhou-library';model.design=2;return model;
   }
-  function westTower(lm,R,lod=1){
-    const B=new Batch(),N=!!R.th.night,H=lm.h||440,glass=facade(B,N,43,0xb9d0de),steel=B.mat(N?0x899fb5:0xdce5ec,false),base=B.mat(N?0x4c5d6f:0xd0dbe2,false),n=lod?48:24,levels=lod?20:10;
+  function westTower(lm,R){
+    const B=new Batch(),N=!!R.th.night,H=lm.h||440,glass=facade(B,N,43,0xb9d0de),steel=B.mat(N?0x899fb5:0xdce5ec,false),base=B.mat(N?0x4c5d6f:0xd0dbe2,false),n=24,levels=10;
     const point=(t,a)=>{const r=32*(1+.105*Math.cos(3*a))*(1-.09*t*t);return new T.Vector3(Math.cos(a)*r,t*H,Math.sin(a)*r);};
     for(let k=0;k<levels;k++)for(let j=0;j<n;j++){const a=j/n*Math.PI*2,b=(j+1)/n*Math.PI*2;B.quad(point(k/levels,a).toArray(),point(k/levels,b).toArray(),point((k+1)/levels,b).toArray(),point((k+1)/levels,a).toArray(),glass);}
-    const fins=lod?18:9,steps=lod?24:12;for(let j=0;j<fins;j++)for(const sign of [-1,1])for(let k=0;k<steps;k++){const a=j/fins*Math.PI*2+sign*k/steps*1.35,b=j/fins*Math.PI*2+sign*(k+1)/steps*1.35;B.rod(point(k/steps,a),point((k+1)/steps,b),.23,steel);}
+    const fins=9,steps=12;for(let j=0;j<fins;j++)for(const sign of [-1,1])for(let k=0;k<steps;k++){const a=j/fins*Math.PI*2+sign*k/steps*1.35,b=j/fins*Math.PI*2+sign*(k+1)/steps*1.35;B.rod(point(k/steps,a),point((k+1)/steps,b),.23,steel);}
     const cap=Array.from({length:n},(_,j)=>point(1,j/n*Math.PI*2).toArray());for(const f of T.ShapeUtils.triangulateShape(cap.map(p=>new T.Vector2(p[0],p[2])),[]))B.tri(cap[f[2]],cap[f[1]],cap[f[0]],steel);
     for(let j=0;j<n;j++)B.rod(point(1,j/n*Math.PI*2),point(1,(j+1)/n*Math.PI*2),.35,steel);
-    B.box(0,0,0,60,2,60,base);const model=B.finish(lm);model.kind='guangzhou-ifc';model.design=2;model.lod=lod;return model;
+    B.box(0,0,0,60,2,60,base);const model=B.finish(lm);model.kind='guangzhou-ifc';model.design=2;return model;
   }
   function museum(lm,R){
     const B=new Batch(),N=!!R.th.night,red=B.mat(N?0x946b60:0xb8756b,N,0x3f261d),edge=B.mat(N?0xb8967b:0xc48c7f,N,0x54422a),dark=B.mat(N?0x353e48:0x705c5d,false),glass=facade(B,N,59,0xc0d0d9),floor=B.mat(N?0x586476:0xd5d8d6,false);
@@ -1090,11 +1112,12 @@
       }
       case 'bj_cube':{   // 国家游泳中心（水立方）：方盒子，外墙与屋面是大小不一的蓝色「气泡」膜
         const m=B.mat(N?0x4f86c4:0x9cc9ec,N,0x2f7fe0);
+        if(N)m.userData.uDark={value:0};
         m.onBeforeCompile=sh=>{
           sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vCube;varying vec3 nCube;').replace('#include <begin_vertex>','#include <begin_vertex>\nvCube=position;nCube=normal;');
           sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vCube;varying vec3 nCube;\nvec2 h2(vec2 p){p=vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3)));return fract(sin(p)*43758.5453);}')
             .replace('#include <color_fragment>','#include <color_fragment>\nvec2 q=(abs(nCube.y)>0.5?vCube.xz:(abs(nCube.x)>0.5?vCube.zy:vCube.xy))/7.0;vec2 i0=floor(q);float best=9.0;for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++){vec2 c=i0+vec2(dx,dy),o=h2(c);best=min(best,length(q-c-o)-0.28-0.22*o.x);}float fw=fwidth(best)+1e-4,edge=1.0-smoothstep(-fw,fw,abs(best)-0.035);diffuseColor.rgb=mix(diffuseColor.rgb*(0.92+0.12*h2(i0).y),vec3(0.96,0.98,1.0),edge*0.75);');
-          if(N)sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(0.15,0.42,0.95)*0.55;');
+          if(N)poweredEmission(m,sh,'totalEmissiveRadiance+=vec3(0.15,0.42,0.95)*0.55*(1.0-uDark);');
         };m.customProgramCacheKey=()=> 'cm-bj-cube-'+N;
         K.box(0,0,177,177,0,31,m);K.box(0,0,190,190,0,.4,K.paving);
         return K.finish();
@@ -1141,7 +1164,7 @@
   function london(lm,R){
     const K=new Design(lm,R),B=K.B,N=K.N,id=lm.id;
     const M=(day,night,glow)=>B.mat(N?night:day,N,glow||0);
-    const honey=M(0xd8c79c,0x9d9478,0x6a5a38),portland=M(0xe6e2d6,0xa8aaa6,0x6f6a5c),soot=M(0x8c8a84,0x62666a,0x2e2e2c),lead=M(0x77838c,0x4d5862,0x1e2830),steel=M(0xbfc8d0,0x7f8a96,0x2c3a48),blueS=M(0x6f93ad,0x4d6a82,0x1e3346),brickR=M(0xa55f4a,0x7c5548,0x4a2e22),gold=K.gold,dark=K.dark;
+    const honey=M(0xd8c79c,0x9d9478,0x6a5a38),portland=M(0xe6e2d6,0xa8aaa6,0x6f6a5c),soot=M(0x8c8a84,0x62666a,0x2e2e2c),lead=M(0x77838c,0x4d5862,0x1e2830),steel=M(0xbfc8d0,0x7f8a96,0x2c3a48),blueS=M(0x6f93ad,0x4d6a82,0x1e3346),brickR=M(0xa55f4a,0x7c5548,0x4a2e22),gold=K.gold;
     const spire=(x,z,w,y,h,m)=>K.taper(x,z,w,w,.3,.3,y,h,m);
     const tiers=(prof,m,n=28)=>{for(let j=0;j+1<prof.length;j++){const a=prof[j],b=prof[j+1];K.cyl(0,0,a[1],a[0],b[0]-a[0],m,a[1],n,Math.max(.05,b[1]));}};
     switch(id){
@@ -1231,8 +1254,10 @@
     }
     return null;
   }
-  function createLandmark(lm,R,lod=1){
+  function createLandmark(lm,R){
     if(!lm)return null;
+    const packed=CM.PackedLandmarks?.create(lm,R);
+    if(packed)return packed;
     if(lm.kind==='airport')return airport(lm,R);
     if(lm.kind==='terminal')return terminal(lm,R);
     if(lm.kind==='station2')return station2(lm,R);
@@ -1243,10 +1268,10 @@
     // 合并进本图的旧地图（v3.9 原佛山图并入广州—佛山）：它的专属地标模型同样可用
     if(!lm.fac&&CM.Models3D.cities&&CM.MAP_ALIAS)for(const a in CM.MAP_ALIAS)if(CM.MAP_ALIAS[a]===source&&CM.Models3D.cities[a]){const m=CM.Models3D.cities[a](lm,R);if(m)return m;}
     switch(lm.kind){case 'hospital':return hospital(lm,R);case 'mall':return lm.fac?mall(lm,R):cultural(lm,R);case 'cluster':return cluster(lm,R);case 'garden':return garden(lm,R);}
-    if(lm.id==='gzt')return tower(lm,R,lod);
+    if(lm.id==='gzt')return tower(lm,R);
     if(lm.id==='ctf')return finance(lm,R);
     if(lm.id==='gzlib')return library(lm,R);
-    if(lm.id==='ifc')return westTower(lm,R,lod);
+    if(lm.id==='ifc')return westTower(lm,R);
     if(lm.id==='gdmus')return museum(lm,R);
     if(lm.id==='opera')return opera(lm,R);
     if(lm.id==='tp_arena')return arena(lm,R);
@@ -1269,7 +1294,7 @@
     }
   }
   CM.Models3D={
-    siteVersion,createSite:createLandmark,parts:{Design,facade,clock,archPortal,airliner},cities:{},
-    create(R,it){if(it.it&&it.it.lm&&(it.it.lm.fac||it.it.lm.kind==='airport'||it.it.lm.kind==='terminal'||it.it.lm.kind==='station2'))return createLandmark(it.it.lm,R);return it.k==null?null:createLandmark(CM.DATA.landmarks[it.k],R,it.lod==null?1:it.lod);}
+    siteVersion,createSite:createLandmark,parts:{Design,facade,clock,archPortal,airliner,Batch,libraryStone,groundGlow,towerLights,designShade},cities:{},
+    create(R,it){if(it.it&&it.it.lm&&(it.it.lm.fac||it.it.lm.kind==='airport'||it.it.lm.kind==='terminal'||it.it.lm.kind==='station2'))return createLandmark(it.it.lm,R);return it.k==null?null:createLandmark(CM.DATA.landmarks[it.k],R);}
   };
 })(window.CM);

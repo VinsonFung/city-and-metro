@@ -305,6 +305,9 @@
     reclaim: function (P) { return '<path class="sk-water" d="M0 96h320v74h-320z"/><path class="sk-wave" d="M230 118q8 -5 16 0t16 0M60 140q8 -5 16 0t16 0M180 150q8 -5 16 0t16 0"/>' + P.poly([[8, 96], [150, 96], [176, 122], [8, 122]], 'sk-ink', 'sk-home', true) + dash(150, 96, 262, 96) + dash(262, 96, 262, 122) + dash(176, 122, 262, 122) + towerB(P, 34, 96, 24, 42) + towerB(P, 70, 96, 22, 28) + craneB(P, 150, 96, 54) + G('tr-a-sway', P.poly([[272, 92], [312, 92], [304, 104], [278, 104]], 'sk-ink', 'sk-stone', true) + P.line(286, 92, 262, 74, 'sk-ink', 0.3)); },
     newDistrict: function (P) { return towerB(P, 56, 124, 28, 34) + towerB(P, 96, 124, 30, 56) + towerB(P, 136, 124, 34, 82) + towerB(P, 180, 124, 30, 58, 'sk-home') + craneB(P, 228, 124, 90) + G('tr-a-pulse', P.arrow(36, 108, 36, 50, 'sk-accent-s')) + ground(P, 124); },
     relocate: function (P) { let o = ''; for (let i = 0; i < 5; i++) o += P.house(22 + i * 19, 112 - (i % 2) * 15, 1); for (let i = 0; i < 4; i++) o += P.house(30 + i * 20, 86 - (i % 2) * 8, 0.9); return o + G('tr-a-pulse', P.arrow(138, 90, 196, 90, 'sk-accent-s') + P.arrow(138, 112, 196, 112, 'sk-accent-s')) + towerB(P, 214, 124, 26, 70) + towerB(P, 246, 124, 26, 46, 'sk-home') + towerB(P, 278, 124, 24, 58) + ground(P, 124); },
+    // 产业集群（v3.2）：三个各有厂房和小中心的镇，镇内短箭头来回，镇与镇之间一条地铁把几个中心连起来
+    cluster: function (P) { return factoryB(P, 14, 100) + towerB(P, 78, 100, 16, 30, 'sk-home') + factoryB(P, 118, 100) + towerB(P, 182, 100, 16, 40, 'sk-home') + factoryB(P, 222, 100) + towerB(P, 286, 100, 16, 26, 'sk-home') + ground(P, 100)
+      + G('tr-a-pulse', '<path class="sk-accent-s" d="M30 112q24 10 48 0M134 112q24 10 48 0M238 112q24 10 48 0"/>') + tube(P, 128, 20, 300); },
     transition: function (P) { return factoryB(P, 26, 120) + G('tr-a-pulse', P.arrow(120, 90, 182, 90, 'sk-accent-s')) + towerB(P, 200, 120, 26, 74) + towerB(P, 232, 120, 28, 50, 'sk-home') + tree(P, 276, 120, 10) + tree(P, 298, 120, 8) + ground(P, 120); },
     finance: function (P) {
       const office = P.rect(38, 68, 76, 54, 'sk-ink', 'sk-paper') + P.poly([[30, 68], [76, 42], [122, 68]], 'sk-ink', 'sk-stone', true)
@@ -335,8 +338,17 @@
     foresight: function (P) { return P.line(14, 118, 200, 118, 'sk-ink', 0.5) + G('tr-a-run', P.train(24, 96, 70)) + sign(P, 156, 118) + '<rect class="sk-ghost" x="208" y="46" width="28" height="72"/><rect class="sk-ghost" x="244" y="70" width="26" height="48"/><rect class="sk-ghost" x="276" y="58" width="24" height="60"/>' + P.line(200, 118, 310, 118, 'sk-thin', 0.5) + G('tr-a-pulse', spark(226, 30, 14)) + P.line(190, 118, 190, 84, 'sk-ink', 0.3) + '<path class="sk-metro-f" d="M190 84l16 5-16 6z"/>'; },
     landBoom: function (P) { return P.poly([[30, 132], [290, 132], [270, 108], [50, 108]], 'sk-ink', 'sk-green', true) + P.house(92, 92, 1.2) + P.rect(160, 54, 44, 26, 'sk-ink', 'sk-paper') + P.text(182, 72, '¤¤¤', 'sk-t sk-b', 'middle') + P.line(182, 80, 182, 108, 'sk-ink', 0.3) + G('tr-a-pulse', P.arrow(226, 104, 276, 34, 'sk-bad-s')); },
   };
-  // 插画：use 为机制名，seed 让不同城市的笔触略有差别；没有专门插画的机制不显示
-  CM.Sketch.traitArt = function (use, seed) { const fn = TRAIT_ART[use]; return fn ? wrap('', fn(pen('tr' + use + seed))) : ''; };
+  // 新机制尚未提供专图时，用城市与轨道作底图，避免特色卡片空白。
+  function citySketch(P) {
+    return tree(P, 32, 114, 12) + towerB(P, 56, 114, 32, 50, 'sk-home') +
+      towerB(P, 98, 114, 30, 76) + towerB(P, 140, 114, 40, 58, 'sk-stone') +
+      towerB(P, 190, 114, 26, 82) + towerB(P, 226, 114, 34, 44, 'sk-home') +
+      tree(P, 284, 114, 10) + ground(P, 114) + tube(P, 126, 22, 298);
+  }
+  CM.Sketch.traitArt = function (use, seed) {
+    const draw = Object.prototype.hasOwnProperty.call(TRAIT_ART, use) ? TRAIT_ART[use] : citySketch;
+    return wrap('', draw(pen('tr' + use + seed)));
+  };
 
   // ---------------- 图文分页 ----------------
   // slides：[{ sketch, title, lines: [...], note }]；← → 键翻页，Esc 关闭；最后一页按钮为「完成」

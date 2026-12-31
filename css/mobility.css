@@ -38,6 +38,11 @@
 .vx-app .fk-cmp{grid-template-columns:repeat(auto-fit,minmax(min(85px,100%),1fr))}
 .vx-app .nv-bar i.k-feed,.vx-app .fk-segl .k-feed i{background:#e68a22}
 .vx-app .nv-leg.k-feed .nv-li{color:#e68a22}
+.vx-app .nv-bus .nv-ot small{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.vx-app .nv-bus-times{grid-column:1/-1;display:flex;gap:4px 16px;flex-wrap:wrap;min-width:0;color:var(--muted);font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums}
+.vx-app .nv-bus-times span{white-space:nowrap}
+.vx-app .nv-bus-times b{color:var(--text);font-weight:600}
+@media(max-width:540px){.vx-app .nv-bus-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}.vx-app .nv-bus-times span{white-space:normal;overflow-wrap:anywhere}}
 @media(max-width:760px){
   body:has(#rightPanel:not(.closed) .mob-box) .sat-dock{visibility:hidden}
 }

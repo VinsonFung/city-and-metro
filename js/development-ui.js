@@ -31,6 +31,10 @@
     '选择此规划': 'Start plan', '更换为此规划': 'Switch plan', '更换当前规划？': 'Switch to a new plan?',
     '更换规划': 'Switch plan', '放弃当前规划？': 'Drop the current plan?', '放弃规划': 'Drop plan',
     '追踪目标': 'Track', '取消追踪': 'Untrack', '显示追踪': 'Show tracker', '收起追踪': 'Hide tracker',
+    '自动推荐': 'Auto-suggest', '推荐目标': 'Suggested goal', '推荐': 'Suggested',
+    '未手动追踪时，推荐一项城市故事或市民需求': 'Suggest a local story or request when no goals are tracked',
+    '收起推荐': 'Hide tip', '显示推荐': 'Show tip', '收起推荐，可在城市发展中恢复': 'Show the suggestion again in City Development.',
+    '建设专项': 'Construction grant', '仅用于建设和改造': 'For construction and upgrades only',
     '收起追踪，可在城市发展中恢复': 'Hide the tracker. Show it again in City Development.',
     '最多追踪 3 项': 'Track up to 3 goals', '最多追踪 3 项，请先取消一项': 'Untrack a goal first. The limit is three.',
     '查看地图': 'Show on map', '暂不考虑': 'Not now', '暂不考虑这项需求？': 'Set this request aside?',
@@ -79,12 +83,13 @@
   }
   function open(ui, tab, id) {
     ui.taskTab = tab;
+    if (tab === 'history' && id != null) local(ui.g()).historyTarget = id;
     ui.openPage('tasks', tab, { root: true });
     ui.rBody.scrollTop = 0;
     if (id == null) return;
     const node = Array.from(ui.rBody.querySelectorAll('[data-dv-id]')).find(el => el.dataset.dvId === String(id));
     if (node) {
-      node.scrollIntoView({ block: 'nearest' });
+      node.scrollIntoView({ block: node.offsetHeight > ui.rBody.clientHeight ? 'start' : 'nearest' });
       node.classList.add('dv-focused');
     }
   }
@@ -154,7 +159,7 @@
     const sat = t.kind === 'need';
     if (!(t.reward > 0) && !sat) return null;
     return h('span', { class: 'dv-reward' },
-      t.reward > 0 ? [ic('gift', 13), CM.U.fmtMoney(t.reward)] : null,
+      t.reward > 0 ? [ic('gift', 13), t.specialFund ? h('span', { 'data-tip': '仅用于建设和改造' }, '建设专项') : null, CM.U.fmtMoney(t.reward)] : null,
       sat ? [ic('smile', 13), '满意度 +2（6 个月）'] : null);
   }
   function card(ui, g, v, t, preview) {
@@ -182,7 +187,8 @@
       }
     }
     return h('article', { class: 'dv-card dv-' + t.kind + (tracked && !preview ? ' ws-tracked' : ''), 'data-dv-id': t.id },
-      h('div', { class: 'dv-info' }, h('b', null, label), t.deadline ? h('span', null, '至 ' + date(t.deadline)) : null, reward(g, t)),
+      h('div', { class: 'dv-info' }, h('b', null, label), !preview && v.recommended?.id === t.id ? h('b', { class: 'dv-tip' }, '推荐') : null,
+        t.deadline ? h('span', null, '至 ' + date(t.deadline)) : null, reward(g, t)),
       h('h3', null, t.title), t.desc ? tip(t.desc) : null,
       t.goal ? h('div', { class: 'dv-goal' }, ic('target', 15), h('span', null, t.goal)) : null,
       !preview && t.result ? line(t) : null, evidence(t) ? tip(evidence(t)) : null,
@@ -230,7 +236,18 @@
   function history(ui, g, body, v, m) {
     const states = { done: '完成', failed: '未完成', withdrawn: '撤销', expired: '已结束' };
     const filters = [['all', '全部'], ['milestone', '里程碑'], ['need', '市民'], ['story', '故事'], ['plan', '规划'], ['opt', '委托'], ['legacy', '往期']];
+    // 从时代详情或完成提示跳转时，旧筛选条件和分页不应挡住目标记录。
+    const target = m.historyTarget;
+    if (target != null) {
+      const i = v.history.findIndex(t => t.id === target);
+      if (i >= 0 && (m.filter !== 'all' || i >= m.limit)) {
+        const kind = v.history[i].kind;
+        m.filter = filters.some(([k]) => k === kind) ? kind : 'all';
+      }
+      m.historyTarget = null;
+    }
     const rows = m.filter === 'all' ? v.history : v.history.filter(t => t.kind === m.filter);
+    if (target != null) m.limit = Math.max(m.limit, rows.findIndex(t => t.id === target) + 1);
     body.appendChild(h('div', { class: 'dv-filters' }, filters.filter(([k]) => k === 'all' || k === m.filter || v.history.some(t => t.kind === k)).map(([k, l]) =>
       button(l, null, () => { m.filter = k; m.limit = 12; refresh(ui, true); }, 'dv-select', { 'aria-pressed': String(k === m.filter) }))));
     if (!rows.length) body.appendChild(empty('trophy', '等待第一份记录', '完成规划、回应需求或达成里程碑后，建设成果会记录在这里。'));
@@ -265,11 +282,15 @@
     el.appendChild(h('nav', { class: 'dv-nav', 'aria-label': '城市发展' }, tabs.map(([k, title, icon]) =>
       button(title, icon, nav(k), 'dv-tab', { 'aria-pressed': String(tab === k) }))));
     const enabled = validGame(g), tc = CM.Todo.count(g, ui);
-    const v = enabled ? CM.Development.view(g, m.areas.slice()) : null;
+    const v = enabled ? CM.Development.view(g, m.areas, tab) : null;
     const n = v ? v.tracked.length : 0;
+    const canShow = n || v?.recommended;
+    const visibility = n ? (v.collapsed ? '显示追踪' : '收起追踪') : (v?.collapsed ? '显示推荐' : '收起推荐');
     el.append(h('div', { class: 'dv-line' },
-      n ? button((v.collapsed ? '显示追踪' : '收起追踪') + ' ' + n + '/3', v.collapsed ? 'eye' : 'eyeOff', () => act(ui, g, 'collapse'), 'dv-tool', { 'aria-pressed': String(!v.collapsed) }) :
-        h('span', null, enabled ? '最多追踪 3 项' : g.noTasks ? '已关闭发展目标' : '青湾教程'),
+      enabled ? button([h('span', { class: 'switch' + (v.autoRecommend ? ' on' : '') }, h('i')), '自动推荐'], null, () => act(ui, g, 'autoRecommend'), 'dv-tool dv-auto',
+        { role: 'switch', 'aria-checked': String(!!v.autoRecommend), 'data-tip': '未手动追踪时，推荐一项城市故事或市民需求' }) :
+        h('span', null, g.noTasks ? '已关闭发展目标' : '青湾教程'),
+      canShow ? button([visibility, n ? ' ' + n + '/3' : null], v.collapsed ? 'eye' : 'eyeOff', () => act(ui, g, 'collapse'), 'dv-tool', { 'aria-pressed': String(!v.collapsed) }) : null,
       !g.tutorial ? button('待办' + (tc.n ? ' · ' + tc.n : ''), 'tasks', nav('todo'), 'dv-tool' + (tc.urgent ? ' bad' : ''), { 'aria-pressed': String(tab === 'todo') }) : null), body);
     const settled = g.model.settledAt;
     ui.live.push(() => { if (g.model.settled && settled !== g.model.settledAt) refresh(ui); });
@@ -321,46 +342,54 @@
   function updateHUD(ui, g) {
     if(ui._dvPick && (ui._dvPick.g!==g || !ui.right.classList.contains('closed') || ui.tools.tool!=='select'))cancelPick(ui);
     const m = local(g), v = validGame(g) ? CM.Development.hud(g) : null;
-    const items = v ? v.tracked.slice(0, 3) : [];
-    m.pins = items;
-    const show = items.length && !ui._dvPick && !v.collapsed && !g.jumping && !g.draft && ui.right.classList.contains('closed') && ui.layer === 'none';
+    // 推荐不占用追踪名额，也不生成常驻地图图钉。建造时让出地图。
+    const count = v?.tracked.length || 0, suggestion = !count && v?.recommended;
+    if (v) m.pins = v.tracked;
+    else if (m.pins.length) m.pins = [];
+    const show = !!(count || (suggestion && ui.tools.tool === 'select')) && !ui._dvPick && !v.collapsed && !g.jumping && !g.draft && ui.right.classList.contains('closed') && ui.layer === 'none';
+    if (ui._dvGame === g && ui._dvView === v && ui._dvShow === show) return count;
+    ui._dvView = v; ui._dvShow = show;
+    const items = show ? (suggestion ? [suggestion] : v.tracked) : null;
     const paused = t => t.kind === 'plan' && g.tasks.development?.paused;
-    const key = show ? items.map(t => [t.id, t.title, pct(t), !!t.result?.pending, !!paused(t)].join('~')).join('|') : '';
+    const key = show ? (suggestion ? 'auto:' : 'pin:') + items.map(t => [t.id, t.title, pct(t), !!t.result?.pending, !!paused(t)].join('~')).join('|') : '';
     if (ui._dvGame !== g || ui._dvKey !== key) {
       ui._dvGame = g; ui._dvKey = key;
       if (ui._dvStrip) { ui._dvStrip.remove(); ui._dvStrip = null; }
       if (show) {
-        ui._dvStrip = h('aside', { class: 'dv-hud glass', 'aria-label': '追踪目标' },
+        ui._dvStrip = h('aside', { class: 'dv-hud glass', 'aria-label': suggestion ? '推荐目标' : '追踪目标' },
           h('div', null, items.map(t => {
-            const b = button(null, 'flag', () => open(ui, tabOf(t), t.id), 'dv-link', { 'data-tip': t.title });
+            const b = button(suggestion ? h('small', { class: 'dv-tip' }, '推荐') : null, suggestion ? null : 'flag', () => open(ui, tabOf(t), t.id), 'dv-link', { 'data-tip': t.title });
             b.append(h('span', null, t.title), h('b', null, paused(t) ? '已暂停' : t.result?.pending ? '核实中' : pct(t) + '%'));
             return b;
           })),
-          button(null, 'eyeOff', () => act(ui, g, 'collapse'), 'iconbtn', { 'aria-label': '收起追踪', 'data-tip': '收起追踪，可在城市发展中恢复' }));
+          button(null, 'eyeOff', () => act(ui, g, 'collapse'), 'iconbtn', {
+            'aria-label': suggestion ? '收起推荐' : '收起追踪', 'data-tip': suggestion ? '收起推荐，可在城市发展中恢复' : '收起追踪，可在城市发展中恢复' }));
         ui.feed.appendChild(ui._dvStrip);
       }
     }
-    return items.length;
+    return count;
   }
   function appendPins(g, out) {
     const m = memo.get(g);
     if (!m) return;
     for (const t of m.pins) for (const p of t.points || []) {
-      if (point(p)) out.push({ x: p.x, y: p.y, r: 0, name: p.name || '', title: t.title, itemId: t.id, tab: tabOf(t) });
+      if(!point(p))continue;
+      const target=t.fac&&t.points.length===1&&CM.DATA._facIndex?.get(t.fac);
+      const at=target?CM.Fac.accessPoint(target,g.city):p;
+      out.push({ x:at.x, y:at.y, r:0, name:p.name||'', title:t.title, itemId:t.id, tab:tabOf(t) });
     }
   }
   function completed(g, t) {
     const ui = CM.ui;
     if (!ui || ui.g() !== g || g.jumping || !validGame(g)) return;
-    const m = local(g);
-    m.filter = 'all';
-    const note = [t.title, evidence(t), t.reward > 0 && g.econ.mode === 'challenge' ? '+' + CM.U.fmtMoney(t.reward) : ''].filter(Boolean).join(' · ');
+    const amount = t.reward > 0 && g.econ.mode === 'challenge' ? (t.specialFund ? '建设专项 +' : '+') + CM.U.fmtMoney(t.reward) : '';
+    const note = [t.title, evidence(t), amount].filter(Boolean).join(' · ');
     ui.toast(note, 'good', { label: '查看成果', fn: () => { if (ui.g() === g) open(ui, 'history', t.id); } });
   }
   function briefing(g) {
     if (!validGame(g)) return [];
-    const v = CM.Development.view(g);
-    return v.tracked.length ? v.tracked.slice(0, 3) : v.stories.slice(0, 2);
+    const v = CM.Development.hud(g);
+    return v.tracked.length ? v.tracked : v.recommended ? [v.recommended] : [];
   }
   CM.DevelopmentUI = { completed, updateHUD, open, appendPins, briefing, pick, cancelPick };
 })(window.CM);

@@ -18,6 +18,12 @@
   ]);
   // 东京地铁繁中线网与小田急站名使用「台」，并保留运营方地名拼写。
   const twStationNames = {
+    // 湖里是區名，村里名中的「里」也不是方位詞。
+    xm: [
+      [/^湖裡$|湖裡(?=區|街道|大道|公園|創新園|萬達|老廠房|老工業區)/g, '湖里'],
+      [/(港尾|汪厝|下店|後莊|嶽口|西林中|蓮湖|鋪前|滸井|林邊|石門|東市|寨陽)裡/g, '$1里'],
+      [/^(店|田)裡社$/, '$1里社'],
+    ],
     tk: [
       [/地下鐵赤[冢塚]/g, '地鐵赤塚'], [/地下鐵成增/g, '地鐵成增'],
       [/(冰川|平和|白金|五月)臺/g, '$1台'], [/雜司之谷/g, '雜司谷'],
@@ -149,6 +155,8 @@
   function apply(next){
     if(!allowed.includes(next))next='zh-CN';language=next;cache.clear();
     if(typeof document==='undefined')return;document.documentElement.lang=language;document.documentElement.dataset.language=language;
+    // 先重建含动态标签和提示的工具栏，保留当前绘线步骤、模板与草案。
+    if(CM.ui?.tools && CM.ui.tools.tool !== 'select') CM.ui.renderToolOpts();
     localize(document.body);document.title=text('城市与地铁');invalidate();for(const f of listeners)f(language);
   }
   CM.I18n={text,get:()=>language,apply,localize,name:nameEnglish,search:s=>(String(s)+' '+text(String(s))).toLowerCase(),on(fn){listeners.add(fn);return()=>listeners.delete(fn);},missing:()=>[...missing]};

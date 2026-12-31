@@ -97,6 +97,93 @@
     '<g fill="currentColor"><rect x="228" y="12" width="7" height="12" rx="1"/><rect x="237" y="6" width="8" height="18" rx="1"/><rect x="247" y="0" width="8" height="24" rx="1"/><rect x="257" y="8" width="7" height="16" rx="1"/><rect x="266" y="3" width="8" height="21" rx="1"/><rect x="276" y="13" width="7" height="11" rx="1"/></g>' +
     '<circle cx="308" cy="22" r="4.5" style="fill:var(--bg)" stroke="currentColor" stroke-width="2.4"/><circle cx="348" cy="22" r="4.5" style="fill:var(--bg)" stroke="currentColor" stroke-width="2.4"/></svg>';
 
+  // 元旦首班车沿标题线路驶入新年，年份来自设备本地日历，与游戏内日期无关。
+  function newYearRoute(year) {
+    return `<svg class="ny-route" viewBox="0 0 400 48" aria-hidden="true">
+      <text class="ny-prev" x="1" y="39">${year - 1}</text>
+      <text class="ny-next" x="399" y="40" text-anchor="end">${year}</text>
+      <g transform="translate(11 0) scale(.93 1)">
+        <g class="ny-skyline" fill="currentColor">
+          <path d="M140 31V21h7v10h3V12h8v19h3V18h7v13h3V7h8v24h3V14h8v17h3V19h5v12h3V10h7v21h3V17h8v14h3V23h7v8Z"/>
+          <path d="M175 2v8m29 0V7" stroke="currentColor" stroke-width="1.5"/>
+        </g>
+        <path d="M66 32H332" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+        <path d="M243 32H332" stroke="var(--ny-rail)" stroke-width="3"/>
+        <g stroke="currentColor" stroke-width="2.6" fill="var(--surface-solid)">
+          <circle cx="66" cy="32" r="6.3"/><circle cx="125" cy="32" r="4.5"/><circle cx="243" cy="32" r="4.5"/>
+        </g>
+        <svg x="60" width="270" height="32" overflow="hidden">
+          <g class="ny-train">
+            <path d="M196 28h53" stroke="var(--ny-ink)" stroke-width="3"/>
+            <g fill="var(--ny-ink)">
+              <circle cx="196" cy="29" r="2"/><circle cx="218" cy="29" r="2"/>
+              <circle cx="228" cy="29" r="2"/><circle cx="251" cy="29" r="2"/>
+            </g>
+            <g fill="#fffaf0" stroke="var(--ny-ink)" stroke-width="1.5" stroke-linejoin="round">
+              <path d="M187 25q1-11 11-11h20q2 0 2 2v12h-30q-3 0-3-3Z"/>
+              <path d="M223 28V16q0-2 2-2h21q9 0 13 10 2 4-2 4Z"/>
+            </g>
+            <path d="M190 25h29m5 0h34" stroke="#dda339" stroke-width="2.4"/>
+            <path fill="var(--ny-ink)" d="M189 22q1-4 5-5h3v5Zm11-5h7v5h-7Zm10 0h7v5h-7Zm16 0h7v5h-7Zm10 0h7v5h-7Zm10 0h5q4 2 6 6h-11Z"/>
+            <path d="M202 12h10m17 0h10" stroke="var(--ny-ink)" stroke-width="1.5" stroke-linecap="round"/>
+          </g>
+        </svg>
+        <g class="ny-arrival">
+          <circle cx="332" cy="32" r="14" fill="var(--ny-rail)" opacity=".2"/>
+          <circle cx="332" cy="32" r="8" fill="var(--surface-solid)" stroke="var(--ny-rail)" stroke-width="3"/>
+          <circle cx="332" cy="32" r="4.2" fill="var(--ny-rail)"/>
+        </g>
+      </g>
+    </svg>`;
+  }
+
+  const NEW_YEAR_SUN = `<svg viewBox="0 0 46 42" aria-hidden="true" fill="none" stroke-linecap="round">
+    <path d="M10 25a13 13 0 0 1 26 0" fill="var(--ny-sun)"/>
+    <path d="M23 2v5M12 5l2 4M4 13l4 2M34 5l-2 4m10 4-4 2" stroke="var(--ny-rail)" stroke-width="2.3"/>
+    <path d="M2 25h42M17 29 8 40m21-11 9 11m-23-7h16m-20 5h24" stroke="currentColor" stroke-width="2.4"/>
+  </svg>`;
+  const MOTTO = '规划地铁、改变出行、塑造城市。';
+  let menuDateTimer, lastTrainYear;
+
+  function refreshMenuDate() {
+    clearTimeout(menuDateTimer);
+    const screen = CM.ui?.screen;
+    if (!screen?.classList.contains('start')) return;
+    const wrap = screen.querySelector(':scope > .start-root .start-wrap');
+    if (!wrap) return;
+    const now = new Date(), y = now.getFullYear(), m = now.getMonth(), day = now.getDate();
+    // 用下一个本地零点，切回前台也重算。只替换装饰和寄语，保留按钮焦点和存档提醒状态。
+    const midnight = new Date(y, m, day + 1);
+    menuDateTimer = setTimeout(refreshMenuDate, midnight - now);
+    const year = m === 0 && day === 1 ? y : 0;
+    if (Number(wrap.dataset.newYear || 0) === year) return;
+    const line = wrap.querySelector('.start-line'), motto = wrap.querySelector('.start-motto');
+    if (year) {
+      wrap.dataset.newYear = year;
+      line.innerHTML = newYearRoute(year);
+      // 一次启动只发车一次，从选图、设置或游戏返回时保留到站画面。
+      if (year !== lastTrainYear && !CM.Settings.reducedMotion()) {
+        const route = line.firstElementChild;
+        route.classList.add('ny-depart');
+        route.querySelector('.ny-arrival').addEventListener('animationend', function () {
+          route.classList.remove('ny-depart');
+        }, { once: true });
+      }
+      lastTrainYear = year;
+      motto.replaceChildren(h('span', { class: 'ny-sun', html: NEW_YEAR_SUN }),
+        h('b', null, year + '，元旦快乐！'), h('span', null, '新一年的第一班地铁，等你发车。'));
+    } else {
+      delete wrap.dataset.newYear;
+      line.innerHTML = TITLE_DECO;
+      motto.textContent = MOTTO;
+    }
+  }
+  if (typeof document !== 'undefined') {
+    window.addEventListener('pageshow', refreshMenuDate);
+    window.addEventListener('focus', refreshMenuDate);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshMenuDate(); });
+  }
+
   // 本次打开只提醒一次，只有勾选「不再提醒」才写入本机设置。
   let saveNoteDismissed = false;
   function saveNote() {
@@ -130,7 +217,7 @@
     };
     const title = CM.I18n && CM.I18n.get() === 'en' ? h('h1', { class: 'start-title' }, '城市与地铁') : h('h1', { class: 'start-title' }, '城市', h('span', { class: 'yu' }, '与'), '地铁');
     const wrap = h('div', { class: 'start-wrap' },
-      h('div', { class: 'ws-brand' }, h('span', { class: 'ws-logo', 'aria-hidden': 'true' }), title), h('div', { html: TITLE_DECO }),
+      h('div', { class: 'ws-brand' }, h('span', { class: 'ws-logo', 'aria-hidden': 'true' }), title), h('div', { class: 'start-line', html: TITLE_DECO }),
       h('div', { class: 'start-menu' },
         saveNote(),
         btn('play', '开始游戏', function () { self.showMapSelect(null, 'fwd'); }, { primary: true, sub: '选择地图' }),
@@ -139,7 +226,7 @@
         btn('power', '退出', function () { self.quitGame(); })),
       CM.MAPS.tutorial ? h('button', { class: 'start-learn', onclick: function () { self.showMapSelect('tutorial'); } }, ic('help', 16), h('span', null, '第一次玩？先试试'), h('b', null, '新手教程 · 青湾'), ic('chev', 14)) : null,
       !storageOk ? h('div', { class: 'callout bad', style: { marginTop: '14px' } }, ic('error'), h('div', { class: 'ct' }, '当前浏览器禁止本地存储，进度将无法自动保存。')) : null,
-      h('div', { class: 'start-foot' }, '规划地铁、改变出行、塑造城市。', h('br'),
+      h('div', { class: 'start-foot' }, h('span', { class:'start-motto' }, MOTTO), h('br'),
         h('a', { href: 'LICENSE.txt', target: '_blank', rel: 'noopener' }, '© 2026 VinsonFung · 仅限非商业使用'), h('br'),
         h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '地图 © OpenStreetMap 贡献者 · ODbL'), ' · v' + CFG.GAME_VERSION));
     // 右上角：公告、官方社区和主题共用按钮样式；外链保留当前游戏页面。
@@ -155,6 +242,7 @@
     const toy = h('a', { class: 'corner-btn start-toy', href: 'https://www.bilibili.com/toy/city-and-metro/', target: '_blank', rel: 'noopener noreferrer' },
       ic('bilibili'), h('span', null, '打开B站toy版'), ic('external', 14, 'toy-external'));
     this.openScreen(h('div', { class: 'start-root' }, wrap, corner, toy), null, 'start' + (calm ? ' calm' : ''), tr || null);
+    refreshMenuDate();
     this.renderThemeBtns();
   };
 
@@ -326,7 +414,7 @@
           h('div', { class: 'ms2-tagline' }, mp.tagline || mp.sub),
           h('div', { class: 'msel-chips' }, levelEl(mp.difficulty || 2), (mp.tags || []).map(function (t) { return h('span', { class: 'tag glass-tag' }, t); }))),
         h('div', { class: 'ms2-facts' }, fl.map(function (f) { return h('div', null, h('span', null, f[0]), h('b', { title: f[1] }, f[1])); })));
-      const feats = h('div', { class: 'ms2-feats' }, (CM.Traits.cards(mp).concat(mp.features || []).slice(0, 4)).map(function (f, k) {
+      const feats = h('div', { class: 'ms2-feats' }, CM.SpecialTransit.features(mp).slice(0, 4).map(function (f, k) {
         return h('div', { class: 'ms2-feat', style: { animationDelay: (0.04 * k) + 's' } }, h('span', { class: 'badge ' + ['b-blue', 'b-teal', 'b-orange', 'b-violet'][k % 4] }, ic(f[0], 15)), h('div', null, h('b', null, f[1]), h('small', null, f[2])));
       }));
       // 大事年表：开局 + 关键历史节点，按历史阶段（与游戏内阶段同色）分组；没有大事的阶段补一个「阶段开始」节点
@@ -345,7 +433,7 @@
       });
       // 开始方式：经营挑战（主按钮）、自由建造（弹出选项）、继续、读取存档
       const acts = h('div', { class: 'ms2-acts' });
-      if (mp.tutorial) acts.appendChild(modeBtn('free', 'play', 'b-teal', '开始教程', '主线 15 步、约 15 分钟：规划、管理与经营（不限资金）', true));
+      if (mp.tutorial) acts.appendChild(modeBtn('free', 'play', 'b-teal', '开始教程', '五章十二步 · 八节选修 · 不限资金', true));
       else {
         const ch = modeBtn('challenge', 'trophy', 'b-gold', '经营挑战', '初始资金 ' + U.fmtMoney(mp.cfg.economy.startFunds, undefined, mp.cfg.money), true);
         ch.dataset.tip = '新游戏 · 拨款随城市经济变化'; acts.appendChild(ch);
@@ -359,7 +447,7 @@
       return h('div', { class: 'ms2-sheet' },
         h('div', { class: 'ms2-scroll' }, poster,
           h('div', { class: 'ms2-body' },
-          h('div', { class: 'ms2-col' }, h('div', { class: 'ms2-h' }, ic('info', 14), '城市概况'), h('p', { class: 'ms2-intro' }, mp.intro || mp.desc), h('div', { class: 'ms2-h' }, ic('sparkle', 14), '地图特色'), feats),
+          h('div', { class: 'ms2-col' }, CM.SpecialTransit.preview(mp), h('div', { class: 'ms2-h' }, ic('info', 14), '城市概况'), h('p', { class: 'ms2-intro' }, mp.intro || mp.desc), h('div', { class: 'ms2-h' }, ic('sparkle', 14), '地图特色'), feats),
           h('div', { class: 'ms2-col ms2-tlcol' }, h('div', { class: 'ms2-h' }, ic('calYear', 14), '大事年表'), tl))),
         h('div', { class: 'ms2-actbar' }, h('div', { class: 'ms2-acth' }, h('b', null, mp.tutorial ? '开始教程' : '开始规划 ' + (mp.name || '')), h('span', { class: 'tiny muted' }, ic('save', 12), progress)), acts));
     };
@@ -412,14 +500,26 @@
     const self = this, g = this.g(), D = CM.DATA, B = D.briefing, mp = CM.curMap();
     if (!g || !B) { if (after) after(); return; }
     const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-    const done = function () { self.closeScreen(); if (after) after(); };
+    const done = function (openPlan) {
+      // 点击或按 Esc 后立即卸下简报，光圈只处理城市背景。
+      if (card.parentNode !== self.screen) return;
+      card.remove();
+      self.screen.classList.remove('brief-screen');
+      self.screenEsc = null;
+      const finish = function () {
+        if (after) after();
+        if (openPlan === true) self.openPage('tasks', 'plan', { root: true });
+      };
+      if (after && CM.Trans) CM.Trans.enterCity(self, finish);
+      else { self.closeScreen(); finish(); }
+    };
     const city = g.city, tot = city.totals();
     let open = 0, regs = 0; for (let k = 0; k < city.regions.length; k++) { if (city.regions[k].scenic) continue; regs++; if (city.regionOpen[k]) open++; }
     // 自由建造自定义起始年份：标题用起始年份，开局交通格局（描述地图原始开局年份）换成当时所处发展阶段的背景
     const y0 = g.startYear || CFG.START.y, late = y0 > CFG.START.y, era = late && CM.Eras ? CM.Eras.current(y0) : null;
     const hero = h('div', { class: 'brief-hero' }, CM.thumbInto(h('img', { alt: '' }), mp.id, theme),
       h('div', { class: 'brief-hero-tx' }, h('div', { class: 'msel-kicker' }, h('span', null, '开局简报'), h('i'), h('span', null, y0 + ' 年 1 月')), h('h2', null, (D.city || mp.name) + ' · ' + y0), h('div', { class: 'msel-tagline' }, mp.tagline || '')));
-    const parts = [hero];
+    const parts = [hero, CM.SpecialTransit.preview(mp, g.clock.y)];
     // 开局接管既有地铁（东京银座线、北京 1 号线与环线）：有开局线路的地图都显示；多条线时左侧色条按线路分段
     if (g.mapInit && g.mapInit.metro) {
       const n = CM.Milestones ? CM.Milestones.netInfo(g) : null, Ls = Object.values(g.net.lines), cols = Ls.map(function (l) { return CM.Accessibility.line(l); });
@@ -458,14 +558,14 @@
       g.macro && CM.Macro ? (function () { const mv = CM.Macro.view(g); return h('div', { 'data-tip': '地图范围的经济规模（估算），每年 1 月结算上一年' }, h('span', null, '城市经济'), h('b', null, (mv.last ? mv.last.y + ' 年 ' + UI.fmtBig(mv.last.nom) : '约 ' + UI.fmtBig(mv.fc.nom)) + ' · ' + mv.env.label)); })() : null));
     const tasks = CM.DevelopmentUI.briefing(g);
     if (tasks.length) {
-      parts.push(h('div', { class: 'msel-sec' }, ic('tasks', 15), atStart ? '城市故事' : '城市发展'));
+      parts.push(h('div', { class: 'msel-sec' }, ic('tasks', 15), atStart && tasks.every(t => t.kind === 'story') ? '城市故事' : '城市发展'));
       parts.push(h('div', { class: 'brief-tasks' }, tasks.map(function (t) { return h('div', null, ic('flag', 14), h('b', null, t.title), t.deadline ? h('span', null, '截止 ' + t.deadline[0] + '年' + t.deadline[1] + '月') : null); })));
     }
     const card = h('div', { class: 'card brief' },
       h('div', { class: 'brief-scroll' }, parts),
       h('div', { class: 'brief-acts' },
         h('span', { class: 'tiny muted grow' }, '游戏已暂停。之后可在日期面板或菜单中再次查看简报。'),
-        h('button', { class: 'btn', onclick: function () { done(); self.openPage('tasks', 'plan', { root: true }); } }, ic('tasks'), '城市发展'),
+        h('button', { class: 'btn', onclick: function () { done(true); } }, ic('tasks'), '城市发展'),
         h('button', { class: 'btn primary', onclick: done }, '开始规划', ic('arrowR'))));
     this.openScreen(card, done, 'brief-screen');
   };

@@ -5,7 +5,7 @@
   --map-w:100vw; --map-h:100dvh; --map-ceiling:78px; --map-nav:82px;
   --map-floor:82px; --map-space:calc(100dvh - 162px);
 }
-:root.map-shell :is(#mapPopup,#mapAim)[hidden], :root.map-shell:not(.map-compact) .map-speed,
+:root.map-shell :is(#mapPopup,#mapAim,#mapBuildName)[hidden], :root.map-shell:not(.map-compact) .map-speed,
 :root.map-shell:not(.map-compact) .map-grip,
 :root.map-shell #dock > .dock-sep:first-child, :root.map-shell .br-dock.hidden { display:none !important; }
 :root.map-shell #toolbar {
@@ -70,7 +70,7 @@
   color:var(--accent); background:var(--accent-soft);
 }
 #mapActions > .map-repeat:not([aria-pressed=true]) .ico { visibility:hidden; }
-:root.map-shell #mapActions > .map-place { display:none; }
+:root.map-shell #mapActions > :is(.map-place,.map-line-place) { display:none; }
 :root.map-shell #mapActions > [data-act="build.finish"] { background:var(--accent); color:white; }
 .map-caption { color:var(--muted); line-height:1.3; padding:0 6px; }
 :root.map-shell[data-map-tool=demolish] .map-caption { color:var(--bad); }
@@ -97,20 +97,32 @@
 #mapPopup .map-popup-grid button .ico { width:18px; height:18px; color:var(--accent); }
 :root.map-shell #mapPopup .map-popup-grid button:is(.on,:hover) { background:var(--accent-soft); color:var(--accent); }
 :root.map-shell #mapPopup[data-page=speed] { top:var(--map-ceiling); bottom:auto; }
-#mapPopup[data-page=speed] .map-popup-grid { padding-top:8px; }
-#mapPopup[data-page=speed] .map-popup-grid > button:nth-child(-n+4) { font-size:16px; }
+#mapPopup[data-page=speed] .map-popup-grid { padding-top:8px; grid-template-columns:repeat(12,minmax(0,1fr)); }
+#mapPopup[data-page=speed] .map-popup-grid > button { grid-column:span 4; }
+#mapPopup[data-page=speed] .map-popup-grid > button:nth-child(-n+4) { grid-column:span 3; font-size:16px; }
 :root.map-shell #mapPopup .map-close { min-width:44px; min-height:40px; }
+:root.map-shell #mapBuildName {
+  position:fixed; z-index:6; transform:translateX(-50%); pointer-events:none;
+  width:max-content; max-width:min(236px,calc(var(--map-w) - 32px)); box-sizing:border-box;
+  padding:4px 10px; border-radius:10px; background:rgba(31,42,58,.92); color:#fff;
+  border:1px solid #ffffff40; box-shadow:0 2px 6px #17263d35;
+  font-size:13px; line-height:18px; font-weight:600; text-align:center;
+  white-space:normal; overflow-wrap:anywhere; overflow:hidden;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+}
+:root.map-shell #mapBuildName.bad { background:rgba(175,48,54,.95); }
 :root.map-shell #mapAim {
   pointer-events:none; z-index:6; position:fixed; transform:translate(-50%,-50%);
   width:30px; height:30px; border-radius:50%; border:2px solid var(--accent);
   box-shadow:0 0 0 2px white, inset 0 0 0 2px white, 0 2px 6px #17263d50;
 }
+#mapAim.map-aim-direct { visibility:hidden; }
 #mapAim i { position:absolute; inset:9px; background:var(--accent); border:2px solid white; border-radius:50%; }
 #mapAim::before, #mapAim::after { position:absolute; content:""; background:var(--accent); border-radius:4px; }
 #mapAim::before { top:12px; left:-8px; width:8px; height:2px; box-shadow:34px 0 var(--accent); }
 #mapAim::after { top:-8px; left:12px; width:2px; height:8px; box-shadow:0 34px var(--accent); }
-:root.map-shell :is(body.following,body.cinema) :is(#mapPopup,#mapAim),
-:root.map-shell:is(.cm-layers-open,.cm-legend-expanded) :is(#mapAim,#newsHost,#objBar) { display:none; }
+:root.map-shell :is(body.following,body.cinema) :is(#mapPopup,#mapAim,#mapBuildName),
+:root.map-shell:is(.cm-layers-open,.cm-legend-expanded) :is(#mapAim,#mapBuildName,#newsHost,#objBar) { display:none; }
 /* 手机主界面。用可用宽高排布，不依赖固定的状态栏高度。 */
 :root.map-compact #app :is(#hudTop,#toolbar,#buildStack,#dock,.br-dock,#rightPanel) { zoom:1; }
 :root.map-compact #app #hudTop {
@@ -177,6 +189,8 @@
 }
 :root.map-compact #app #toolbar > .tbtn { width:100%; height:49px; border-radius:14px; padding:0; gap:3px; }
 :root.map-compact #app #toolbar > .tbtn .lb { font-size:11px; }
+/* 减弱动态效果的全局过渡也不能延迟工具切换后的触控位置。 */
+:root.map-compact #app :is(#dock,.br-dock,#scaleBar) { transition-property:opacity; }
 :root.map-compact #app #dock:not(.hidden), :root.map-compact #app .br-dock:not(.hidden) {
   left:calc(var(--map-x) + 7px); bottom:var(--map-floor); top:auto; right:auto; flex-direction:column;
   max-width:none; max-height:none; width:46px; padding:2px; gap:0; border-radius:15px;
@@ -219,7 +233,7 @@
 :root.map-compact #app :is(#dock.hidden,.pausechip), :root.map-compact:is(.cm-layers-open,.cm-legend-expanded,.map-popover,.map-options) #app :is(.br-dock,#scaleBar),
 :root.map-compact:is(.cm-map-detail,.map-short.map-working) #app #scaleBar,
 :root.map-compact:is(.cm-map-detail,.map-working,.map-draft,.map-popover,.map-short) #app #newsHost,
-:root.map-compact:is(.map-working,.cm-map-detail,.map-popover) #objBar { display:none !important; }
+:root.map-compact:is(.map-working,.map-popover,.panel-editing) #objBar { display:none !important; }
 :root.map-shell.map-compact #app #buildStack.hud:is(#buildStack) {
   bottom:var(--map-nav); width:min(560px,calc(var(--map-w) - 12px)); max-width:none;
   left:calc(var(--map-x) + var(--map-w) / 2); transform:translateX(-50%); right:auto;
@@ -241,13 +255,18 @@
 :root.map-compact #app #mapActions { justify-content:space-evenly; }
 :root.map-compact #app #mapActions > button { min-width:42px; height:42px; padding:1px 7px; flex-shrink:0; }
 :root.map-compact #app #mapActions > .map-settings { flex-direction:column; gap:2px; font-size:10px; }
+:root.map-compact #app #mapActions > .map-line-place {
+  display:flex; flex:1 1 auto; background:var(--grad); color:white; padding-inline:6px;
+}
+:root.map-compact #app #mapActions > .map-line-place:disabled { opacity:.55; }
+:root.map-compact:not(.map-options) #app #mapActions > .map-line-place ~ .map-caption { display:none; }
 :root.map-compact #app #mapActions > .map-place {
   display:flex; flex-direction:column; padding:0 8px; flex:1 1 auto;
   gap:0; color:white; background:var(--grad); line-height:1.3; overflow:hidden;
 }
 :root.map-compact #app #mapActions > .map-place .ico { display:none; }
 :root.map-compact #app #mapActions > .map-place small { font-size:10px; }
-:root.map-compact.map-options #app #mapActions > .map-place { display:none; }
+:root.map-compact.map-options #app #mapActions > :is(.map-place,.map-line-place) { display:none; }
 :root.map-compact #app #mapActions .map-caption { flex:1; text-align:center; }
 :root.map-compact #app #buildStack #draftbar {
   width:100%; display:flex; flex-flow:row nowrap; align-items:center; justify-content:center; min-width:0; gap:2px;
@@ -332,6 +351,25 @@
 :root.map-compact.map-short.map-draft #app #buildStack #mapActions > button { min-width:38px; padding-inline:4px; }
 :root.map-compact #app #buildStack #draftbar .db-main .cost { max-width:100%; }
 :root.map-compact #app #buildStack #draftbar .cfbadge { max-width:64px; white-space:normal; line-height:1.1; overflow-wrap:anywhere; }
+
+/* 短横屏详情区和建设按钮并排，草案费用展开或旋屏时始终保留滚动空间。 */
+:root.map-shell.map-side-detail:not(.panel-editing) #app #rightPanel[data-stage="1"] {
+  width:min(384px,calc(var(--map-w) * .53)); top:var(--map-ceiling); bottom:calc(var(--map-b) + 5px);
+  height:auto; max-height:none;
+}
+:root.map-shell.map-side-detail:not(.panel-editing) #app #toolbar,
+:root.map-shell.map-side-detail:not(.panel-editing) #app #buildStack.hud:is(#buildStack) {
+  left:calc(var(--map-x) + 6px); transform:none; width:min(420px,calc(var(--map-w) * .47 - 18px));
+}
+/* 并排详情把工具栏压到半屏，英文改用按钮自带的短标签，读屏仍用完整名称。 */
+:root.map-side-detail:lang(en):not(.panel-editing) #app #toolbar > .tbtn .lb { display:none; }
+:root.map-side-detail:lang(en):not(.panel-editing) #app #toolbar > .tbtn .tb-short { display:block; font-size:11px; }
+:root.map-side-detail #app #buildStack #draftbar { justify-content:safe center; }
+:root.map-shell.map-side-detail #app #rightPanel[data-stage="1"] .p-body {
+  flex:1 1 0; height:0; overflow:auto; min-height:0; scroll-padding-block:5px;
+}
+/* 顶栏和工具栏用于测量可用高度，进场时保持它们的命中位置稳定。 */
+:root.map-shell body.hud-enter :is(#hudTop,#toolbar) { animation-name:hudFade; }
 
 /* 按钮反馈只改变按钮内部，图标和色块运动时不缩小点击区域。 */
 :root.map-shell .press-anchor { position:relative; }
@@ -422,3 +460,36 @@
   :root.map-shell #app :is(#toolbar,#hudTop,#dock,#layerPanel,#mapPopup,#mapActions,#draftbar,.br-dock) button > .ico { scale:1 !important; translate:none !important; rotate:none !important; }
   :root.map-shell #app #toolbar > .tbtn.on .ico { animation:none !important; }
 }
+
+/* 建设面板与区段快捷操作共用层位，窄屏换行并保留完整触控目标。 */
+:root.map-shell #toolopts .to-template {min-width:0;max-width:100%;flex-wrap:wrap;justify-content:center}
+:root.map-shell #toolopts .to-template .tpl-picker {min-width:0;max-width:min(182px,100%);font-size:12px}
+:root.map-shell #toolopts .to-template .btn {min-height:32px;gap:4px}
+:root.map-shell #toolopts .tpl-details {display:flex;flex-wrap:wrap;justify-content:center;gap:3px 9px;max-width:100%;font-size:12px;font-weight:600;line-height:1.35;color:var(--text)}
+:root.map-shell #toolopts .tpl-details span {min-width:0;overflow-wrap:anywhere}
+:root.map-shell #toolopts .to-template .tpl-pin {white-space:nowrap}
+#toolopts .rail-floors,.rail-level .rail-floors {max-width:100%;min-width:0;flex-wrap:wrap}
+#toolopts .rail-floors button,.rail-level .rail-floors button {min-width:34px;min-height:32px;padding-inline:8px}
+.rail-level {margin-block:8px}
+.rail-level label {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rail-level .tiny {margin-top:4px;line-height:1.35;overflow-wrap:anywhere}
+.rail-level .rail-floors {display:flex;width:100%;align-self:stretch}
+.rail-level .rail-floors button[data-floor="0"] {min-width:fit-content;white-space:nowrap}
+.rail-level .rail-floors button {flex:1 0 auto;white-space:nowrap;justify-content:center;text-align:center}
+:root.map-compact #app #buildStack #toolopts .to-template {flex:0 1 auto}
+:root.map-compact #app #buildStack #toolopts .to-template .tpl-picker {min-width:76px;max-width:138px;min-height:38px;flex:1 1 82px}
+:root.map-compact #app #buildStack #toolopts .to-template .tpl-details {flex:1 1 100%;gap:3px 8px}
+:root.map-compact #app #buildStack #toolopts .rail-floors button,:root.map-compact .rail-level .rail-floors button {min-width:36px;min-height:38px;padding-inline:6px}
+:root.map-compact .dd-pop.tpl-menu .dd-o {min-height:40px}
+
+/* 有冲突时优先保留费用和冲突入口，避免英文长按钮把两端挤到屏外。 */
+:root.map-compact[data-language="en"] #app #buildStack #draftbar:has(.cfbadge) .btn.primary :is(.full-label,.tb-short) {display:none}
+:root.map-compact[data-language="en"] #app #buildStack #draftbar:has(.cfbadge) .btn.primary .ico {display:block}
+:root.map-compact #app #buildStack #draftbar {justify-content:safe center}
+:root.map-compact:is(.map-short,.map-narrow) #app #buildStack #draftbar > :is(.iconbtn,.btn) {min-width:36px;padding-inline:4px}
+:root.map-compact:is(.map-short,.map-narrow) #app #buildStack #draftbar .cfbadge {max-width:48px}
+
+#draftbar .cfbadge .db-count {display:none}
+:root.map-compact[data-language="en"] #app #buildStack #draftbar .cfbadge .db-full {display:none}
+:root.map-compact[data-language="en"] #app #buildStack #draftbar .cfbadge :is(.db-count,.ico) {display:inline-flex}
+:root.map-compact[data-language="en"] #app #buildStack #draftbar .cfbadge {min-width:40px;gap:3px}

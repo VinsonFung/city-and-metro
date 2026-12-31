@@ -1,7 +1,7 @@
 'use strict';
 // v4.2 街坊与建筑。主视图和后台位图使用同一套地块与材质规则，不改动城市的开发数据。
 (function (CM) {
-  const U = CM.U, LU = CM.LU;
+  const U = CM.U;
   // 岸线按相邻的 4 格分桶。小河常小于模拟水网的一个像素，不能仅用格心判断。
   // 只保存坐标，既不引用旧城市，也不把大量折线逐栋遍历。
   const coasts = new WeakMap();

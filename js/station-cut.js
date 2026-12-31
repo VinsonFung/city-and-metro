@@ -65,16 +65,20 @@
   // 站口位于地表。其连廊穿入土层，不能把地面开口一直延伸到所有站口。
   function cut(state){
     if(!state.city||state.level===0)return null;
-    const p=state.layout,parts=[],D=CM.StationDesign;
+    const p=state.layout,parts=[],D=CM.StationDesign,spacing=state.spacing||gap;
     let bottom=0;
     const footprint=(q,f,length,width,offset=0,ends=[])=>{
       if(f>=0||state.level!=null&&f!==state.level)return;
-      bottom=Math.min(bottom,f*gap-4.8);
+      bottom=Math.min(bottom,f*spacing-4.8);
       const a=q.angle||0,c=Math.cos(a),s=Math.sin(a),m=3-f*gap*1.04,points=[];
+      // 仅沿观察方向给下层留出视线。地面保持原高程，近侧剪去的区域随相机转动。
+      const shift=-f*(spacing-gap)*1.36;
+      if(shift>0)for(const v of ends.slice())ends.push([v[0]+Math.sin(state.yaw)*shift,v[1]+Math.cos(state.yaw)*shift]);
       for(const d of [-1,1])for(const e of [-1,1]){
         const u=d*length+offset,v=e*width;
         ends.push([q.x+u*c-v*s,q.y+u*s+v*c]);
       }
+      if(shift>0)for(const v of ends.slice(-4))ends.push([v[0]+Math.sin(state.yaw)*shift,v[1]+Math.cos(state.yaw)*shift]);
       for(const [x,y] of ends){
         for(let j=0;j<12;j++){
           const t=j*Math.PI/6;
@@ -86,13 +90,15 @@
         l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)});
     };
     for(const q of p.platforms){
-      const ly=state.shape(q),extra=D.trackLength(q),both=q.track==='passing';
+      if(D.coHost(p,q)!==q)continue;
+      const reserve=D.reserveLength(q),ly=state.shape(q),extra=D.trackLength(q)||reserve,both=q.track==='passing'||!!reserve;
       const ends=[];
-      for(const path of state.paths)if(path.lid===q.lid){
+      for(const path of state.paths)if(p.platforms[path.i]===q){
         const v=path.nodes[Math.min(7,path.nodes.length-1)];
         for(const sd of [-1,1])ends.push([v.x+sd*v.nx*(v.off+3),v.y+sd*v.ny*(v.off+3)]);
       }
-      footprint(q,q.floor,ly.half+(both?extra:extra*.5)+3,ly.out+2.6,both?0:extra*.5*(q.end===-1?-1:1),ends);
+      for(const floor of D.platformFloors(q))
+        footprint(q,floor,ly.half+(both?extra:extra*.5)+3,ly.out+2.6,both?0:extra*.5*(q.end===-1?-1:1),ends.slice());
     }
     footprint({x:0,y:0,angle:p.platforms[0].angle},p.hall,{S:22,M:32,L:44,XL:56}[p.size]||32,13);
     function clearance(x,y){
@@ -143,7 +149,7 @@
         }
         frame.holes.push(face);
         const floor=new T.MeshLambertMaterial({color:0xffffff,side:T.DoubleSide});
-        const v=dark?.29:.49;floor.color.setRGB(v*.86,v*.93,v);
+        const v=dark?.37:.94;floor.color.setRGB(v*.83,v*.92,v);
         parts.push(add(new T.ShapeGeometry(face),floor,pit.bottom));
       }
     }
@@ -156,20 +162,12 @@
     const {bottom,edges}=pit;
     for(const q of edges){
       const band=(z,h,r,c)=>scene.box(q,0,0,z,q.len/2+.09,r,h,c,null,0);
-      band(bottom,-bottom,.28,'#997e6b');
-      band(-1.1,1.16,.49,'#566978');
-      band(-2.6,1.5,.34,'#c6ac8b');
-      band(-4.4,1.8,.31,'#b89a7a');
-      band(-6,.64,.35,'#816c5e');
-      band(-9.8,3.8,.32,'#ab8d73');
-      band(bottom,-bottom-10,.31,'#776d69');
-      for(let i=-10;i>bottom;i-=5)band(i,.34,.4,'#bdab93');
-      band(bottom,1,.68,'#47566a');
-      // 支护桩、地表压顶与反光条。
-      for(let j=-q.len/2;j<q.len/2-.5;j+=9){
-        scene.box(q,j,0,bottom,.24,.72,-bottom-.2,'#78818a',null,0);
-        scene.box(q,j,0,.06,1,.49,.08,'#e3b567',null,0);
-      }
+      const dark=document.documentElement.dataset.theme==='dark';
+      band(bottom,-bottom,.24,dark?'#627691':'#bfd1df');
+      band(-.68,.74,.41,dark?'#9aafc6':'#829db5');
+      band(-1.46,.78,.36,dark?'#758da9':'#f0f6fa');
+      band(bottom,1,.45,dark?'#455d76':'#94b1c7');
+      for(let i=-gap;i>bottom;i-=gap)band(i,.22,.32,dark?'#8095ae':'#d6e3ee');
     }
     for(const e of layout.exits){
       if(!pit.inside(e.x,e.y,4))continue;
@@ -196,13 +194,14 @@
       }
       if(color){ctx.fillStyle=color;ctx.fill();}
     };
-    path(0,'#6d6866');ctx.save();ctx.clip();path(pit.bottom,'#5c6670');
+    const dark=document.documentElement.dataset.theme==='dark';
+    path(0,dark?'#41566e':'#b8cbd9');ctx.save();ctx.clip();path(pit.bottom,dark?'#35495d':'#d6e2ec');
     for(const [j,b] of [[0,-1.2],[-1.2,-4.5],[-4.5,-9.8],[-9.8,pit.bottom]]){
       for(const {a:u,b:v} of pit.edges){
         const p=project(...u,j),q=project(...v,j);
         if(q[0]<=p[0])continue;
         ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.lineTo(...project(...v,b));ctx.lineTo(...project(...u,b));ctx.closePath();
-        ctx.fillStyle=j===0?'#495865':j>-4?'#b99c7e':j>-9?'#947968':'#766866';ctx.fill();
+        ctx.fillStyle=dark?j===0?'#8aabc1':'#486078':j===0?'#8caac0':j>-4?'#e9f2f6':j>-9?'#ccdde8':'#bdcfdf';ctx.fill();
       }
     }
     ctx.restore();path(0);ctx.strokeStyle='#536572';ctx.lineWidth=1;ctx.stroke();

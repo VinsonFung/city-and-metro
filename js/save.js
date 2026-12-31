@@ -60,7 +60,8 @@
         try {
           tx = d.transaction('slots', mode);
           tx.oncomplete = function () { finish(); };
-          tx.onerror = tx.onabort = function () { finish(tx.error || new Error('IndexedDB 事务中止')); };
+          // 请求错误会先冒泡到事务，等到 abort 才能从 tx.error 取得具体原因。
+          tx.onerror = tx.onabort = function (event) { finish(tx.error || event?.target?.error || new Error('IndexedDB 事务中止')); };
           const request = fn(tx.objectStore('slots'));
           request.onsuccess = function () { result = request.result; };
         } catch (e) {
@@ -111,6 +112,21 @@
     }
   }
 
+  function quotaError(e) { return e?.name === 'QuotaExceededError' || e?.code === 22 || e?.code === 1014; }
+
+  // 存档和导入额度不足时仅舍弃可重建的交通快照，迁移备份仍须逐字保留。
+  function trimOnQuota(env, error, state) {
+    if (!quotaError(error)) throw error;
+    state = state || JSON.parse(env.body);
+    const partner = state.twin?.state;
+    if (!state.trafficWarm && !partner?.trafficWarm) throw error;
+    if (partner) delete partner.trafficWarm;
+    delete state.trafficWarm;
+    env.body = JSON.stringify(state);
+    env.checksum = U.fnv(env.body);
+    return JSON.stringify(env);
+  }
+
   function emptyIndex() { return { games: {}, slots: {} }; }
   function readIndex(strict) {
     try {
@@ -125,12 +141,19 @@
   function writeIndex(idx) { localStorage.setItem(IDX, JSON.stringify(idx)); }
   function errMsg(e) {
     if (!e) return '未知错误';
-    if (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014) return '浏览器本地存储空间不足（可删除旧存档或导出备份后清理）';
+    if (quotaError(e)) return '浏览器本地存储空间不足（可删除旧存档或导出备份后清理）';
     if (e.name === 'SecurityError') return '浏览器禁止本地存储（隐私模式或站点数据被阻止）';
     return e.message || String(e);
   }
 
   const Save = {};
+  // 只复用经逐项核对的旧档。模型、当前指纹、线网或数组校验不通过时重新计算。
+  // 仅作用于随存档保存的状态，数据库缓存继续使用当前版本的独立键。
+  Save.compatibleTraffic = stamp => CM.CFG.TRAFFIC_MODEL === 11 &&
+    CM.SIM_STAMP === '170e7e7b371efefa918fb396b944f9003e9f4490e148724ee6ab0977ecf60d63' &&
+    (stamp === '55913a25dae48fa0223daec2c69e7be9506689ac117474361c6826637156e62c' ||
+     stamp === '31e51e4059697a726bf0b8c97e1564bf12a12dd3e0328a0ef3c6af9c682019a6' ||
+     stamp === 'a3fc22da269752114970d3f3ce5defba43daba9019d85dcb94100edeac785857');
   let writeTail = Promise.resolve(), writeSeq = 0, lastSavedAt = 0;
   // 只跟踪仍在排队的保存，操作完成即释放；删除 / 改名先于数据写入开始时同样有效。
   const pendingWrites = new Set();
@@ -179,7 +202,6 @@
       const map = saveMap(state);
       supportedMapVersion(state, map);
       validateCityDimensions(state, map);
-      if (!Number.isFinite(state.econ.funds)) throw new Error('存档账户余额无效');
       if (missingLedgerDate(state.econ)) throw new Error('存档当月账本日期不完整');
     }
     const body = JSON.stringify(payload);
@@ -218,14 +240,7 @@
         date: snap.date, savedAt: env.savedAt, size: str.length, mode: snap.mode, name: snap.name, map: snap.map, stations: snap.stations, funds: snap.funds };
       // 写入串行化，使额度、轮换和覆盖均依据上一次已提交的索引；失败不覆盖旧数据。
       return putVerified(key, str).catch(function (e) {
-        // 容量紧张时优先保住游戏进度，仅移除可重新计算的交通状态。
-        if (e.name !== 'QuotaExceededError' && e.code !== 22 && e.code !== 1014) throw e;
-        const state = JSON.parse(env.body);
-        if (!state.trafficWarm) throw e;
-        delete state.trafficWarm;
-        env.body = JSON.stringify(state);
-        env.checksum = U.fnv(env.body);
-        str = JSON.stringify(env);
+        str = trimOnQuota(env, e);
         meta.size = str.length;
         if (trafficSnapshot) { cache.discard(trafficSnapshot); trafficSnapshot = null; }
         return putVerified(key, str);
@@ -298,6 +313,7 @@
     const clock = payload.clock;
     if (!record(clock) || !validDate(clock.y, clock.m, clock.d) ||
         (clock.minute != null && (!Number.isFinite(clock.minute) || clock.minute < 0 || clock.minute > 1440))) throw new Error('存档日期无效');
+    if (!Number.isFinite(payload.econ.funds)) throw new Error('存档账户余额无效');
     const cur = payload.econ.cur;
     if (cur != null && (!record(cur) || (cur.y != null && !Number.isSafeInteger(cur.y)) ||
         (cur.m != null && (!Number.isSafeInteger(cur.m) || cur.m < 1 || cur.m > 12)))) throw new Error('存档当月账本日期无效');
@@ -578,10 +594,13 @@
       if (idx.games[gameId]) { gameId = U.uid('g'); name = name + '（导入）'; p.meta.gameId = gameId; p.meta.name = name; }
       const body = JSON.stringify(p);
       const env = { format: CFG.SAVE_FORMAT, version: CFG.SAVE_VERSION, gameVersion: CFG.GAME_VERSION, savedAt: savedAt(), checksum: U.fnv(body), body: body };
-      const str = JSON.stringify(env);
+      let str = JSON.stringify(env);
       const slotId = gameId + '.m' + uniqueWriteId();
       const key = P + 'slot.' + slotId + '.' + uniqueWriteId();
-      return putVerified(key, str).then(function (where) {
+      return putVerified(key, str).catch(function (e) {
+        str = trimOnQuota(env, e, p);
+        return putVerified(key, str);
+      }).then(function (where) {
         let idx2; try { idx2 = readIndex(true); } catch (e) { store.del(key, where); throw e; }
         // 写入正文期间另一个窗口可能已导入相同进度。不能把两个不同的副本合并到同一索引。
         if (idx2.games[gameId] || idx2.slots[slotId]) {

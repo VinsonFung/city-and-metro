@@ -642,8 +642,8 @@
     let km = 0, nst = 0, fee = 0;
     for (const id in net.segments) {
       const s = net.segments[id]; if (types.indexOf(s.type) < 0) continue;
-      const k = M.trackKey(s); if (seen.has(k)) continue; seen.add(k);
-      const gm = M.segGeom(net, s, g.city), pts = gm.pts || []; if (!gm.lenM) continue;
+      const cs = g.compiled?.segs?.get(id), k = cs?.coHost || id; if (seen.has(k)) continue; seen.add(k);
+      const gm = cs?.g || M.segGeom(net, s, g.city), pts = cs?.railG?.pts || gm.pts || []; if (!gm.lenM) continue;
       let length = 0;
       for (let i = 1; i < pts.length; i++) length += damagedLength(d.area, pts[i - 1], pts[i]);
       if (!length) continue;

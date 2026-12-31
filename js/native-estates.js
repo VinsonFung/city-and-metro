@@ -276,7 +276,7 @@
     }
   }
 
-  function structures(site,plot,T,dark) {
+  function structures(site,plot,T,dark,externalMain=false) {
     const f=site.feature,{style,wings}=f.site;
     const [l,t,r,b]=f.bounds;
     const data=batch(T,(l+r)/2,(t+b)/2,true);
@@ -287,11 +287,11 @@
     }
 
     if (plot && site.station) {
-      api.Rail.terminal(data,plot,site.station);
+      if (!externalMain) api.Rail.terminal(data,plot,site.station);
       if(site.station.platform) api.Rail.platformRows(data,site);
     }
-    else if (plot && api.Architecture?.supports(site)) api.Architecture.build(data,plot,site);
-    else if (plot && special.has(style)) {
+    else if (plot && !externalMain && api.Architecture?.supports(site)) api.Architecture.build(data,plot,site);
+    else if (plot && !externalMain && special.has(style)) {
       const {x,y,w,d,angle,top}=plot;
       const type={clock:1,academy:2,botanic:2,college:3,arcade:9,market:9,halls:6,clinic:8}[style];
       wing(data,[x,y,w,d,angle*180/Math.PI,top,type],style);

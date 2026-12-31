@@ -8,12 +8,10 @@
   const T = window.THREE; if (!T) return;
   const U = CM.U, CFG = CM.CFG;
   const CYCLE = 56, LAND = 23, TAKE = 25;   // 每条跑道一个循环（游戏推进时的画面秒数）：降落（含滑行到机位）、间隔、起飞（含从机位滑出）
-  let glowTex = null;
   const softGlow = function () {
-    if (glowTex) return glowTex;
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = gr; x.fillRect(0, 0, 64, 64); glowTex = new T.CanvasTexture(c); glowTex.colorSpace = T.NoColorSpace; return glowTex;
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const glowTex = new T.CanvasTexture(c); glowTex.colorSpace = T.NoColorSpace; return glowTex;
   };
   // 飞机网格（夸大约 1.8 倍以便城市尺度下看得见）：机身、机翼、平尾、垂尾与发动机；x 向前，横向 z，竖向按楼宇的高度夸张（与城市模型同比例）
   const planeGeo = function () {
@@ -145,7 +143,7 @@
   };
   Flights3D.prototype.update = function (R, info) {
     const g = R.game; if (!g || !g.city) return;
-    if (this.city !== g.city) { this.city = g.city; this.key = ''; }
+    if (this.city !== g.city) { this.city = g.city; this.key = null; this._chk = null; }
     if (!this._chk || R.frame - this._chk > 120) { this._chk = R.frame; this.sync(g, R); }   // 跑道约每两秒核对一次（开通、关闭机场）
     const on = (info.under || 0) < 0.5 && R.tEase > 0.5 && this.planes.length && R.agentsOn !== false;
     this.group.visible = !!on; if (!on) return;
@@ -178,7 +176,7 @@
   };
   Flights3D.prototype.dispose = function () {
     for (const p of this.planes) { p.lights.geometry.dispose(); p.mat.dispose(); }
-    this.pg.geo.dispose(); this.mat.dispose(); this.lmat.dispose(); this.group.removeFromParent();
+    this.pg.geo.dispose(); this.mat.dispose(); this.lmat.map.dispose(); this.lmat.dispose(); this.group.removeFromParent();
   };
   CM.Flights3D = Flights3D;
 })(window.CM);

@@ -10,14 +10,14 @@ for(const[,src]of(await readFile(new URL('index.html',root),'utf8')).matchAll(/<
 const C=c.CM,M=C.Metro,copy=x=>JSON.parse(JSON.stringify(x));
 C.UI=function(){};for(const src of ['settings','corp','fleet','screens'])await load('js/'+src+'.js');
 const F=C.Fleet;
-assert.equal(C.CFG.GAME_VERSION,'3.7.0');assert.ok(C.CFG.RULES_REVISION>=15);
-assert.equal(C.MAP_ORDER.length,24);assert.equal(F.MODELS.length,128);assert.ok(C.MAPS.ld&&C.Traits);
-assert.equal(C.NEWS[0].v,'3.7');
+assert.equal(C.CFG.GAME_VERSION,'3.8.0');assert.ok(C.CFG.RULES_REVISION>=15);
+assert.equal(C.MAP_ORDER.length,25);assert.equal(F.MODELS.length,134);assert.ok(C.MAPS.ld&&C.Traits);
+assert.equal(C.NEWS[0].v,'3.8');
 assert.equal(new Set(C.NEWS.map(n=>n.v)).size,C.NEWS.length);
 assert.equal(C.NEWS[0].items.length,6);
 assert.equal(C.UI.prototype.newsUnread(),true);
-memory.set('cm1.newsSeen','3.6.0');assert.equal(C.UI.prototype.newsUnread(),true);
-for(const seen of ['3.7','3.7.0','3.7.1']){
+memory.set('cm1.newsSeen','3.7.0');assert.equal(C.UI.prototype.newsUnread(),true);
+for(const seen of ['3.8','3.8.0','3.8.1']){
   memory.set('cm1.newsSeen',seen);
   assert.equal(C.UI.prototype.newsUnread(),false,seen);
 }

@@ -1,8 +1,20 @@
 'use strict';
 // 本站进出线。复用游戏的区间控制点、曲线与坡道规则，局部预览不写入建设草案。
 (function(CM){
-  const M=CM.Metro,m=CM.CFG.CELL_M,gap=CM.StationCut.gap;
+  const M=CM.Metro,D=CM.StationDesign,m=CM.CFG.CELL_M,gap=CM.StationCut.gap;
+  const both=[-1,1],single=[0];
+  // 区间采样法线朝站外，站台横轴固定。换端时翻转横偏，保证同一股道两端线色一致。
+  const stripe=(path,d)=>path.colors[(path.direction?path.direction>0:d*path.sign<0)&&path.colors.length>1?1:0];
   const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  // 站内图纸的层距可拉开，主地图 B1、B2、高架的标高差也不相同。按相邻轨面插值，
+  // 让同层水平线在任意层距都和站台齐平，坡道仍沿用实际区间的纵断面。
+  const heights=Array.from({length:8},(_,i)=>Math.fround(M.floorH(i-4)));
+  function deckZ(h,spacing){
+    let i=1;
+    while(i<heights.length-1 && h>heights[i])i++;
+    const a=i-5,b=i-4,w=(h-heights[i-1])/(heights[i]-heights[i-1]);
+    return CM.U.lerp(a===0?.49:a*spacing,b===0?.49:b*spacing,w);
+  }
   class Approaches {
     constructor(net,sid,city){
       this.sid=sid;this.city=city;this.net=net;
@@ -12,12 +24,18 @@
         this.adj.get(id).push(seg);
       }
       this.paths=[];
+      // 本站及其至下一座实体车站的虚拟点链路。站台动画期间不遍历全网。
+      const reach=this.reach=new Set([sid]);
+      for(const id of reach)for(const seg of this.adj.get(id)||[]){
+        const next=id===seg.a?seg.b:seg.a;
+        if(net.stations[next]&&M.isVirt(net.stations[next]))reach.add(next);
+      }
+      const g=CM.game,d=g?.draft,compiled=d?.compVer===d?.ver?d?.compiled:null;
+      const active=compiled?.net===net?compiled:g?.compiled;
+      this.tiers=active?.net===net?active.tiers:this.adj.has(sid)?M.depthTiers(net):null;
     }
-    read(layout,shape){
-      const key=JSON.stringify([layout.platforms,layout.transfers,layout.size]);
-      if(this.key===key)return this.paths;
-      const {net,sid,adj}=this,st=net.stations[sid],paths=this.paths=[];
-      if(!adj.has(sid)){this.key=key;return paths;}
+    sample(layout,pair){
+      const {net,sid,adj}=this,st=net.stations[sid];
       const stations=Object.create(net.stations);
       const node=stations[sid]={...st,design:layout,pd:{...st.pd},po:{...st.po},lv:{...st.lv}};
       const trial={...net,stations,segments:{}};
@@ -27,50 +45,83 @@
         if(used.has(id))return;
         used.add(id);for(const seg of adj.get(id)||[])trial.segments[seg.id]=seg;
       };
-      index(sid);
+      // 把下一座实体站的相邻区段也放入切线索引，只对通向本站的区间取样。
+      const sections=new Set();
+      for(const id of this.reach)for(const seg of adj.get(id)||[]){
+        index(seg.a);index(seg.b);sections.add(seg);
+      }
       for(const p of layout.platforms)if(p.lid){
         node.pd[p.lid]=p.angle;node.po[p.lid]=[p.x/m,p.y/m];
-        node.lv[p.lid]=CM.StationDesign.type(p.floor);
+        node.lv[p.lid]=D.type(p.floor);
       }
-      const pair=layout.transfers.find(v=>v.kind==='shared');
+      if(pair)node.xp=[pair.a,pair.b];else delete node.xp;
+      const geometry=new Map(),profiles=new Map();
+      M.withSegIndex([trial],()=>{
+        for(const seg of sections)geometry.set(seg.id,M.profileGeometry(trial,seg));
+      });
+      // 相邻站之后的区间只供切线使用，不能把被截断的下一段共线分支拿来计算本段坡道。
+      const spine={...trial,segments:{}};
+      for(const seg of sections)spine.segments[seg.id]=seg;
+      const tiers=M.prepareRailProfiles(spine,this.tiers,geometry);
+      for(const seg of sections)profiles.set(seg,M.segHeight(spine,seg,geometry.get(seg.id),tiers));
+      return {trial,stations,geometry,profiles};
+    }
+    read(layout,shape,spacing=gap){
+      const {net,sid,adj}=this,st=net.stations[sid];
+      if(!adj.has(sid))return this.paths;
+      const key=JSON.stringify([layout.platforms,layout.transfers,layout.size,layout.coGroups]);
+      if(this.key===key&&this.spacing===spacing)return this.paths;
+      const pair=layout.transfers.find(v=>v.kind==='shared'),paths=this.paths=[];
+      // 分层动画只改变展示层距，复用曲线和坡道采样。
+      if(this.key!==key)this.cache=this.sample(layout,pair);
+      const {trial,stations,geometry,profiles}=this.cache;
+      // 共轨区间只建一份预览，但保留各线路的分岔及进出路径。使用设计图的实体组，
+      // 独立设置过站位或楼层的旧站即使路线重叠，也不会在预览中被折叠。
+      const shared=new Map();
       for(const seg of adj.get(sid)){
-        const i=layout.platforms.findIndex(p=>p.lid===seg.line);
-        if(i<0)continue;
-        const q=layout.platforms[i],first=pair?.b===q.lid?layout.platforms.find(v=>v.lid===pair.a):null;
+        const own=layout.platforms.find(p=>p.lid===seg.line);
+        if(!own)continue;
+        const q=D.coHost(layout,own),i=layout.platforms.indexOf(q);
+        const first=pair?.b===q.lid?layout.platforms.find(v=>v.lid===pair.a):null;
         const ly=shape(first||q),fm=CM.R?.lineFormOf?.(q.lid,net);
         const c=Math.cos(q.angle),s=Math.sin(q.angle),dir=M.stationTangent(trial,seg,sid);
         const sign=c*dir[0]+s*dir[1]<0?-1:1;
         const turn=(q.track==='tail'||q.track==='pocket')&&sign===(q.end===-1?-1:1);
-        const extra=turn||q.track==='passing'?CM.StationDesign.trackLength(q):0;
+        const extra=turn||q.track==='passing'?D.trackLength(q):D.reserveLength(q);
         const start=ly.half+extra,tc=fm?.tc||2.4;
         const split=first||q.track==='passing'?ly.inner:turn&&q.track==='pocket'?Math.max(ly.tk,4.8):ly.tk;
-        const z=q.floor*gap+(q.floor===0?.49:0);
-        const result=[],seen=new Set();
+        const z=(q.displayLevel??q.floor)*spacing+(q.floor===0?.49:0);
+        const result=[],seen=new Set(),keys=[];
         let id=sid,section=seg,total=0;
         while(section&&!seen.has(section)&&total<start+540){
           seen.add(section);
+          if(layout.coGroups?.length)keys.push(M.trackKey(section));
           const reverse=section.b===id,next=reverse?section.a:section.b;
           if(!stations[next])break;
-          index(next);
-          const ctrl=M.segControl(trial,section);
-          const points=ctrl.arc?M.segGeom(trial,section,this.city).pts:
-            (ctrl.smooth?M.splineCurve:M.trackCurve)(ctrl,!!ctrl.plat,.048);
+          const {pts:points,cum,lenC}=geometry.get(section.id);
           if(points.length<2)break;
-          const cum=CM.U.cumLen(points),lenC=cum[cum.length-1];
-          const h=M.segHeight(trial,section,{pts:points,cum,lenC});
-          const from=M.typeH(node.lv[q.lid]);
+          const h=profiles.get(section);
           for(let k=0;k<points.length;k++){
             const j=reverse?points.length-1-k:k;
             const d=total+(reverse?lenC-cum[j]:cum[j])*m;
             if(result.length&&d<=result[result.length-1].d+.01)continue;
-            result.push({d,x:(points[j][0]-st.x)*m,y:(points[j][1]-st.y)*m,h:h[j],from});
+            result.push({d,x:(points[j][0]-st.x)*m,y:(points[j][1]-st.y)*m,h:h[j]});
             if(d>=start+540)break;
           }
           total+=lenC*m;
           if(!M.isVirt(stations[next]))break;
-          id=next;section=(adj.get(next)||[]).find(e=>e.line===q.lid&&!seen.has(e));
+          id=next;section=(adj.get(next)||[]).find(e=>e.line===seg.line&&!seen.has(e));
         }
         if(result.length<2)continue;
+        const key=keys.length?JSON.stringify([q.lid,sign,keys]):null;
+        const prev=key&&shared.get(key);
+        if(prev){
+          for(const path of prev){
+            path.lids.push(seg.line);
+            path.colors.push(D.color(net,seg.line));
+          }
+          continue;
+        }
         const stop=Math.min(start+520,result[result.length-1].d);
         if(stop<=start+1)continue;
         const nodes=[];
@@ -80,14 +131,13 @@
           const u=Math.min(d,stop);
           while(j+1<result.length&&result[j].d<u)j++;
           const a=result[j-1],b=result[j],t=(u-a.d)/(b.d-a.d),k=smooth((u-start)/Math.min(65,stop-start));
-          const z0=a.h+(b.h-a.h)*t;
-          const floorZ=z0<0?z0/M.typeH('underground')*(-2*gap):z0/M.typeH('elevated')*gap;
-          const reference=a.from<0?-2*gap:a.from>0?gap:0;
-          const pos=q.floor===0?.49:0;
-          const delta=(floorZ-reference)*k+(reference+pos-z)*smooth((u-start)/260);
+          const floorZ=deckZ(a.h+(b.h-a.h)*t,spacing);
+          // 只衰减临时层高动画与叠侧分岔的偏移，已设计的轨道本身不回到默认层。
+          const weight=1-smooth((u-start)/260);
+          const grade=CM.U.lerp(z,floorZ,k)+k*(z-(q.floor===0?.49:q.floor*spacing))*weight;
           const x=q.x+sign*c*u,y=q.y+sign*s*u;
           nodes.push({x:x+(a.x+(b.x-a.x)*t-x)*k,y:y+(a.y+(b.y-a.y)*t-y)*k,
-            z:z+delta,d:u-start,off:split+(tc-split)*k});
+            z:grade,weight,d:u-start,off:split+(tc-split)*k});
           if(u===stop)break;
         }
         for(let n=0;n<nodes.length;n++){
@@ -95,17 +145,42 @@
           const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy);
           p.nx=n&&l?-(dy/l):-s*sign;p.ny=n&&l?(dx/l):c*sign;
         }
-        paths.push({nodes,sign,i,floor:q.floor,lid:q.lid,color:CM.StationDesign.color(net,q.lid)||'#5385ac'});
+        const levels=D.platformFloors(q),mate=D.stackMate(layout,q);
+        const group=levels.map((floor,deck)=>{
+          // 叠侧每层一股道，从站内零偏移向区间对应侧平滑展开，坡道同时回到该区间高度。
+          const direction=levels.length>1?(deck?1:-1):0;
+          const lane=direction?nodes.map(p=>{
+            const across=sign*direction*p.off;
+            return {...p,x:p.x+p.nx*across,y:p.y+p.ny*across,off:0,
+              z:p.z+(floor-q.floor)*spacing*p.weight};
+          }):nodes;
+          const color=D.color(net,seg.line);
+          const above=mate&&floor>mate.floor?shape(mate).out:0;
+          return {nodes:lane,sign,i,floor,lid:seg.line,sys:M.sysId(net.lines[seg.line]),color,colors:[color],lids:[seg.line],direction,extra,above};
+        });
+        if(key)shared.set(key,group);
+        paths.push(...group);
       }
-      this.key=key;return paths;
+      for(const path of paths){
+        if(path.lids.length>1){
+          const host=layout.platforms[path.i].lid;
+          const group=layout.coGroups.find(a=>a[0]===host);
+          if(group){
+            path.lids=group.filter(lid=>path.lids.includes(lid));
+            path.colors=path.lids.map(lid=>D.color(net,lid));
+          }
+        }
+        path.indices=path.lids.map(lid=>layout.platforms.findIndex(p=>p.lid===lid));
+      }
+      this.key=key;this.spacing=spacing;return paths;
     }
     static plan(ctx,tf,paths,level,selected,dark){
       const s=tf.scale;
       ctx.save();ctx.lineJoin=ctx.lineCap='round';
       for(const path of paths){
         if(level!=null&&level!==path.floor)continue;
-        const active=selected?.kind!=='platform'||selected.i===path.i;
-        ctx.globalAlpha=active?.94:.62;
+        const active=tf.focus?path.lids.some(k=>tf.focus.has(k)):selected?.kind!=='platform'||path.indices.includes(selected.i);
+        ctx.globalAlpha=active?.9:tf.link?.18:.34;
         const line=(side,col,w)=>{
           ctx.beginPath();
           path.nodes.forEach((p,i)=>{
@@ -114,22 +189,22 @@
           });
           ctx.lineWidth=w;ctx.strokeStyle=col;ctx.stroke();
         };
-        for(const d of [-1,1])line(d,dark?'#1f3148':'#ffffff',Math.max(3.8,s*3.5));
-        for(const d of [-1,1])line(d,path.color,Math.max(1.85,s*1.85));
+        const sides=path.direction?single:both;
+        for(const d of sides)line(d,dark?'#1f3148':'#ffffff',Math.max(3.8,s*3.5));
+        for(const d of sides)line(d,stripe(path,d),Math.max(1.85,s*1.85));
       }
       ctx.restore();
     }
     // 预览列车沿本站原有股道和区间运行。单端接轨时沿来路折返，无接轨的预留站台不生成区间。
     static movement(paths,p,q,len,off,index,express=false){
-      const list=paths.filter(a=>a.lid===p.lid),sign=off>0?1:-1;
+      const list=paths.filter(a=>a.lids.includes(p.lid)&&a.floor===p.floor);
       if(!list.length)return null;
+      const sign=list[0].direction||Math.sign(off);
       const side=d=>list.find(a=>a.sign===d);
       const out=side(sign)||list[0],into=side(-sign)||list[0],base=list[0].nodes[0].z;
-      const extra=CM.StationDesign.trackLength(p);
-      const ext=d=>p.track==='passing'||d===(p.end===-1?-1:1)?extra:0;
-      const travel=a=>len+ext(a.sign)+Math.min(140,a.nodes[a.nodes.length-1].d);
+      const travel=a=>len+a.extra+Math.min(140,a.nodes[a.nodes.length-1].d);
       const point=(u,path)=>{
-        const abs=Math.abs(u),d=abs-len-ext(path.sign);
+        const extra=path.extra,abs=Math.abs(u),d=abs-len-extra;
         if(d<=0||u*path.sign<0){
           let b=off;
           if(abs>len&&extra){
@@ -140,7 +215,7 @@
         }
         const nodes=path.nodes,j=Math.min(nodes.length-2,Math.floor(d/5));
         const a=nodes[j],b=nodes[j+1],t=(d-a.d)/(b.d-a.d);
-        const v=path.sign*sign;
+        const v=path.direction?0:path.sign*sign;
         const x=a.x+v*a.off*a.nx,y=a.y+v*a.off*a.ny;
         return [x+t*(b.x+v*b.off*b.nx-x),y+t*(b.y+v*b.off*b.ny-y),a.z+t*(b.z-a.z)];
       };
@@ -188,15 +263,26 @@
           if(a.z>2&&b.z>2)beam(pt(a,0,-.89),pt(b,0,-.89),2*Math.max(a.off,b.off)+3.7,'#65788d',obj,order+.12,1,false);
           if(a.z>2&&i%6===2){
             const pier={x:a.x,y:a.y,c:a.ny,s:-a.nx};
-            box(pier,0,0,0,1.35,1.85,a.z-1.25,'#8a9cac',obj,order,1,false,'round');
-            box(pier,0,0,a.z-1.48,1.5,a.off+1.4,.63,'#8799ab',obj,order);
+            // 叠侧的两个单线桥各自外挑，叠岛上层用门架跨过下层线路。
+            const offset=path.direction*path.sign*3.6;
+            const radius=path.above?Math.max(a.off+3,path.above+2):0;
+            for(const side of radius?both:single)
+              box(pier,0,offset+side*radius,0,1.35,(path.direction||radius)?0.95:1.85,a.z-1.25,'#8a9cac',obj,order,1,false,'round');
+            box(pier,0,offset*.5,a.z-1.48,1.5,Math.max(radius+1,a.off+1.4+Math.abs(offset)*.5),.63,'#8799ab',obj,order);
           }
-          for(const d of [-1,1]){
+          for(const d of path.direction?single:both){
             const run=(offset,width,h,col,n)=>beam(pt(a,d*a.off+offset,h),pt(b,d*b.off+offset,h),width,col,obj,order+n,1,false);
+            if(path.sys==='brt'||path.sys==='maglev'){
+              const bus=path.sys==='brt', w=bus?1.76:1.38;
+              run(0,2*w,-.42,bus?'#526072':'#aebbc4',.8);
+              run(-w+.09,.16,-.2,'#e1e9ec',1.1);
+              run(w-.09,.16,-.2,'#e1e9ec',1.1);
+              continue;
+            }
             run(0,3.8,-.42,track,.8);
             run(-.71,.22,-.21,'#c4d2db',1.1);
             run(.71,.22,-.21,'#c4d2db',1.1);
-            run(d*1.49,.77,-.23,path.color,1.2);
+            run((d||path.direction*path.sign)*1.49,.77,-.23,stripe(path,d),1.2);
           }
         }
       }

@@ -5,7 +5,7 @@
   const date = g => [g.clock.y, g.clock.m];
   const enabled = g => !!g?.tasks && !g.noTasks && !g.tutorial && !CM.DATA.tutorial;
   const fresh = () => ({ v: 1, residentStats: 1, plan: null, paused: false, needs: [], stories: [], history: [],
-    tracked: [], collapsed: false, ignored: {}, nextNeed: 0, stages: {}, best: {} });
+    tracked: [], collapsed: false, autoRecommend: true, ignored: {}, nextNeed: 0, stages: {}, best: {} });
   const cards = s => [s.plan, ...s.needs, ...s.stories].filter(Boolean);
   const point = a => ({ x:a.x, y:a.y, name:a.name });
   const validPoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -69,7 +69,19 @@
   }
   // 同一次评估内复用覆盖和站点统计。停运与复运时即使线路未变，也要刷新。
   const measurements = new WeakMap();
+  // 仅在同一轮同步读取期间复用车队与覆盖统计。返回事件循环后重新检查班表。
+  let batch;
+  function together(g, read) {
+    if (batch?.g===g) return read();
+    const prev=batch;
+    batch={g};
+    try { return read(); } finally { batch=prev; }
+  }
   function snapshot(g) {
+    if (batch?.g===g) return batch.data ||= measure(g);
+    return measure(g);
+  }
+  function measure(g) {
     const c=g.city,C=g.compiled,m=g.model,acc=m.net?.acc,group=regions(g);
     const cache=measurements.get(g),active=service(g);
     if (cache && cache.group===group && cache.acc===acc && cache.C===C && active.every((on,r)=>on===cache.active[r])) return cache;
@@ -85,11 +97,21 @@
       const a=rows[c.region[c.cellAt(s.x,s.y)]];
       if(a) a.sites.push(i);
     });
-    const data={group,acc,C,rows,comp,active,zCov:partial?.zCov||acc?.zCov,...lineSets(C,active)};
+    const data={group,acc,C,rows,byId:new Map(rows.filter(Boolean).map(r=>[r.id,r])),comp,active,covered:partial?.covered,zCov:partial?.zCov||acc?.zCov,...lineSets(C,active)};
     measurements.set(g,data);
     return data;
   }
   function stats(g,ids) {
+    // 规划预览会同时请求人口、岗位、骨干网，片区相同时只遍历一遍换乘站。
+    if(batch?.g===g) {
+      const key=ids.join('|');
+      const cache=batch.stats ||= new Map();
+      if(!cache.has(key))cache.set(key,collectStats(g,ids));
+      return cache.get(key);
+    }
+    return collectStats(g,ids);
+  }
+  function collectStats(g,ids) {
     const {rows,comp,C,lines:operating}=snapshot(g), areas=ids.length ? new Set(ids) : null;
     const counts=new Map(), transfers=[];
     let pop=0,jobs=0,homes=0,work=0,largest=0,cells=0;
@@ -115,9 +137,11 @@
     if(i==null || !C.serviced[i] || !C.stationLines[i].has(pair.a) || !C.stationLines[i].has(pair.b))return null;
     return CM.Metro.xferKind(C,i,pair.a,pair.b).min;
   }
-  function facilities(g,ids) {
+  function facilities(g,ids,s) {
     const m=g.model;
+    const occupied=new Set([...s.needs,...s.stories].map(t=>t.fac||t.source?.fac).filter(Boolean));
     const hubs=(m.fn?.list || []).filter(f=> f.T?.hub && !f.ext && f.t!=='event' &&
+      !occupied.has(f.id) &&
       (f.close==null || f.close>g.year()+2) &&
       (!ids.length || ids.includes(String(g.city.regionAt(f.x,f.y)?.id))) &&
       !g.city.cellLocked(g.city.cellAt(f.x,f.y)));
@@ -160,7 +184,7 @@
         desc+' · '+(step>0?'达到 ':'降至 ')+target+unit+(step<0?' 以内':'');
       const t={kind:'plan',id:'plan-'+scopeKey+'-'+stage,key:scopeKey,stage,metric,areaIds:ids,
         points:chosen.map(point),title:name,desc:scope+' · 第 '+stage+' 阶段',goal,
-        baseline:round(base),unit,target,rewardMonths:[0,.45,.65,.85][stage],...extra};
+        baseline:round(base),unit,target,rewardMonths:[0,.8,1,1.2][stage],...extra};
       if(t.basis) {
         t.fare0=T.fareLevel(g.econ.fare);
         t.goal+=' · 票价降幅超过 5% 的月份暂不计入';
@@ -172,13 +196,14 @@
     add('jobs','新城发展','步行 15 分钟可达地铁的岗位比例',S.jobs,ids.length?5:2,'%',95);
     if(S.cells>=16) add('backbone','骨干网络','同一连通线网内的运营车站',S.backbone,
       S.backbone<3?3-S.backbone:Math.min(6,Math.ceil(S.backbone*.12)+1),'座',Math.max(3,Math.floor(S.cells/6)));
-    if (S.transfers.length) {
-      const pair=S.transfers[0], st=g.net.stations[pair.sid];
+    const pair=S.transfers.find(p=>!s.needs.some(t=>t.metric==='walk' && t.station===p.sid));
+    if (pair) {
+      const st=g.net.stations[pair.sid];
       add('transfer','换乘优化',st.name+'站 '+g.net.lines[pair.a].name+'与'+g.net.lines[pair.b].name+'之间的换乘步行时间',
         pair.minutes,-.5,'分钟',CM.CFG.choice.xferBase,{points:[point(st)],pair});
     }
     if (ready(g)) {
-      const hub=facilities(g,ids);
+      const hub=facilities(g,ids,s);
       if(hub) add('hub','综合枢纽',hub.f.name+'到发客流的地铁占比',hub.stat.share*100,3,'%',85,
         {points:[point(hub.f)],type:'facShare',hub:hub.f.id,basis:'avg',fare0:T.fareLevel(g.econ.fare)});
       if(!ids.length) {
@@ -292,8 +317,17 @@
   function init(g) {
     const tasks=g.tasks;
     if(!enabled(g))return null;
-    if(tasks.development?.v===1)return tasks.development;
+    if(tasks.development?.v===1){
+      const s=tasks.development;
+      s.storyStartYear??=g.clock.y;
+      s.autoRecommend??=true;
+      // 旧档缺少起算月时只补一次。月中读档从下个完整月开始，不追认此前的账目。
+      if(s.plan?.metric==='finance' && !Number.isSafeInteger(s.plan.startMonth))
+        s.plan.startMonth=g.ym()+(g.clock.d>1?1:0);
+      return s;
+    }
     const s=tasks.development=fresh();
+    s.storyStartYear=g.clock.y;
     // 已签合同保留在原有合同账上。旧建议脱离到期队列，避免结算两次。
     for (const t of tasks.active) if (t.kind!=='opt') {
       if (!t.id)t.id='old-'+tasks.seq++;
@@ -306,11 +340,11 @@
   }
   function populate(g,s) {
     const now=g.ym();
-    const seen=new Set([...s.stories,...s.history].map(t=>t.id));
     for(const t of CM.DevelopmentStories?.list(g,s)||[]) {
-      if(t.fac && (s.needs.some(n=>n.source?.fac===t.fac) || g.tasks.done.some(x=>x.fac===t.fac) ||
+      if(s.stories.some(x=>x.id===t.id))continue;
+      if(t.fac && (s.needs.some(n=>n.source?.fac===t.fac || (!t.deadline && n.fac===t.fac)) || (!t.deadline && s.plan?.hub===t.fac) || g.tasks.done.some(x=>x.fac===t.fac) ||
           s.history.some(x=>x.kind==='legacy' && x.fac===t.fac && x.status==='done'))) continue;
-      if(!seen.has(t.id)){s.stories.push(offer(g,t));seen.add(t.id);}
+      s.stories.push(offer(g,t));
     }
     // 历史结束后的模拟建设项目和活动也有城市故事，遵循现有启用和闭幕日期。
     for(const it of CM.SimPlan?.pendingTasks(g)||[]) {
@@ -325,17 +359,10 @@
       CM.SimPlan.taskIssued(g,it,t.id);
     }
     if(now<s.nextNeed || s.needs.length>=5 || !ready(g))return;
-    const n=s.nextNeed?1:3;
-    const ids=new Set(s.needs.map(t=>t.id));
-    let added=0;
-    for(const t of CM.DevelopmentNeeds.list(g,s)) {
-      if(ids.has(t.id) || s.ignored[t.id]>now || t.fac && s.stories.some(x=>x.fac===t.fac))continue;
-      if(s.history.some(h=>h.kind==='need' && h.areaKey===t.areaKey && now-h.ym<24))continue;
-      s.needs.push(offer(g,t)); ids.add(t.id);
-      if(++added>=n || s.needs.length>=5)break;
-    }
-    s.nextNeed=now+(added?3:1);
-    if(added && CM.Voices?.cache?.g===g) CM.Voices.cache=null;
+    const needs=CM.DevelopmentNeeds.list(g,s,Math.min(s.nextNeed?1:3,5-s.needs.length));
+    for(const t of needs)s.needs.push(offer(g,t));
+    s.nextNeed=now+(needs.length?3:1);
+    if(needs.length && CM.Voices?.cache?.g===g) CM.Voices.cache=null;
   }
   function detach(s,t) {
     if(t===s.plan){s.plan=null;s.paused=false;}
@@ -350,7 +377,7 @@
     const ym=g.ym(),status=r.invalid?'withdrawn':r.expired?'expired':'done';
     const record={id:t.id,kind:t.kind,status,title:t.title,desc:t.goal||t.desc,date:date(g),ym,points:t.points,
       result:{detail:r.detail,value:r.value,unit:r.unit||t.unit,progress:r.progress},feedback:r.feedback,
-      metric:t.metric,fac:t.fac||t.source?.fac,areaKey:t.areaKey,baseline:t.baseline,target:t.target,unit:t.unit,reward:0,best:t.source?.best};
+      metric:t.metric,fac:t.fac||t.hub||t.source?.fac,areaKey:t.areaKey,baseline:t.baseline,target:t.target,unit:t.unit,reward:0,best:t.source?.best};
     if(status!=='done'){
       if(t.kind==='story' || t.kind==='legacy')s.history.push(record);
       return null;
@@ -364,8 +391,10 @@
       record.reward=t.reward || 0;
       if(record.reward>0) {
         const account=g.econ.cityAccounts ? (t.account || CM.Guangfo.grantWeights(g.year())) : null;
-        g.econ.income('reward',record.reward,account);
-        g.econ.log('reward',record.reward,'gen',(t.metric==='finance'?'运营补贴':'城市发展补助')+' · '+t.title,g.clock);
+        const special=t.kind==='story' && t.specialFund===true && !t.source && !t.deadline;
+        if(special)record.specialFund=true;
+        g.econ.income('reward',record.reward,account,special);
+        g.econ.log('reward',record.reward,special?'capex':'gen',(special?'建设专项资金':'城市发展补助')+' · '+t.title,g.clock);
       }
       if(t.kind==='need')g.econ.mods.push({kind:'sat',delta:2,until:ym+5,reason:'改善出行 · '+t.title});
     }
@@ -418,10 +447,14 @@
     }
   }
   function tick(g,monthly) {
+    return together(g,()=>evaluateAll(g,monthly));
+  }
+  function evaluateAll(g,monthly) {
     const s=init(g), out=[];
     if(!s || g.econ.failed)return out;
     migrateTraffic(g,s);
     if(monthly || !s.nextNeed)populate(g,s);
+    hudCache.delete(g);
     const reviews=new Map();
     for(const t of cards(s)) {
       if(t===s.plan && s.paused)continue;
@@ -477,29 +510,53 @@
   function detailed(g,s,t) {
     return {...t,tracked:s.tracked.includes(t.id),result:evaluate(g,t)};
   }
-  function view(g,areaIds) {
+  function view(g,areaIds,tab) {
+    return together(g,()=>page(g,areaIds,tab));
+  }
+  function page(g,areaIds,tab) {
     const s=g.tasks.development||fresh();
-    const list=cards(s).map(t=>detailed(g,s,t));
-    return {areas:enabled(g)?regions(g).areas:[],plans:enabled(g)?choices(g,s,areaIds).map(t=>detailed(g,s,t)):[],
-      plan:s.plan?list[0]:null,paused:s.paused,collapsed:s.collapsed,tracked:s.tracked.map(id=>list.find(t=>t.id===id)).filter(Boolean),
-      needs:list.filter(t=>t.kind==='need'||t.kind==='legacy'),stories:list.filter(t=>t.kind==='story'),history:history(g,s)};
+    const planning=enabled(g) && (!tab || tab==='plan');
+    const display=tracking(g,s);
+    const item=t=>display.tracked.find(x=>x.id===t.id) || (display.recommended?.id===t.id?display.recommended:detailed(g,s,t));
+    return {...display,areas:planning?regions(g).areas:[],plans:planning?choices(g,s,areaIds).map(item):[],
+      plan:s.plan&&(!tab||tab==='plan')?item(s.plan):null,paused:s.paused,
+      needs:!tab||tab==='need'?s.needs.map(item):[],stories:!tab||tab==='story'?s.stories.map(item):[],
+      history:!tab||tab==='history'?history(g,s):[]};
+  }
+  // 自动推荐不占用追踪名额。优先当前时代，空档推荐市民需求，最后才回顾往期故事。
+  function recommend(g,s) {
+    const era=CM.Eras?.current(g.year()), from=era?.from ?? -Infinity;
+    let latest=null, year=-Infinity;
+    for(const t of s.stories) {
+      if(t.source || t.deadline)continue;
+      const y=t.from ?? CM.DevelopmentStories.yearOf?.(g,t) ?? t.issuedAt?.[0] ?? 0;
+      if(y>year){latest=t;year=y;}
+    }
+    if(latest && year>=from)return latest;
+    return s.needs.find(t=>t.kind==='need' && !t.trafficRebase) || latest;
+  }
+  function tracking(g,s) {
+    const autoRecommend=s.autoRecommend!==false && enabled(g);
+    const list=s.tracked.length?cards(s):[];
+    const tracked=s.tracked.map(id=>list.find(t=>t.id===id)).filter(Boolean).map(t=>detailed(g,s,t));
+    const t=autoRecommend && !tracked.length && recommend(g,s);
+    return {tracked,autoRecommend,collapsed:s.collapsed,recommended:t?detailed(g,s,t):null};
   }
   const hudCache=new WeakMap();
   function hud(g) {
     const s=g.tasks.development;
-    if(!s?.tracked.length)return {tracked:[],collapsed:!!s?.collapsed};
+    if(!s || !enabled(g))return {tracked:[],collapsed:!!s?.collapsed,recommended:null,autoRecommend:false};
     const hit=hudCache.get(g);
     if(hit && hit.s===s && hit.day===g.model.daily && hit.tracked===s.tracked && hit.ym===g.ym() &&
-      hit.net===g.compiled && hit.fleet===g.fleet?.ver && hit.collapsed===s.collapsed && hit.paused===s.paused)return hit.value;
-    const list=cards(s);
-    const value={tracked:s.tracked.map(id=>list.find(t=>t.id===id)).filter(Boolean).map(t=>detailed(g,s,t)),collapsed:s.collapsed};
-    hudCache.set(g,{s,tracked:s.tracked,day:g.model.daily,ym:g.ym(),net:g.compiled,fleet:g.fleet?.ver,collapsed:s.collapsed,paused:s.paused,value});
+      hit.net===g.compiled && hit.fleet===g.fleet?.ver && hit.stale===g.model.dailyStale && hit.lag===g.model.lagWe)return hit.value;
+    const value=together(g,()=>tracking(g,s));
+    hudCache.set(g,{s,tracked:s.tracked,day:g.model.daily,ym:g.ym(),net:g.compiled,fleet:g.fleet?.ver,stale:g.model.dailyStale,lag:g.model.lagWe,value});
     return value;
   }
   function action(g,op,id,ids) {
     const err=message=>({ok:false,message});
     if(!enabled(g))return err('本局已关闭发展目标');
-    const s=g.tasks.development, t=cards(s).find(x=>x.id===id);
+    const s=init(g), t=cards(s).find(x=>x.id===id);
     if(op==='focus')return {ok:CM.DevelopmentNeeds.focus(g,t||s.history.find(x=>x.id===id))};
     if(g.pending || g.jumping || g.settlementError)return err('请在本轮结算结束后再调整规划');
     if(op==='select'){
@@ -510,7 +567,10 @@
       plan.startMonth=g.ym()+(g.clock.d>1?1:0);
       if(s.tracked.length<3)s.tracked=s.tracked.concat(plan.id);
     } else if(op==='collapse')s.collapsed=!s.collapsed;
-    else if(!t)return err('此项目已结束');
+    else if(op==='autoRecommend'){
+      s.autoRecommend=s.autoRecommend===false;
+      if(s.autoRecommend && !s.tracked.length)s.collapsed=false;
+    } else if(!t)return err('此项目已结束');
     else if(op==='track'){
       if(!s.tracked.includes(id)){
         if(s.tracked.length>=3)return err('最多追踪 3 项，请先取消一项');
@@ -526,7 +586,9 @@
       s.paused=op==='pause';
       if(!s.paused && t.metric==='finance')t.startMonth=g.ym()+(g.clock.d>1?1:0);
     } else return err('此操作暂不可用');
-    g._taskResult=null;g.touch();g.emit('tasksUpdated');
+    hudCache.delete(g);
+    if(!['autoRecommend','track','untrack','collapse'].includes(op))g._taskResult=null;
+    g.touch();g.emit('tasksUpdated');
     return {ok:true};
   }
   function restore(g,upgrade=false){
@@ -534,12 +596,12 @@
     if(!s)return;
     migrateTraffic(g,s,upgrade);
     // 迁移只建立建议，加载流程不入账。失效的追踪项不占用名额。
-    populate(g,s);
+    together(g,()=>populate(g,s));
     const ids=new Set(cards(s).map(t=>t.id));
     s.tracked=Array.from(new Set(s.tracked.filter(id=>ids.has(id)))).slice(0,3);
   }
   function completed(g,t) {
-    g.logEvent({tag:'任务',title:'城市发展 · '+t.title,desc:[t.result.detail,t.feedback,t.reward?'获得补助 '+U.fmtMoney(t.reward):''].filter(Boolean).join('。')});
+    g.logEvent({tag:'任务',title:'城市发展 · '+t.title,desc:[t.result.detail,t.feedback,t.reward?(t.specialFund?'建设专项资金 +':'获得补助 ')+U.fmtMoney(t.reward):''].filter(Boolean).join('。')});
     CM.DevelopmentUI?.completed(g,t);
   }
   function count(g) {

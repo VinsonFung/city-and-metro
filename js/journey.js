@@ -1,7 +1,7 @@
 'use strict';
 // 出行查询（v3.4）：地铁圈的「导航」与「市民故事」共用。给定两个地点，按交通模型已发布的结果（工作日各时段的发车频率、
 // 车厢拥挤、车站延误、道路拥堵）列出居民会怎么走：沿步行路网走到车站（与覆盖、接驳同一棵步行树）、候车（半个发车间隔加车站延误）、
-// 乘车、换乘（站内、付费区通道或口岸）、出站步行；并与开车（拥堵后的道路行程加停车取车）、公交（背景交通，路面公交按拥堵时间 × 慢行系数加候车）、
+// 乘车、换乘（站内、付费区通道或口岸）、出站步行；并与开车（拥堵后的道路行程加停车取车）、路面公交（两端步行、分时段候车、在途、换乘步行）、
 // 步行对比。地铁一侧的路径按方式选择模型同一套广义费用（步行与候车权重、换乘惩罚、拥挤）在地铁网络上找最短路，坐地铁的比例也用同一个 Logit 公式。
 // 只读取模拟结果，不改变规则，也不参与求解。另附一个可平移缩放的小地图（总览底图 + 线网 + 路线），导航与市民主页共用。
 (function (CM) {
@@ -17,7 +17,7 @@
   // 且与当前线网对得上（改网后重新求解的头几步暂不可用）
   J.period = function (g, k) {
     if (!g?.model?.trafficReady() || g._settlementTrafficNeedsRebuild) return null;
-    const m = g && g.model; if (!m || !m.net || !m.results || !m.ctxs || !m.ctxs.wd) return null;
+    const m = g && g.model; if (!m || !m.net || !m.results || !m.od || !m.ctxs?.wd?.per) return null;
     const P = m.ctxs.wd.per[k || 0], net = m.net;
     if (!P || !P.freq || P.freq.length !== net.R || !P.crowd || P.crowd.length !== net.nE || P.dG?.length !== net.N || P.dX?.length !== net.N || P.dP?.length !== net.N || P.dL?.length !== net.nL || !P.skimLay) return null;
     return P;
@@ -131,7 +131,7 @@
   const addPts = function (arr, seg) { for (let i = 0; i < seg.length; i++) { const p = seg[i]; if (arr.length) { const q = arr[arr.length - 1]; if (Math.abs(q[0] - p[0]) < 1e-6 && Math.abs(q[1] - p[1]) < 1e-6) continue; } arr.push([p[0], p[1]]); } };
   // 路径拆成各段：feed 接驳 / walk 步行 / wait 候车 / delay 换乘额外耗时 / ride 乘车 / xfer 换乘（inSt 站内通道，否则站外步行）
   const metroLegs = function (g, net, res, from, to) {
-    const C = net.C, city = g.city, legs = [], tAct = res.tAct, name = function (k) { return C.stations[k].name; }, xy = function (k) { return [C.stations[k].x, C.stations[k].y]; };
+    const C = net.C, legs = [], tAct = res.tAct, name = function (k) { return C.stations[k].name; }, xy = function (k) { return [C.stations[k].x, C.stations[k].y]; };
     const o = res.o;
     legs.push(approach(g.model, res, o, from, false));
     let ride = null, pre = 0, lastSt = o.s;
@@ -168,7 +168,9 @@
           const kind = ride.line === next ? null : net.designTransfers?.get(e) || CM.Metro.xferKind(C, lastSt, ride.line, next);
           const walk = CM.Metro.xferWalk(kind);
           const min = kind ? kind.min : res.prm.xpen;
-          legs.push(ride, { k: 'xfer', min, inSt: true, st: name(lastSt), label: kind?.label });
+          // 换乘步行与排队分列，统计合计时不重复计入。口岸通关仍属于额外耗时。
+          const queue = Math.max(0,t-net.eT0[e]);
+          legs.push(ride, { k: 'xfer', min, queue, total:min+queue, inSt: true, st: name(lastSt), label: kind?.label });
           ride = null;
           delay(t - walk, lastSt);
         }
@@ -251,23 +253,30 @@
     return total > 0 ? { student: by[1] / total, commute: by[0] / total, bags: by[5] / total, seniors: old / total }
       : { student: G?.student?.[zo] || 0, commute: G?.worker?.[zo] || 0, bags: 0, seniors };
   }
-  function compareRoad(m, prm, P, zo, zd, ct, ck, type) {
-    const year = m.year, bg = CM.Eras?.bg(year), b = P.bgDS && CM.BgNet?.forModel(m, prm);
+  function compareRoad(m, prm, P, zo, zd, ct, ck, type, per) {
+    const year = m.year, bg = CM.Eras?.bg(year, m.net?.C, P.freq), b = P.bgDS && CM.BgNet?.forModel(m, prm);
     const base = { ...prm, year, walkRate: 1000 / CFG.walk.mPerMin,
-      bgShare: bg ? bg.share * (1 - (CM.Takeover?.bgCut(m.net.C.net, year) || 0)) : 0,
+      outer: m.od?.outer, regions: m.od?.regions, busPeriod: CM.Model.busPeriod(per, 'wd', year),
+      bgShare: bg ? bg.share * (1 - (m.net?.C && CM.Takeover?.bgCut(m.net.C.net, year) || 0)) : 0,
       bgSpeed: bg?.speed || 1, bgWait: bg?.wait || 0, bgFare: bg?.fare || 0, bgRoad: bg?.road ?? -1, bgSlow: bg?.slow || 1,
       bgNB: b?.NB, bgG: b?.G, bgA: b?.A, bgF: b?.F, bgKM: b?.KM, bgZs: b?.zs, bgZg: b?.zg, bgZt: b?.zt, bgMax: b?.max };
     const r = CM.Model.roadChoice(base, ct, ck, zo, zd, zo === zd, type.student, type.commute, type.bags, type.seniors, {});
     r.bus = base.bgRoad >= 0 && base.bgShare ? bg : null;
     return r;
   }
-  function metroShare(m, res, gtCar, ck, per, fare, type) {
+  function metroShare(m, res, gtCar, ck, per, fare, type, trip) {
     const {o, d, prm} = res;
-    const gtM = res.gt - prm.xpen + CM.Model.fareMinAt(fare, res.km, m.year, prm.vot);
+    const cost=CM.Model.fareMinAt(fare,res.km,m.year,prm.vot), gtM=res.gt-prm.xpen+cost;
+    const quality=CM.Mobility.service(m.net,res.P), outer=m.od.outer;
+    const friction=res.gt-prm.xpen-trip.min-(prm.walkW-1)*trip.walk-
+      (o.feed?o.feed.g-o.feed.min:0)-(d.feed?d.feed.g-d.feed.min:0);
+    const bonus=CM.Model.railPreference(ck,trip.min,trip.walk,cost,friction,
+      Math.min(quality[o.s],quality[d.s]),type.student,type.commute,type.seniors,
+      Math.max(outer?.[res.zo]||0,.5*(outer?.[res.zd]||0)),0,m.od.rebalance??1);
     const adopt = m.adoption ? .5 * (m.adoption[o.s] + m.adoption[d.s]) : 1;
     const hb = m.habit ? .5 * (m.habit[res.zo] + m.habit[res.zd]) : 0;
     const factor = CM.Model.serviceShare(per) * adopt;
-    const diff = gtM - gtCar - (CFG.habit?.asc || 0) * hb - (CFG.choice.metroAsc || 0);
+    const diff = gtM - gtCar - (CFG.habit?.asc || 0) * hb - (CFG.choice.metroAsc || 0) - bonus;
     const feeder = !!(o.feed || d.feed), share = (o.feed?.share ?? 1) * (d.feed?.share ?? 1);
     const trial = factor * (feeder ? Math.min(1, Math.max(0, (ck - 1) / 2)) : Math.min(1, ck / 2.4));
     const q = trial * share / (1 + Math.exp(prm.theta * diff));
@@ -277,28 +286,34 @@
   }
 
   // 查询：from / to 为 { x, y }（格坐标）；opts.per 时段（0–3），opts.geom 是否计算开车路线
-  // 返回 { metro: { min, legs, walk, feed, wait, delay, ride, xfer, fare, km, xfers } | null, why, car: { min, park, cost, km, pts }, bus: { min, name }, walk: { min }, bike: { min } | null, share, modeShares, km }
+  // 返回 { metro: { min, legs, walk, feed, wait, delay, ride, xfer, fare, km, xfers } | null, why, car: { min, park, cost, km, pts }, bus: { min, name, walk, wait, ride, xfer, xfers }, walk: { min }, bike: { min } | null, share, modeShares, km }
   J.plan = function (g, from, to, opts) {
     opts = opts || {};
     const m = g.model, city = g.city, per = opts.per || 0, P = J.period(g, per);
     const out = { from: from, to: to, per: per, km: kmOf(from.x, from.y, to.x, to.y), metro: null, why: '', car: null, bus: null, walk: null, share: null, ok: !!P };
     const co = city.cellAt(from.x, from.y), cd = city.cellAt(to.x, to.y);
-    if (co < 0 || cd < 0) { out.ok = false; out.why = '地点在地图范围以外'; return out; }
+    if (!Number.isFinite(out.km) || co < 0 || cd < 0) { out.ok = false; out.why = '地点在地图范围以外'; return out; }
+    if (out.km === 0) { out.ok = false; out.why = '起点与终点相同'; return out; }
+    if (!P) { out.why = '交通数据正在更新'; return out; }
     const zo = city.zoneOf(co), zd = city.zoneOf(cd), prm = m.params(), y = m.year || g.clock.y;
     out.zo = zo; out.zd = zd;
-    // 步行：直线 × 1.3
-    out.walk = { min: out.km * 1.3 * 1000 / CFG.walk.mPerMin };
-    if (!P) { out.why = '交通数据正在更新'; return out; }
     // 开车
     let sk = skimOf(P, zo, zd), ct, ck;
     if (sk) { ct = sk.t; ck = sk.k; } else { const st = out.km * 1.3; ct = st / 16 * 60 + 3; ck = st; }
     if (zo === zd) { ck = out.km * 1.3; ct = ck * 3.75 + 1; }
     const carMoney = ck * prm.cpk + prm.park;
     // 停车取车按方式选择同一口径（CFG.choice.carAccess 全额，v4.1：以前只算一半，导航里开车显得比实际快）；行车时间含路口等灯与拥堵
-    out.car = { min: ct + prm.carAccess, drive: ct, park: prm.carAccess, km: ck, cost: carMoney, pts: opts.geom ? roadPath(m, zo, zd, P) : null };
+    // 道路几何止于小区连接点，补齐两端，让路线与动画从真实选点出发并到达终点。
+    let pts = null;
+    if (opts.geom) {
+      pts = [[from.x, from.y]];
+      if (zo !== zd) addPts(pts, roadPath(m, zo, zd, P) || []);
+      addPts(pts, [[to.x, to.y]]);
+    }
+    out.car = { min: ct + prm.carAccess, drive: ct, park: prm.carAccess, km: ck, cost: carMoney, pts };
 
     const net = m.net, people = party(m, zo, zd, per, opts.purpose);
-    const road = compareRoad(m, prm, P, zo, zd, ct, ck, people);
+    const road = compareRoad(m, prm, P, zo, zd, ct, ck, people, per);
     let fareRule = m.fare;
     // 有分城计费的地图，跨城票价和道路通关时间也使用本期模型口径。
     if (CM.Juris?.on?.()) {
@@ -309,7 +324,9 @@
     }
     out.walk = { min: road.walkT, km: ck };
     out.bike = road.wBike > 0 ? { min: road.bikeT, km: ck, pts: out.car.pts } : null;
-    out.bus = { min: road.busT, wait: road.bus?.wait ?? 7, name: road.bus?.name || '', fare: road.bus?.fare || 0, pts: out.car.pts, est: !road.bus };
+    // 公交换乘是期望次数，候车含二次候车，换乘项只计换乘步行。路线复用街道走向作为示意。
+    out.bus = { min: road.busT, walk: road.busWalk, wait: road.busWait, ride: road.busRide, xfer: road.busXfer,
+      xfers: road.busTransfers, name: road.bus?.name || '', fare: road.bus?.fare || 0, pts: out.car.pts, est: true };
     const open = edgeCosts(m, net, P).open;
     const oL = access(g, from, zo, false, ck, open), dL = access(g, to, zd, true, ck, open);
     if (!open.some(Boolean)) out.why = '城市还没有运营中的地铁';
@@ -331,17 +348,24 @@
         const fare = CM.Model.fareAt(fareRule, res.km), walkMin = sum('walk'), xferMin = sum('xfer');
         out.metro = { legs: legs, walk: walkMin, feed: sum('feed'), wait: sum('wait'), delay: sum('delay'), ride: sum('ride'), xfer: xferMin, fare: fare, km: res.km,
           xfers: legs.filter(function (l) { return l.k === 'ride'; }).length - 1, min: legs.reduce(function (a, l) { return a + l.min; }, 0), from: net.C.stations[res.o.s].name, to: net.C.stations[res.d.s].name };
-        out.share = zo === zd ? 0 : metroShare(m, res, road.gtCar, ck, per, fareRule, people);
+        out.share = zo === zd ? 0 : metroShare(m, res, road.gtCar, ck, per, fareRule, people, out.metro);
       }
     }
     const metro = out.share ?? 0, a = (1 - metro) * (1 - road.sB) * (1 - road.alt) * road.norm;
     out.modeShares = { metro, walk: road.wWalk * a, bike: road.wBike * a, bus: road.wBus * a, car: road.wDrive * a,
       background: (1 - metro) * (road.sB + (1 - road.sB) * road.alt) };
-    // 最快的方式
-    const opt = [['metro', out.metro && out.metro.min], ['bus', out.bus && out.bus.min], ['car', out.car && out.car.min], ['bike', out.bike?.min], ['walk', out.walk.min <= 90 ? out.walk.min : null]].filter(function (o) { return o[1] > 0; });
-    opt.sort(function (a, b) { return a[1] - b[1]; });
-    out.best = opt.length ? opt[0][0] : null;
+    out.best = J.fastest(out);
     return out;
+  };
+  // 导航和市民主页共用同一套可选方式与排序。家里没有车的市民排除驾车。
+  J.fastest = function (plan, noCar) {
+    let best = null, time = Infinity;
+    for (const mode of ['metro', 'bus', 'car', 'bike', 'walk']) {
+      const min = plan[mode]?.min;
+      if (!(min > 0 && min < time) || (mode === 'walk' && min > 90) || (mode === 'car' && noCar)) continue;
+      best = mode; time = min;
+    }
+    return best;
   };
   J.compare = J.plan;
   J.modeName = { bike: '骑行', metro: '地铁', bus: '公交', car: '开车', walk: '步行' };
@@ -654,8 +678,8 @@
       setPins: function (pins) { st.pins = pins || []; redraw(); },
       setRoute: function (route, animate) {
         st.route = route || null;
-        const pts = routePts();
-        st.anim = animate && pts ? { pts: pts, cum: U.cumLen(pts), t0: performance.now(), speed: Math.max(6, U.cumLen(pts).slice(-1)[0] / 6), color: animate.color } : null;
+        const pts = animate && routePts(), cum = pts && U.cumLen(pts), length = cum && cum[cum.length - 1];
+        st.anim = length > 0 ? { pts, cum, t0: performance.now(), speed: Math.max(6, length / 6), color: animate.color } : null;
         redraw();
       },
       fit: fit, redraw: redraw,

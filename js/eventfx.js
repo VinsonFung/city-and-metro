@@ -107,9 +107,13 @@
     return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
   };
   // 按格的覆盖度（0..1，边缘起伏约 1.2 格、柔化两格）：只随城市与区域变化
+  // 事件列表比一次游戏长寿，不能让它通过覆盖度缓存一直持有已经退出的城市。
+  const coverage = new WeakMap();
   const coverOf = function (city, e) {
-    const key = '_cov';
-    if (e[key] && e[key].city === city) return e[key];
+    let cache = coverage.get(city);
+    if (!cache) coverage.set(city, cache = new WeakMap());
+    const old = cache.get(e);
+    if (old) return old;
     const W = city.W, H = city.H, N = W * H, cov = new Float32Array(N);
     if (!e.area) cov.fill(1);
     else {
@@ -138,8 +142,9 @@
       }
     }
     const idx = []; for (let c = 0; c < N; c++) if (cov[c] > 0.01) idx.push(c);
-    e[key] = { city: city, cov: cov, idx: idx };
-    return e[key];
+    const result = { cov, idx };
+    cache.set(e, result);
+    return result;
   };
   const hash = function (c, k) { return U.hash2 ? U.hash2(c, k, 71) : ((Math.sin(c * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1; };
   const FX = CM.EventFx = { KIND: KIND, list: list, shapes: shapes };
@@ -197,24 +202,45 @@
     this.fence = new T.InstancedMesh(box, this.fenceMat, FENCE_MAX); this.fence.count = 0; this.fence.frustumCulled = false; this.fence.castShadow = false;
     this.group.add(this.fence);
   }
+  Fx3D.prototype.releaseMask = function () {
+    if (!this.mask) return;
+    const V = this.V;
+    V.uEv.on.value = 0;
+    V.uEv.tex.value = this.uG.uTex.value = V.uEvBlank;
+    V.uEv.size.value.set(1, 1);
+    this.mask.dispose();
+    this.mask = null;
+    this.maskKey = '';
+    this.hasGround = false;
+    V.geoVer++;
+  };
   // 事件遮罩：每格 RGBA = 水色、焦土色、楼宇变灰、窗灯熄灭（立面着色器与地面层共用）
   Fx3D.prototype.updateMask = function (city, act) {
     const T = this.T, V = this.V, W = city.W, H = city.H, N = W * H;
-    let key = W + 'x' + H + '|';
-    for (const a of act) key += a.e.id + ':' + Math.round((a.v.flood || 0) * 48) + ',' + Math.round((a.v.scorch || 0) * 48) + ',' + Math.round((a.v.grey || 0) * 48) + ',' + (a.v.dark || 0) + ';';
+    // 没有灾害、停电等可见遮罩时，施工围挡单独绘制，不分配或上传整张城市贴图。
+    let key = '';
+    for (const a of act) {
+      const v = a.v;
+      if (v.flood || v.scorch || v.grey || v.dark) {
+        key += a.e.id + ':' + Math.round((v.flood || 0) * 48) + ',' + Math.round((v.scorch || 0) * 48) + ',' + Math.round((v.grey || 0) * 48) + ',' + (v.dark || 0) + ';';
+      }
+    }
+    if (!key) { this.releaseMask(); return false; }
+    key = W + 'x' + H + '|' + key;
     if (key === this.maskKey) return this.hasGround;
     this.maskKey = key;
     if (!this.mask || this.mask.image.width !== W || this.mask.image.height !== H) {
       if (this.mask) this.mask.dispose();
+      V.geoVer++;
       this.mask = new T.DataTexture(new Uint8Array(N * 4), W, H, T.RGBAFormat);
       this.mask.magFilter = T.LinearFilter; this.mask.minFilter = T.LinearFilter; this.mask.wrapS = this.mask.wrapT = T.ClampToEdgeWrapping; this.mask.generateMipmaps = false;
     }
     const px = this.mask.image.data, LF = city.landFrac, BH = city.bh; px.fill(0);
-    let ground = false, any = false;
+    let ground = false;
     for (const a of act) {
       const v = a.v, f = v.flood || 0, s = v.scorch || 0, gr = v.grey || 0, dk = v.dark || 0;
       if (!(f || s || gr || dk)) continue;
-      any = true; if (f || s) ground = true;
+      if (f || s) ground = true;
       const C = coverOf(city, a.e), urban = !!a.e.K.urban;
       for (const c of C.idx) {
         const w = C.cov[c], land = LF ? Math.min(1, LF[c] * 1.4) : 1, o = c * 4, built = urban ? (BH ? Math.min(1, BH[c] / 6) : 1) : 1;
@@ -225,7 +251,7 @@
       }
     }
     this.mask.needsUpdate = true;
-    V.uEv.tex.value = this.mask; V.uEv.size.value.set(W, H); V.uEv.on.value = any ? 1 : 0;
+    V.uEv.tex.value = this.mask; V.uEv.size.value.set(W, H); V.uEv.on.value = 1;
     this.uG.uTex.value = this.mask;
     this.ground.scale.set(W, 1, H);
     this.hasGround = ground;
@@ -255,8 +281,8 @@
       const seen = new Set(), step = 40 / CFG.CELL_M, side = 14 / CFG.CELL_M, flen = 26 / CFG.CELL_M;
       for (const id in net.segments) {
         const s = net.segments[id]; if (R.types.indexOf(s.type) < 0 || !built(s)) continue;
-        const k = M.trackKey ? M.trackKey(s) : id; if (seen.has(k)) continue; seen.add(k);
-        const pts = (M.segGeom(net, s, city) || {}).pts || [];
+        const cs = g.compiled?.segs?.get(id), k = cs?.coHost || id; if (seen.has(k)) continue; seen.add(k);
+        const pts = cs?.railG?.pts || cs?.g?.pts || M.segGeom(net, s, city)?.pts || [];
         let acc = step / 2, kk = 0;
         for (let i = 1; i < pts.length; i++) {
           const ax = pts[i - 1][0], ay = pts[i - 1][1], dx = pts[i][0] - ax, dy = pts[i][1] - ay, l = Math.hypot(dx, dy); if (l < 1e-6) continue;
@@ -282,7 +308,7 @@
     return n;
   };
   Fx3D.prototype.update = function (R, info) {
-    const g = R.game, V = this.V; if (!g || !g.city) return;
+    const g = R.game; if (!g || !g.city) return;
     if (this.city !== g.city) { this.city = g.city; this.maskKey = ''; this.fKey = ''; this.fence.count = 0; }
     const act = FX.active(g), under = info.under || 0, show = under < 0.5 && R.tEase > 0.5;
     const ground = this.updateMask(g.city, act);
@@ -292,7 +318,7 @@
     // 围挡：表现集合、线网规模或月份变化时重排
     const fa = act.filter(function (a) { return a.v.site || a.v.repair; });
     let fk = '';
-    if (fa.length) { fk = fa.map(function (a) { return a.e.id; }).join(',') + '|' + (g.net ? Object.keys(g.net.segments).length + ':' + Object.keys(g.net.stations).length : 0) + '|' + g.clock.y + '-' + g.clock.m; }
+    if (fa.length) { fk = fa.map(function (a) { return a.e.id; }).join(',') + '|' + g.netVersion + '|' + g.clock.y + '-' + g.clock.m; }
     if (fk !== this.fKey) { this.fKey = fk; if (fa.length) this.layoutFences(g, fa); else this.fence.count = 0; }
     this.group.visible = show && this.fence.count > 0 && (R.cam ? R.cam.zoom : 0) >= 10;
     this.group.scale.y = R.h3 || 0.5;
@@ -323,11 +349,9 @@
     V.geoVer++;
   };
   Fx3D.prototype.dispose = function () {
-    const V = this.V;
     this.group.removeFromParent(); this.ground.removeFromParent();
-    this.fence.geometry.dispose(); this.fenceMat.dispose(); this.groundMat.dispose();
-    if (this.mask) this.mask.dispose();
-    if (V && V.uEv) { V.uEv.on.value = 0; V.uEv.tex.value = V.uEvBlank; }
+    this.fence.dispose(); this.fence.geometry.dispose(); this.fenceMat.dispose(); this.groundMat.dispose();
+    this.releaseMask();
   };
   FX.Fx3D = Fx3D;
 })(window.CM);

@@ -28,19 +28,19 @@
   const rnd = (function () { let s = 20120601; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; })();
   // ---------- 列车：站间平滑加减速，停站后开往下一站，到终点折返 ----------
   const trains = [];
-  lines.forEach(function (P, li) {
+  lines.forEach(function (P) {
     const n = Math.max(2, Math.round(P.L / TRAIN_GAP));
     for (const dir of [1, -1]) for (let k = 0; k < n; k++) {
       const u = (k + (dir > 0 ? 0 : 0.5) + rnd() * 0.3) / n, d0 = u * P.L;
       let i = 0; while (i + 2 < P.st.length && P.st[i + 1] <= d0) i++;
       const a = dir > 0 ? i : i + 1;
-      trains.push({ P: P, li: li, dir: dir, i: a, t: rnd() * 6, dwell: rnd() < 0.3 ? rnd() * TRAIN_DWELL : 0 });
+      trains.push({ P: P, dir: dir, i: a, t: rnd() * 6, dwell: rnd() < 0.3 ? rnd() * TRAIN_DWELL : 0 });
     }
   });
   const segTime = function (len) { return len / TRAIN_V + 1.2; };
   const stepTrain = function (T, dt) {
     const st = T.P.st;
-    if (T.dwell > 0) { T.dwell -= dt; return; }
+    if (T.dwell > 0) { T.dwell -= dt; T.t = 0; return; }
     const j = T.i + T.dir;
     if (j < 0 || j >= st.length) { T.dir = -T.dir; T.dwell = TRAIN_DWELL * 1.5; return; }
     T.t += dt;
@@ -73,6 +73,7 @@
     return best;
   };
   roads.forEach(function (R, ri) { R.j0 = joinAt(ri, 0); R.j1 = joinAt(ri, R.n - 1); });
+  grid.clear();   // 路口关系已写入道路对象，释放构建时的临时索引。
   const cars = []; for (let i = 0; i < CAR_N; i++) cars.push(newCar({}, true));
   const stepCar = function (c, dt) {
     let R = roads[c.r]; c.d += c.v * c.dir * dt;
@@ -97,14 +98,15 @@
     const box = cv.parentNode, cw = box.clientWidth, ch = box.clientHeight; if (!cw || !ch) return false;
     const dpr = Math.min(1.5, window.devicePixelRatio || 1), k = Math.min(dpr, 2600 / cw);
     const w = Math.round(cw * k), h = Math.round(ch * k);
-    if (w !== W || h !== H) { W = cv.width = w; H = cv.height = h; cache = null; }
+    if (w !== W || h !== H) { W = cv.width = w; H = cv.height = h; theme = ''; }
     sc = W / D.w;   // 拍摄像素 → 画布像素
     sized = true; return true;
   };
   // 线路与车站：近大远小，按每段的透视比例取线宽；按主题缓存成一张图
   const buildCache = function () {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d'), N = dark(); g.lineCap = 'round'; g.lineJoin = 'round';
+    const c = cache || document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'), N = dark(); if (!g) return null;
+    g.lineCap = 'round'; g.lineJoin = 'round';
     for (const pass of [0, 1]) for (const P of lines) {
       for (let i = 0; i + 1 < P.n; i++) {
         const dw = P.w[i + 1] - P.w[i] || 1e-6, s = Math.hypot((P.x[i + 1] - P.x[i]) * D.w, (P.y[i + 1] - P.y[i]) * D.h) / dw * sc;
@@ -125,7 +127,8 @@
   const draw = function () {
     if (!ctx || !resize()) return;
     const N = dark(), th = N ? 'd' : 'l';
-    if (th !== theme || !cache) { theme = th; cache = buildCache(); }
+    if (th !== theme) { theme = th; cache = buildCache(); }
+    if (!cache) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(cache, 0, 0);
     // 车辆：右侧通行，按透视缩放；浅色为小色块（按颜色分组成一条路径），深色为车灯（迎面白色、远去红色，光晕加亮点两遍）
     const q = {}, groups = N ? [new Path2D(), new Path2D(), new Path2D(), new Path2D()] : CAR_L.map(function () { return new Path2D(); });
@@ -167,20 +170,39 @@
     if (!document.hidden) { for (const T of trains) stepTrain(T, dt); for (const c of cars) stepCar(c, dt); draw(); }
     raf = requestAnimationFrame(frame);
   };
-  // Redraw once if the movement preference or display scale changes on the menu.
-  const reduced = function () { return CM.Settings && CM.Settings.reducedMotion ? CM.Settings.reducedMotion() : false; };
+  let visible = false;
+  const stop = function () {
+    on = false;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
+  const pause = function () {
+    stop();
+    if (!cv) return;
+    cv.parentNode.style.animationPlayState = 'paused';
+    // 生成城市时底图仍可见，冻结上一帧。进城后等淡出完成再释放画布。
+    if (!document.getElementById('menubg')?.classList.contains('off')) return;
+    if (cache) { cache.width = 0; cache = null; }
+    cv.width = cv.height = W = H = 0; theme = ''; sized = false;
+  };
+  const motion = function () {
+    if (!visible) return;
+    const reduced = CM.Settings?.reducedMotion?.();
+    cv.parentNode.style.animationPlayState = reduced ? 'paused' : '';
+    if (reduced) { stop(); draw(); return; }
+    if (!on) { on = true; last = 0; draw(); raf = requestAnimationFrame(frame); }
+  };
   MB.run = function (show) {
     clearTimeout(offT);
-    if (!show) { offT = setTimeout(function () { on = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } }, 700); return; }   // 背景淡出后再停
+    visible = show;
+    if (!show) { offT = setTimeout(pause, 700); return; }
     if (!cv) {
       const box = document.querySelector('#menubg .mbg-cam'); if (!box) return;
       cv = document.createElement('canvas'); cv.className = 'mbg-fx'; box.appendChild(cv); ctx = cv.getContext('2d');
-      // 切换主题（视图过渡的回调里）立即按新主题重画，圆形展开的新画面里就是新配色
-      new MutationObserver(function () { if (theme !== (dark() ? 'd' : 'l')) draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-      window.addEventListener('resize', function () { sized = false; if (cv) draw(); });
+      if (!ctx || !window.Path2D) { ctx = null; return; }
+      new MutationObserver(function () { if (visible && theme !== (dark() ? 'd' : 'l')) draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      window.addEventListener('resize', function () { sized = false; if (visible) draw(); });
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.addEventListener?.('change', motion);
     }
-    document.getElementById('menubg').style.setProperty('--cm-menu-motion', reduced() ? 'paused' : 'running');
-    if (reduced()) { on = false; draw(); return; }
-    if (!on) { on = true; last = 0; draw(); if (!raf) raf = requestAnimationFrame(frame); }
+    if (ctx) motion();
   };
 })(window.CM);

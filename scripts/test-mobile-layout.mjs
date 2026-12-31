@@ -119,12 +119,38 @@ async function runMobileChecks({evaluate:E,send,screenshot,delay,task,fs,path,un
  // Native input with the game's normal animation preference.
  await E('document.getElementById("mobile-test-motion").remove();CM.Settings.set("language","zh-CN");CM.ui.closePanel(true);true');await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait();await delay(500);
  for(const t of ['edit','demolish','select']){await tap('CM.ui.tbtns.'+t);if(!await E('CM.ui.tools.tool==='+JSON.stringify(t)))throw Error('Animated touch failed: '+t);}await tap('CM.ui.opsDock');await until('!!CM.ui.opsApp&&!CM.ui.opsApp.el.getAnimations().some(a=>a.playState==="running")');await delay(150);await tap('document.querySelector(".mc-exit")');await delay(350);if(await E('!!CM.ui.opsApp'))throw Error('Native app exit failed');await until('!document.querySelector(\".mc-app\")&&Number(getComputedStyle(CM.ui.opsDock).opacity)>.99',5000);await audit('normal animation HUD');
+ // 地铁芯会将提示移入自身窗口。退出时 HUD 的推荐目标不能从时间栏上方滑过。
+ for(const [width,height] of [[390,844],[844,390]]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});await wait();
+  const exitOverlap=await E(`(async()=>{
+    const u=CM.ui,frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    u.openOpsApp('lines'); await frame(); await frame();
+    u.opsApp.close(null,true);
+    for(let i=0;i<5;i++){
+      await frame();
+      const chip=document.querySelector('#feed .dv-hud');
+      if(!chip||!chip.getClientRects().length)continue;
+      for(const b of u.top.querySelectorAll('button:not([disabled])')){
+        const r=b.getBoundingClientRect();
+        if(!r.width||!r.height)continue;
+        if(chip.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))return b.dataset.act||b.textContent||'HUD';
+      }
+    }
+    return null;
+  })()`);
+  if(exitOverlap)throw Error('Development goal covered '+exitOverlap+' on app exit '+width);
+ }
+ console.log('PASS normal animation HUD and immediate Metro Core exit without overlapping time controls');
  if(!process.env.CM_MOBILE_INPUT_ONLY)await runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,report});
  await checkTutorial();
  async function checkTutorial(){
- // Real tutorial: long English cards scroll within the space above the footer.
- await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await E('CM.newGame({map:"tutorial",mode:"free",tutorial:true,seed:20000101});true');await until('!CM.isLoading()&&CM.game?.tutorial');await until('!!document.querySelector("#screen:not(.hidden) .mission-card .primary")');await E('document.querySelector(".mission-card .primary").scrollIntoView({block:"center"});true');await delay(200);await tap('document.querySelector(".mission-card .primary")');await until('CM.ui.screen.classList.contains("hidden")');await E('CM.ui.toasts.replaceChildren();true');
- for(const lang of ['zh-CN','en'])for(const[w,h]of[[320,568],[375,667],[568,320]]){await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",1.15);true');await wait();await audit('tutorial '+lang+'/'+w+'/'+h,'#hudTop button,#toolbar button,.br-dock button,#coach button','#toolbar button,.br-dock button');await E('(()=>{const c=document.getElementById("coach");if(c)c.scrollTop=c.scrollHeight;return true})()');await audit('tutorial actions','#coach button','#coach .co-acts button');if(lang==='en')await screenshot('after-tutorial-'+w);}
+ // Check the real opening card, then the collapsed and expanded controls in both orientations.
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await E('CM.newGame({map:"tutorial",mode:"free",tutorial:true,seed:20000101});true');await until('!CM.isLoading()&&CM.game?.tutorial');await until('!!document.querySelector("#screen:not(.hidden) .qw-start .qw-story .primary")');await E('document.querySelector(".qw-start .qw-story .primary").scrollIntoView({block:"center"});true');await delay(200);await tap('document.querySelector(".qw-start .qw-story .primary")');await until('CM.ui.screen.classList.contains("hidden")');await E('CM.ui.toasts.replaceChildren();true');
+ for(const lang of ['zh-CN','en'])for(const[w,h]of[[320,568],[375,667],[568,320]]){await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});await E('CM.Settings.set("language",'+JSON.stringify(lang)+');CM.Settings.set("uiScale",1.15);true');await wait();await audit('tutorial '+lang+'/'+w+'/'+h,'#hudTop button,#toolbar button,.br-dock button,#coach button','#toolbar button,.br-dock button');await E('(()=>{const c=document.getElementById("coach");if(c)c.scrollTop=c.scrollHeight;return true})()');await audit('tutorial actions','#coach button','#coach .qw-actionline button');
+ await delay(360);await until('!CM.R.cam.fly');
+ const banks=await E('[[19.6,25.4],[18.4,15.4]].map(([x,y])=>{const p=CM.R.P(x,y,0,{});return [p.x,p.y,document.elementFromPoint(p.x,p.y)===CM.R.cv]})');
+ if(!banks.every(p=>p[2]))throw Error('Tutorial marker covered '+w+'x'+h+' '+JSON.stringify(banks));
+ if(lang==='en')await screenshot('after-tutorial-'+w);}
  await runDisplayTutorialChecks({E,send,tap,wait,audit,until:expr=>until(expr,8000),delay});
  await E('CM.Tutorial.detach();CM.ui.closePanel(true);CM.Settings.set("uiScale",1);true');await send('Emulation.setTouchEmulationEnabled',{enabled:false});await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});await wait();await audit('desktop HUD preserved');report.nativeTouch=true;report.animationSmoke=!process.env.CM_MOBILE_TUTORIAL_ONLY;
  report.missing=await E('CM.I18n.missing()');if(report.missing.length)throw Error('Untranslated interface text: '+JSON.stringify(report.missing));
@@ -211,14 +237,14 @@ async function runPatchChecks({E,send,tap,wait,audit,until,delay,screenshot,repo
 
   // Purchase, allocate and partially sell through the real dialogs and native touch/typing.
   await send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true});
-  await E('CM.Settings.set("language","en");CM.Settings.set("uiScale",1);window.patchBefore={funds:CM.game.econ.funds,ids:CM.game.fleet.trains.map(t=>t.id)};CM.ui.showTrainShop(null,null,"车辆段",8);true');await wait();
+  await E('CM.Settings.set("language","en");CM.Settings.set("uiScale",1);window.patchBefore={funds:CM.game.econ.funds,capex:CM.game.econ.capex,ids:CM.game.fleet.trains.map(t=>t.id)};CM.ui.showTrainShop(null,null,"车辆段",8);true');await wait();
   await E('document.querySelector(".fo-buy .seg-ctl button").scrollIntoView({block:"center"});true');
   await tap('document.querySelector(".fo-buy .seg-ctl button")');
   await E('const q=document.querySelector(".fo-qty");q.scrollIntoView({block:"center"});q.focus();q.select();true');
   await send('Input.insertText',{text:'7'});
   await E('document.querySelector(".fo-qty").blur();document.querySelector("#screen .modal-actions .primary").scrollIntoView({block:"center"});true');
   await tap('document.querySelector("#screen .modal-actions .primary")');
-  await E('CM.ui.closeScreen();window.patchBought=CM.game.fleet.trains.filter(t=>!patchBefore.ids.includes(t.id));if(patchBought.length!==7)throw Error("Typed purchase quantity was not used");const expected=CM.Fleet.price(CM.game,CM.Fleet.model(patchBought[0].model),patchBought[0].cars,CM.game.clock.y)*7;if(Math.abs(patchBefore.funds-CM.game.econ.funds-expected)>.00001)throw Error("Purchase charge does not match quantity");window.patchPlan=CM.Fleet.allocPlan(CM.game);CM.ui.showFleetAlloc();true');
+  await E('CM.ui.closeScreen();window.patchBought=CM.game.fleet.trains.filter(t=>!patchBefore.ids.includes(t.id));if(patchBought.length!==7)throw Error("Typed purchase quantity was not used");const expected=CM.Fleet.price(CM.game,CM.Fleet.model(patchBought[0].model),patchBought[0].cars,CM.game.clock.y)*7;const grant=Math.min(expected,Math.max(0,patchBefore.capex));if(Math.abs(patchBefore.funds-CM.game.econ.funds-(expected-grant))>.00001||Math.abs(patchBefore.capex-CM.game.econ.capex-grant)>.00001)throw Error("Purchase charge does not match quantity "+JSON.stringify({expected,grant,cash:patchBefore.funds-CM.game.econ.funds,capital:patchBefore.capex-CM.game.econ.capex}));window.patchPlan=CM.Fleet.allocPlan(CM.game);CM.ui.showFleetAlloc();true');
   await wait();
   if(await E('patchPlan.moved>0')) {
     await E('document.querySelector("#screen .modal-actions .primary").scrollIntoView({block:"center"});true');
@@ -508,36 +534,43 @@ async function runSharedInteractionChecks({E,send,tap,wait,audit,delay,until}) {
 async function runDisplayTutorialChecks({E,send,tap,wait,audit,until,delay}) {
  await send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true});
  await E('CM.Settings.set("language","zh-CN");CM.Settings.set("uiScale",1);true');
- // Load an existing step by its stable ID, then visit each of the new checkpoints.
- const resume=async id=>{
-  await E('CM.game.tutorial.auto=false;CM.game.tutorial.stepId='+JSON.stringify(id)+';CM.Tutorial.attach(CM.ui,CM.game);true');
+ // Exercise current step IDs and migrate old checkpoints.
+ const resume=async (id,current=id)=>{
+  await E('CM.Tutorial.detach();CM.ui.setLayer("none");CM.game.tutorial={briefed:true,stepId:'+JSON.stringify(id)+',auto:false,done:[]};CM.Tutorial.attach(CM.ui,CM.game);true');
   await wait();
-  if(!await E('CM.game.tutorial.stepId==='+JSON.stringify(id)+'&&!!document.getElementById("coach")'))throw Error('Tutorial resume '+id);
+  if(!await E('CM.game.tutorial.stepId==='+JSON.stringify(current)+'&&!!document.getElementById("coach")'))throw Error('Tutorial resume '+id);
  };
- for(const id of ['look','gapview']){
-  await resume(id);
-  await until('!CM.ui.layerPanelOpen()&&!CM.ui.blocking()&&CM.ui.layerBtn.classList.contains("coach-target")');
+ for(const id of ['look','pop']){
+  await resume(id,'look');
+  await until('!CM.ui.layerPanelOpen()&&!CM.ui.blocking()&&CM.ui.layerBtn.classList.contains("qw-glow")');
   await tap('CM.ui.layerBtn');
   await until('CM.ui.layerPanelOpen()&&!!CM.ui.dockBtns.gap');
   await wait();
   await E('CM.ui.dockBtns.gap.scrollIntoView({block:"center"});true');await wait();
   await tap('CM.ui.dockBtns.gap');
-  await until('CM.ui.layer==="gap"&&CM.game.tutorial.done.includes("'+id+'")');
+  await until('CM.ui.layer==="gap"&&CM.game.tutorial.done.includes("look")');
  }
- await resume('journey');
+ await resume('journey','voices');
  await tap('CM.ui.satDock');await wait();
- await until('!!document.querySelector(".vx-nav[data-v=route].coach-target")');
+ await until('!!document.querySelector(".vx-post.clickable .vx-act.rep.qw-glow")');
+ await E('document.querySelector(".vx-post.clickable .vx-act.rep.qw-glow").scrollIntoView({block:"center"});true');await wait();
+ await tap('document.querySelector(".vx-post.clickable .vx-act.rep.qw-glow")');await wait();
+ await until('!!document.querySelector(".vx-nav[data-v=route].qw-glow")');
  await tap('document.querySelector(".vx-nav[data-v=route]")');await wait();
- await until('!!document.querySelector(".nv-map.coach-target")');
+ await until('!!document.querySelector(".nv-map.qw-glow")');
  for(const fx of [.37,.64]){
   const point=await E('(()=>{const r=document.querySelector(".nv-map").getBoundingClientRect();return {x:r.left+r.width*'+fx+',y:r.top+r.height*0.45}})()');
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await delay(350);
  }
- await until('CM.game.tutorial.done.includes("journey")&&!!document.querySelector(".vx-exit.coach-target")');
+ await until('!!document.querySelector(".nv-per button.qw-glow")');
+ await tap('document.querySelector(".nv-per button.qw-glow")');await wait();
+ await until('!!document.querySelector(".nv-swap.qw-glow")');
+ await tap('document.querySelector(".nv-swap.qw-glow")');await wait();
+ await until('CM.game.tutorial.done.includes("voices")&&!!document.querySelector(".qw-inline .qw-go")');
  await tap('document.querySelector(".vx-exit")');await wait();
- await resume('adv-fare');
+ await resume('adv-fare','fare');
  await E('CM.Tutorial.detach();CM.ui.showSettings("display");true');await wait();
  await E('document.querySelector("[data-setting=resolution]").scrollIntoView({block:"center"});true');await wait();
  await audit('resolution options','[data-setting=resolution] button','[data-setting=resolution] button');

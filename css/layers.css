@@ -1,7 +1,7 @@
 /* 左下角图层与可收起的图例 */
 .cm-layers-open #legendCard { display:none; pointer-events:none }
 #legendCard[data-layer] .lc-head {transition-property:none}
-#layerPanel button:not(.lp-btn),#legendCard button[class^="ly-"] {
+#legendCard button[class^="ly-"] {
   display:flex; align-items:center; justify-content:center; gap:7px; cursor:pointer; min-width:0;
   border:0; border-radius:10px; padding:0; background:transparent; font-weight:600;
   line-height:1.32; transition:color .14s,background .14s; color:var(--text); touch-action:manipulation
@@ -28,13 +28,13 @@
 .ly-label i {display:none;max-width:118px;height:4px;border-radius:4px;margin-top:4px}
 #legendCard .lc-badge {width:30px;height:30px;border-radius:10px;margin:0 2px;flex:none}
 #legendCard .lc-head .iconbtn {width:34px;height:34px;flex:none}
-#legendCard[data-layer] .lc-body {min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:1px 12px 12px;scrollbar-width:thin}
+#legendCard[data-layer] .lc-body {min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:1px 12px 12px;scrollbar-width:none}
 #legendCard.ly-closed .lc-body {display:none}
 #legendCard.ly-closed .ly-fold>.ico {transform:none}
 #legendCard.ly-closed .ly-label i {display:block}
 #legendCard.ly-closed {width:232px}
 @media (hover:hover) {
-  #layerPanel button:not(.lp-btn):hover:not(:disabled),#legendCard button[class^="ly-"]:hover {background:var(--accent-soft);color:var(--accent)}
+  #legendCard button[class^="ly-"]:hover {background:var(--accent-soft);color:var(--accent)}
 }
 :root.map-compact #legendCard[data-layer] {z-index:12}
 :root.map-compact #legendCard .lc-head .iconbtn {width:42px;height:42px}
@@ -61,16 +61,10 @@
 #layerPanel[data-tab="quick"] .lp-row {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;flex:none}
 #layerPanel[data-tab="quick"] .lp-sep {width:auto;margin:4px 3px;flex:none;height:1px}
 #layerPanel[data-tab="quick"] .lp-btn {width:100%;height:38px;padding:0}
-#layerPanel[data-tab="quick"] .ly-more {font-size:12px;min-height:29px;color:var(--muted);margin-top:3px}
 :root.map-compact #layerPanel[data-tab="quick"] .lp-btn {height:43px}
-:root.map-compact #layerPanel[data-tab="quick"] .ly-more {min-height:34px}
 :root.map-compact.map-short #layerPanel[data-tab="quick"] .lp-btn {height:37px}
 :root.map-compact.map-short #layerPanel[data-tab="quick"] .lp-sep {margin-block:2px}
-:root.map-compact.map-short #layerPanel[data-tab="quick"] .ly-more {min-height:30px}
 :root.map-compact #layerPanel[data-tab="quick"]:not(.hidden) {animation:lpIn .16s var(--ease) both}
-#layerPanel[data-tab="quick"].lp-more .lp-row {grid-template-columns:repeat(2,minmax(0,1fr))}
-#layerPanel[data-tab="quick"].lp-more .lp-btn {display:flex;align-items:center;justify-content:center;font-size:13px;gap:5px;font-weight:600;min-width:0}
-#layerPanel[data-tab="quick"].lp-more .lp-btn .ico {width:17px;height:17px}
 .cm-layers-open #app #dock {visibility:visible}
 :root.map-compact.cm-legend-expanded:not(.cm-layers-open) #app #dock:not(.hidden) {visibility:hidden}
 :root.map-compact.map-landscape.cm-legend-expanded:not(.cm-layers-open) #app #dock:not(.hidden) {visibility:visible}

@@ -110,13 +110,38 @@ assert.equal(merged.cityAccounts.cash.fs, 44950);
 assert.equal(merged.overdue, 0);
 assert.ok(E.isConsistent(merged));
 console.log('PASS Guangfo separate arrears repayment');
+// 同城与跨城建设补助。归属地独立，一般余额和债务都不能跟着增长。
+{
+  const e=create();
+  e.restoreCityAccounts(null,'gz');
+  const cash=copy(e.cityAccounts.cash), start=e.funds;
+  e.income('reward',100,'fs',true);
+  e.income('reward',400,{gz:3,fs:1},true);
+  assert.deepEqual(copy(e.cityAccounts.capital),{gz:300,fs:200});
+  assert.deepEqual(copy(e.cityAccounts.cash),cash);
+  assert.equal(e.funds,start);
+  assert.equal(e.cur.bond,0);
+  assert.equal(e.capex,500);
+  assert.equal(e.cur.reward,500);
+  assert.equal(e.cur.capexReward,500);
+  assert.ok(E.isConsistent(e));
+  const data=copy(e.serialize()), next=E.restore(data,{y:2000,m:1,d:1});
+  next.restoreCityAccounts(data.cityAccounts);
+  next.spendBuild({construction:120},'专项',{y:2000,m:1,d:1},false,{fs:{construction:120}});
+  assert.deepEqual(copy(next.cityAccounts.capital),{gz:300,fs:80});
+  assert.equal(next.capex,380);
+  assert.equal(next.funds,start);
+  assert.ok(E.isConsistent(next));
+  console.log('PASS Guangfo construction grant split, save and localized construction');
+}
+
 
 // 由换乘通道相接的两座运营站计入同一套换乘、商业和财务口径。
 load('metro');
 CM.UI = function () {};
 CM.ICON = {};
-load('pages');
 load('station-design');
+load('pages');
 const retail = (kind, hub, level = 1) => {
   const a = { id: 'A', x: 2, y: 2, size: 'M', tod: level, design: { facilities: [{kind:'shop', count:2}] } };
   const b = { id: 'B', x: 3, y: 2, size: 'M' };

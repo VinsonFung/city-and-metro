@@ -126,11 +126,16 @@
       for (const dir of dirs) {
         const legs = [];
         const changing=[];
+        const shared=[];
         const mk = function (k, rev) {
           const Lm = rt.legLenM[k], T = rt.legSec[k];
           const stop=rev?k:(k+1)%n, end=rt.loop?-1:stop===0?0:stop===n-1?1:-1;
           const dwell=end>=0?(rt.turnSec?.[end]??mc.turnaround):(rt.dw?.[stop]??rt.dwell??mc.dwell);
           const leg={ k: k, rev: rev, d0: rev ? rt.stopDist[k + 1] : rt.stopDist[k], d1: rev ? rt.stopDist[k] : rt.stopDist[k + 1], T: T, Lm: Lm, v: legSpeed(Lm, T, a), dwell: dwell };
+          if(net.sharedTracks){
+            const edge=net.rideEdge[r][2*k+(rev?1:0)];
+            if(net.sharedTracks.edges.has(edge))shared.push({leg,edge});
+          }
           if(end>=0 && rt.turnKind && rt.turnKind[end]!=='normal')leg.turn=rt.turnKind[end];
           if(end<0 && rt.passingStops){
             const pass=rt.passingStops.find(p=>p.k===stop);
@@ -145,6 +150,7 @@
         const og = old.get(key);
         const g = { key: key, r: r, dir: dir, rt: rt, legs: legs, cycle: cycle, lastDep: og ? og.lastDep : -1e9, count: 0 };
         if(changing.length)g.changing=changing;
+        if(shared.length)g.shared=shared;
         this.groups.set(key, g);
       }
     }
@@ -169,15 +175,22 @@
     const pl = model && model.fleetOf ? model.fleetOf(this.netRef) : null, fp = pl && pl[t.g.r];
     if (!fp) return t;
     const us = fp.units[t.g.rt.loop ? t.g.dir : 0]; if (!us || !us.length) return t;
-    const u = us[(t.id * 7) % us.length]; t.mdl = u.m; t.cars = Math.min(u.cars, t.g.rt.cars);
+    // 轮换只跟本方向的发车次数有关，避免车数为 7 的倍数或多线交错发车时反复显示同一组车。
+    const i = (t.g.unitIndex || 0) % us.length, u = us[i];
+    t.g.unitIndex = (i + 1) % us.length;
+    t.mdl = u.m; t.cars = Math.min(u.cars, t.g.rt.cars);
     return t;
   };
   // 按发车间隔 h 沿整个周转铺满一组列车（第 i 列在 i·h 之前从起点发车）
   Agents.prototype.fillGroup = function (g, h, alpha, model) {
-    const need = Math.max(1, Math.ceil(g.cycle / h));
+    const need = Math.max(1, Math.ceil(g.cycle / h - 1e-6));
     for (let i = 0; i < need; i++) {
       let off = i * h, leg = 0;
-      while (leg < g.legs.length && off >= g.legs[leg].T + g.legs[leg].dwell) { off -= g.legs[leg].T + g.legs[leg].dwell; leg++; }
+      while (leg < g.legs.length) {
+        const L=g.legs[leg], travel=L.T+(L.delay||0);
+        if(off<travel+L.dwell){off=off<travel?off*(L.rate||1):off-(L.delay||0);break;}
+        off-=travel+L.dwell;leg++;
+      }
       if (leg >= g.legs.length) break;
       this.trains.push(this.dress({ id: ++this.seq, g: g, gkey: g.key, leg: leg, t: off, alpha: alpha, dying: false, held: false }, model));
       g.count++;
@@ -192,7 +205,17 @@
     const vt = this.vt;
     if (net) {
       const fill = this.fillPending;
+      const shared = net.sharedTracks && model.live?.per;
+      const da = shared && CM.Model.trackDelay(net,shared[W.p0]);
+      const db = shared && W.w1 && CM.Model.trackDelay(net,shared[W.p1]);
       this.groups.forEach((g) => {
+        // 只放慢共线区间的行驶进度，时段切换时保持列车位置和停站时长。
+        if(g.shared)for(const {leg,edge} of g.shared){
+          const next=(da?da[edge]*W.w0:0)+(db?db[edge]*W.w1:0);
+          if(next===(leg.delay||0))continue;
+          g.cycle+=next-(leg.delay||0);
+          leg.delay=next;leg.rate=next?leg.T/(leg.T+next):1;
+        }
         if(g.changing)for(const {leg,pass,dwell} of g.changing){
           const active=pass.routes.some(i=>model.freqAt(i,W,g.rt.loop?g.dir:null)>0);
           const next=dwell+(active?0:pass.sec);
@@ -200,7 +223,7 @@
         }
         const f = model.freqAt(g.r, W, g.rt.loop ? g.dir : null);   // 环线两个方向的列车数可以不同（v2.5）
         g.h = f > 0.1 ? 3600 / f : Infinity;
-        g.need = isFinite(g.h) ? Math.max(1, Math.ceil(g.cycle / g.h)) : 0;
+        g.need = isFinite(g.h) ? Math.max(1, Math.ceil(g.cycle / g.h - 1e-6)) : 0;
         if ((fill || g.refill) && isFinite(g.h) && g.count === 0) { this.fillGroup(g, g.h, fill ? 1 : 0, model); return; }
         g.refill = false;
         if (g.count < g.need && vt >= g.lastDep + g.h) {
@@ -223,6 +246,12 @@
       let guard = 0;
       while (rem > 0 && guard++ < 50) {
         const L = g.legs[t.leg];
+        if(L.delay && t.t<L.T){
+          if(t.t<0){const wait=Math.min(rem,-t.t);rem-=wait;t.t+=wait;if(!rem)break;}
+          const run=(L.T-t.t)/L.rate;
+          if(rem<run){t.t+=rem*L.rate;break;}
+          rem-=run;t.t=L.T;
+        }
         const end = L.T + L.dwell, nextLeg = (t.leg + 1) % g.legs.length;
         if (t.t < 0 && t.t + rem >= 0) t.passengers = this.legPassengers(t, L, model, W);
         if (t.t + rem >= L.T && t.nextPassengers == null) t.nextPassengers = this.legPassengers(t, g.legs[nextLeg], model, W);
@@ -307,8 +336,30 @@
     }
     return out;
   };
-  // 代表性乘客人数：只按满载率决定（每次停站最多 8 人），不逐人模拟客流
-  function paxCount(lf) { return lf <= 0.004 ? 0 : Math.min(8, Math.max(1, Math.round(lf * 6))); }
+  // 只读本站本交路的站台边。上车边已含换乘，下车还要计入转向其他交路或站间通道的人。
+  function paxCount(lf, model, W, group, leg, board) {
+    if (!(lf > 0)) return 0;
+    const net=model?.net,r=group?.r,re=net?.rideEdge?.[r];
+    if (leg && re && W && net.inStart && net.outStart && model.edgeLoadAt && model.freqAt) {
+      const dir=leg.rev?1:0,edge=re[2*leg.k+dir];
+      const platform=board?net.eFrom[edge]:net.eTo[edge];
+      const starts=board?net.inStart:net.outStart,edges=board?net.inEdge:net.outEdge;
+      let flow=0;
+      for(let i=starts[platform];i<starts[platform+1];i++){
+        const e=edges[i],kind=net.eType[e];
+        if(board?kind===0:kind===1||kind===6||(kind===4&&net.eLeg[e]<0))flow+=model.edgeLoadAt(e,W);
+      }
+      const freq=model.freqAt(r,W,group.rt.loop?dir:null);
+      if(!(freq>0&&flow>0))return 0;
+      // 普通中途站两个方向可能共用一个站台节点，端点只有一个发车方向。
+      const stop=leg.k+Number(board===!!leg.rev);
+      const both=stop>0&&stop<group.rt.stIdx.length-1&&net.eFrom[re[2*stop]]===net.eFrom[re[2*stop-1]];
+      const riders=flow/(freq*(both?2:1));
+      return Math.min(8,Math.round(.85*Math.sqrt(riders)));
+    }
+    // 无分站边的旧数据只取本车区间满载率。
+    return lf<=.004?0:Math.min(8,Math.max(1,Math.round(8*Math.sqrt(lf))));
+  }
   Agents.paxCount = paxCount;
   Agents.prototype.legPassengers = function (t, L, model, W) {
     const net = this.netRef, re = net && net.rideEdge && net.rideEdge[t.g.r];
@@ -363,18 +414,36 @@
     lk.window=night?'#ffe496':lf>1?'#ffc8c8':lk.win;
     return lk;
   };
-  Agents.prototype.trainRiders = function (t, ph, nCar, out) {
-    out = out || []; out.length = 0;
-    if (ph.door <= 0 || nCar <= 1) return out;
-    const cap = Math.max(1, Agents.trainCapacity(t));
-    const nA = ph.state === 'dwell' ? paxCount((t.passengers || 0) / cap) : 0;
-    const nB = paxCount(this.trainPassengers(t) / cap), stop = t.id * 131 + t.leg * 17, pal = this.pal || PED_COLORS, DF = Agents.formOf(t).doors;
-    for(let j=0;j<nA+nB;j++){
-      const board=j>=nA,jj=board?j-nA:j,p=board?1-(ph.until-(DOOR.closeLead+.4+jj*DOOR.gap))/DOOR.walk:(ph.since-(DOOR.delay+DOOR.open*.5+jj*DOOR.gap))/DOOR.walk;
-      if(p<=0||p>=1)continue;
-      let car=Math.floor(U.hash2(stop,j,5)*nCar);const FM=Agents.formOf(t);if(FM.id==='tram'&&FM.sec>1&&nCar>1&&(car%FM.sec)%2===1)car--;   // 多模块电车只有单数模块开门：乘客走最近的有门模块
-      out.push({car:car,f:DF[Math.min(DF.length-1,Math.floor(U.hash2(stop,j,6)*DF.length))],side:U.hash2(stop,j,7)<.5?-1:1,spread:U.hash2(stop,j,8)-.5,board,p,u:U.smooth(p),alpha:Math.min(1,(board?1-p:p)*4+.25)*Math.min(1,(board?p:1-p)*6),color:pal[(U.hash2(stop,j,9)*pal.length)|0]});
-    }return out;
+  Agents.prototype.trainRiders = function (t, ph, nCar, model, W, out) {
+    out=out||[];out.length=0;
+    const g=t.g,L=g.legs[t.leg];
+    if(!L||ph.door<=0||nCar<1)return out;
+    // 开门前段下客，关门前上客。短停站按可用时间收紧两批动作，折返时只使用两端开门窗口。
+    const hold=ph.state==='hold',open=DOOR.delay+DOOR.open*.5,close=DOOR.closeLead+.4;
+    const available=(ph.since+ph.until-open-close)*.5;
+    const span=Math.min(DOOR.walk+DOOR.gap,available,L.turn&&!hold?L.dwell*.25-open-close:Infinity);
+    const board=ph.until-close<ph.since-open,age=board?ph.until-close:ph.since-open;
+    if(!(span>0&&age>0&&age<span)||(!board&&hold))return out;
+    const leg=board&&!hold?g.legs[(t.leg+1)%g.legs.length]:L;
+    const lf=(board?this.trainPassengers(t):t.passengers)/Math.max(1,Agents.trainCapacity(t));
+    const fm=Agents.formOf(t),df=fm.doors,sec=fm.sec||1;
+    const tram=fm.id==='tram'&&sec>1,first=fm.cab==='steam'&&nCar>1?1:0;
+    const modules=tram?Math.floor(nCar/sec)*Math.ceil(sec/2)+Math.ceil(nCar%sec/2):nCar-first;
+    const doors=modules*df.length,lanes=Math.min(4,doors);
+    const n=Math.min(lanes*2,paxCount(lf,model,W,g,leg,board));
+    if(!n)return out;
+    const stop=t.id*131+t.leg*17+(board?73:0),pal=this.pal||PED_COLORS;
+    const offset=Math.floor(U.hash2(stop,0,5)*doors),walk=Math.min(DOOR.walk,n>lanes?span*DOOR.walk/(DOOR.walk+DOOR.gap):span);
+    for(let j=0;j<n;j++){
+      const u=(age-(j>=lanes?span-walk:0))/walk;
+      if(u<=0||u>=1)continue;
+      const p=board?1-u:u;
+      const door=(offset+Math.floor((j%lanes)*doors/Math.min(lanes,n))+(j>=lanes?1:0))%doors;
+      const idx=Math.floor(door/df.length),opened=Math.ceil(sec/2);
+      const car=tram?Math.floor(idx/opened)*sec+2*(idx%opened):first+idx;
+      out.push({car,f:df[door%df.length],side:U.hash2(stop,j,7)<.5?-1:1,spread:U.hash2(stop,j,8)-.5,board,p,u:U.smooth(p),alpha:Math.min(1,(board?1-p:p)*4+.25)*Math.min(1,(board?p:1-p)*6),color:pal[(U.hash2(stop,j,9)*pal.length)|0]});
+    }
+    return out;
   };
   function drawFlatTrain(ctx, R, t, z, fm, fsec, joints, nCar, look, alpha, ph, riders, batch) {
     const head = joints[0], tail = joints[nCar], night = R.th.night;
@@ -383,7 +452,7 @@
       const L=t.g.legs[t.leg],rt=t.g.rt,C=R.game.model.net.C;
       const index=L.k+Number(!!L.rev === (ph.state==='hold'));
       const station=C.stations[rt.stIdx[index%rt.stIdx.length]];
-      if(station)doorSide=-CM.Metro.doorSide(station,rt.lineId)*(CM.RailView?.turnDoor?.(C,rt,t)??(Agents.turnPhase(t)===1?-1:1));
+      if(station)doorSide=-(CM.RailView?.doorSide?.(C,rt,t,station,L.rev?-1:1) ?? CM.Metro.doorSide(station,rt.lineId)*(CM.RailView?.turnDoor?.(C,rt,t)??(Agents.turnPhase(t)===1?-1:1)));
     }
     const width = U.clamp(z * 0.075, 2.4, 7.5), showWin = z >= 22, showDoor = z >= 30;
     ctx.globalAlpha = alpha;
@@ -475,7 +544,7 @@
     const tmp = {}, sp = {}, q = {};
     const v = R.view, hl = ui && ui.highlightLine;
     const tier = R.detail ? R.detail.tier : 0;
-    const showPax = z >= 30 && tier < 2 && (!game || game.speed <= 2);
+    const showPax = z >= 30 && tier < 2 && this.rate <= 3;
     let paxBudget = Math.round(CFG.perf.maxRiders * (tier === 1 ? 0.5 : 1));
     const UD = R.underDepth;
     const joints = this._joints || (this._joints = []), jp0 = this._jp0 || (this._jp0 = {});
@@ -495,8 +564,8 @@
       // 近景、跟随与上下客逐节投影，远景只取首尾。
       // 车体型式（v3.6）：铰接车按段画，各段沿轨道转弯
       const fm = Agents.formOf(t), fsec = fm.sec || 1, secLen = fm.car / fsec / CFG.CELL_M;
-      const closeSegment = !R.p3 && z>70 && CM.RailView.segment(net.C,rt,tmp.d,sp.dir)?.seg;
-      const local = closeSegment && (net.C.net.stations[closeSegment.a].design || net.C.net.stations[closeSegment.b].design);
+      const closeRail = !R.p3 && z>70 && CM.RailView.segment(net.C,rt,tmp.d,sp.dir);
+      const local = closeRail && (closeRail.coHost || closeRail.coApproach || detailedPlatform(net.C.net.stations[closeRail.seg.a]) || detailedPlatform(net.C.net.stations[closeRail.seg.b]));
       const close = local || (R.p3 && z > 70 && CM.Settings.get('stationModels') !== false);
       const form = close && (R.lineFormOf(rt.lineId, net.C.net) || fm);
       const blend = close ? U.smooth(U.clamp((z - 70) / 80, 0, 1)) : 0;
@@ -533,7 +602,7 @@
       // 三维车厢由 Actors3D 绘制（自己取外观）：这里只留点击跟随、声音与状态要用的数据
       if (R.p3 && R.follow !== t && !(showPax && ph.door > 0)) { t.riderFrame = -1; continue; }
       const riders=t.riders||(t.riders=[]);riders.length=0;
-      if(showPax&&paxBudget>0)this.trainRiders(t,ph,nCar,riders);
+      if(showPax&&paxBudget>0)this.trainRiders(t,ph,nCar,game?.model,this.W,riders);
       if(riders.length>paxBudget)riders.length=paxBudget;paxBudget-=riders.length;t.riderFrame=R.frame;
       if (!R.p3) {
         const fade = head.h < -0.01 ? U.lerp(0.55, 1, under) : U.lerp(1, 0.4, under);
@@ -559,7 +628,7 @@
   Agents.prototype.trainSpeed = function (t) {
     const L = t.g && t.g.legs[t.leg]; if (!L || t.t < 0 || t.t >= L.T) return 0;
     const a = CFG.metro.accel, ta = L.v / a;
-    return t.t < ta ? a * t.t : (t.t < L.T - ta ? L.v : a * (L.T - t.t));
+    return (L.rate||1)*(t.t < ta ? a * t.t : (t.t < L.T - ta ? L.v : a * (L.T - t.t)));
   };
   function heightAt(rt, p) {
     // posAt 进入两个端点时不写入 f，复用查询对象时不能继承上一次的插值。
@@ -664,7 +733,7 @@
       c.v+=U.clamp(target-c.v,-rate*dtv,rate*dtv);
       const distance=Math.min((oldV+c.v)*.5*dtv,gap);
       if (distance<oldV*dtv*.3) c.v=Math.min(c.v,distance/Math.max(1e-6,dtv));
-      c.brake=c.v<free*.45;
+      if(dtv>0)c.brake=oldV-c.v>.6*dtv/CFG.CELL_M;
       this.advanceCar(c,Math.max(0,distance),road,model,W);
       const current=road.links[c.link],currentPath=this.carLane(current,c.dir,c.lane);
       // 无后续可通行道路时，在仍然行驶中淡出；不能在片段末端停车并阻塞整条展示车流。
@@ -1144,6 +1213,7 @@
   };
   // 车站出入口（v3.4，与车站模型一致）：地下站两处出入口亭（站台两端、两侧各一）、高架站两侧的楼梯塔、地面站的站房与站台两端。
   // 按编译后的线网缓存；进出站的行人走到出入口为止（地下站在出入口「下楼梯」淡出、出站时从出入口走上来）
+  function detailedPlatform(st) { return st.design || st.pf && st.pf!=='side' && st.pf!=='spanish' && st.pf!=='island'; }
   const DOOR_LEN = { S: 0.28, M: 0.36, L: 0.46, XL: 0.58 }, doorCache = new WeakMap();
   Agents.prototype.stationDoors = function (C, k) {
     let m = doorCache.get(C); if (!m) doorCache.set(C, m = new Map());
@@ -1153,7 +1223,7 @@
     if (s?.design?.exits?.length) out=s.design.exits.map(e=>[s.x+e.x/CFG.CELL_M,s.y+e.y/CFG.CELL_M]);
     else if (s && Rn && Rn.platformsOf && C.net) {
       const len = DOOR_LEN[s.size] || 0.36;
-      for (const p of Rn.platformsOf(C.net, s, Array.from(C.stationLines[k] || []))) {
+      for (const p of (Rn.physicalPlatformsOf || Rn.platformsOf)(C.net, s, Array.from(C.stationLines[k] || []), C.tiers)) {
         if (!p.lead) continue;
         const ca = Math.cos(p.a), sa = Math.sin(p.a), at = function (along, side) { side += p.off || 0; along += p.al || 0; return [s.x + ca * along - sa * side, s.y + sa * along + ca * side]; };
         if (p.t === 'underground') { const E = CM.R && CM.R.stationEntrances && CM.R.game && CM.R.game.net === C.net ? CM.R.stationEntrances(C.net, C.net.stations[s.id] || s, Array.from(C.stationLines[k] || [])) : null; if (E && E.length) for (const q of E) out.push([q.x, q.y]); else out.push(at(-len * 0.72, 0.085), at(len * 0.72, -0.085)); }

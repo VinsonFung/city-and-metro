@@ -94,9 +94,17 @@
     }
     return { d: d + (closed ? 'Z' : ''), samples: samples };
   }
+  // 短区间即使横向只偏几像素，斜率也可能明显偏离八方向。保留亚像素误差，避免短钩。
+  const axisSlope = Math.tan(3 * Math.PI / 180);
+  function alignedLeg(dx, dy, tolerance) {
+    const major = Math.max(Math.abs(dx), Math.abs(dy)), minor = Math.min(Math.abs(dx), Math.abs(dy));
+    const diagonal = major - minor;
+    return Math.min(minor, diagonal) < tolerance && (minor <= Math.max(.35, major * axisSlope) ||
+      diagonal <= Math.max(.35, (major + minor) * axisSlope));
+  }
   function octilinearOptions(a, b) {
     const dx = b[0] - a[0], dy = b[1] - a[1], sx = Math.sign(dx), sy = Math.sign(dy), m = Math.min(Math.abs(dx), Math.abs(dy)), out = [];
-    if (Math.min(Math.abs(dx), Math.abs(dy), Math.abs(Math.abs(dx) - Math.abs(dy))) < 8) out.push([a, b]);
+    if (alignedLeg(dx, dy, 8)) out.push([a, b]);
     out.push([a, [a[0] + sx * m, a[1] + sy * m], b], [a, [b[0] - sx * m, b[1] - sy * m], b]);
     if (Math.abs(dx) > Math.abs(dy)) { const l = (Math.abs(dx) - Math.abs(dy)) / 2; out.push([a, [a[0] + sx * l, a[1]], [b[0] - sx * l, b[1]], b]); }
     else { const l = (Math.abs(dy) - Math.abs(dx)) / 2; out.push([a, [a[0], a[1] + sy * l], [b[0], b[1] - sy * l], b]); }
@@ -135,11 +143,11 @@
       if (!best || score < best.score) best = { raw: clean, radius: radius, samples: rounded.samples, obstacles: obstacles, score: score };
     };
     if (via) {
-      // 车站、交叉点与折点之间的每一小段都走八方向（排版已对齐，差 3 px 以内直接连，不折出小钩）；没对齐时先走 45° 再走直线
+      // 车站、交叉点与折点之间的每一小段都走八方向（已对齐时直接连）；没对齐时先走 45° 再走直线
       const pts = [a].concat(via.map(function (p) { return [p[0] + base.ox, p[1] + base.oy]; }), [b]), raw = [a];
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i - 1], q = pts[i], dx = q[0] - p[0], dy = q[1] - p[1], m = Math.min(Math.abs(dx), Math.abs(dy));
-        if (Math.min(Math.abs(dx), Math.abs(dy), Math.abs(Math.abs(dx) - Math.abs(dy))) >= 3) raw.push([p[0] + Math.sign(dx) * m, p[1] + Math.sign(dy) * m]);
+        if (!alignedLeg(dx, dy, 3)) raw.push([p[0] + Math.sign(dx) * m, p[1] + Math.sign(dy) * m]);
         raw.push(q);
       }
       inspect(raw, 14, false);

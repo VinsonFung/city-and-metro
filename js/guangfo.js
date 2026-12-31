@@ -108,7 +108,7 @@
   G.overdue = (e, id) => n(e.cityAccounts.penalties[id]) + e.bonds.reduce((sum, b) =>
     sum + ((b.account || 'gz') === id ? n(b.interestArrears) + n(b.principalArrears) : 0), 0);
   // Move an amount between the two ledgers using nonnegative weights.
-  G.booking = function (e, key, amount, income, weights) {
+  G.booking = function (e, key, amount, income, weights, earmarked = false) {
     const A = e.cityAccounts;
     if (!A || !(amount > 0)) return;
     if (weights == null) weights = A.active;
@@ -117,7 +117,7 @@
       : total > 0 ? amount * n(weights.fs) / total : A.active === 'fs' ? amount : 0;
     for (const [id, part] of [['gz', amount - fs], ['fs', fs]]) {
       if (Object.hasOwn(A.cur[id], key)) A.cur[id][key] += part;
-      if (!e.isFree()) A.cash[id] += income ? part : -part;
+      if (!e.isFree()) (earmarked ? A.capital : A.cash)[id] += income ? part : -part;
     }
   };
   const weightsAt = function (city, pts) {
@@ -162,11 +162,10 @@
   G.trafficWeights = function (g, dt) {
     const model = g.model, net = model.net, C = g.compiled, per = model.resultsFor(dt)?.per;
     if (!net || !C || !per) return null;
-    const first = per[0], hit = trafficCache.get(first);
-    if (hit && hit.net === net) return hit;
+    const first = per[0], hit = trafficCache.get(first), fleet = model.fleetOf(net);
+    if (hit && hit.net === net && hit.fleet === fleet) return hit;
     const fare = { gz: 0, fs: 0 }, ops = { gz: 0, fs: 0 };
     const byRoute = C.routes.map(r => r.legLenM.map((_, k) => share(weightsAt(g.city, r.pts.slice(r.stopPt[k], r.stopPt[k + 1] + 1)), 'fs')));
-    const fleet = model.fleetOf(net);
     for (let p = 0; p < per.length; p++) {
       const P = per[p], h = model.pHours[p], serviceHours = p === 3 ? 5 : h;
       for (let e = 0; e < net.nE; e++) {
@@ -175,7 +174,8 @@
         const km = net.eKm[e], riders = n(P.load?.[e]), rate = CM.Model.dirFreq(P, net, r, net.eDir[e]);
         const pkm = km * h * riders;
         fare.gz += pkm * (1 - f); fare.fs += pkm * f;
-        const train = fleet?.[r], stock = train?.cars || C.routes[r].cars;
+        const fp = fleet?.[r], train = (net.eDir[e] & 1) && fp?.reverse ? fp.reverse : fp;
+        const stock = train?.cars || C.routes[r].cars;
         const cost = km * serviceHours * rate * stock * (train?.opsF ?? 1) * CFG.ops.carKmCost;
         ops.gz += cost * (1 - f); ops.fs += cost * f;
       }
@@ -185,7 +185,7 @@
       const i = CM.Metro.linkOpsBase(L) / 2;
       ops[owner(g, C.stations[L.a])] += i; ops[owner(g, C.stations[L.b])] += i;
     }
-    const row = { net, fare, ops };
+    const row = { net, fleet, fare, ops };
     if (first) trafficCache.set(first, row);
     return row;
   };

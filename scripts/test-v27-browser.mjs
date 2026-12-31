@@ -24,7 +24,7 @@ async function simulateGeoFailure(url, response) {
   return false;
 }
 const server=http.createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost'),f=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));if(!f.startsWith(root+path.sep))throw Error('outside');if(await simulateGeoFailure(u,res))return;const b=await fs.readFile(f);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.json':'application/json'})[path.extname(f)]||'application/octet-stream');res.end(b);}catch{res.writeHead(404);res.end();}});await new Promise((r,j)=>server.once('error',j).listen(0,'127.0.0.1',r));
-const edge=spawn(browser,['--headless=new',...(process.env.CM_GPU_TEST?['--use-webgpu-adapter=swiftshader','--enable-unsafe-webgpu']:[]),'--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-extensions','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile],{windowsHide:true,stdio:'ignore'}),delay=ms=>new Promise(r=>setTimeout(r,ms));let ws,send;
+const edge=spawn(browser,['--headless=new','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-extensions','--disable-sync','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile],{windowsHide:true,stdio:'ignore'}),delay=ms=>new Promise(r=>setTimeout(r,ms));let ws,send;
 try{let port;for(let i=0;i<100;i++){try{port=Number((await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{}await delay(100);}if(!port)throw Error('No debug port');const target=await(await fetch('http://127.0.0.1:'+port+'/json/new?'+encodeURIComponent('http://127.0.0.1:'+server.address().port+'/'),{method:'PUT'})).json();ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});let seq=0;const waiting=new Map(),errors=[];
 ws.onclose=()=>{for(const w of waiting.values()){clearTimeout(w.timer);w.bad(Error('Browser closed'));}waiting.clear();};
 ws.onmessage=e=>{const m=JSON.parse(e.data);if((process.env.CM_V34_ONLY||process.env.CM_V34_INTERCHANGE) && m.method==='Runtime.consoleAPICalled' && m.params.type==='warning') console.log(m.params.args.map(a=>a.description||a.value).join(' ').slice(0,390));if(m.id){const w=waiting.get(m.id);if(w){clearTimeout(w.timer);waiting.delete(m.id);m.error?w.bad(Error(JSON.stringify(m.error))):w.ok(m.result);}}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')errors.push(m.params.args.map(a=>a.description||a.value).join(' '));};
@@ -33,7 +33,16 @@ const evaluate=async exp=>{const r=await send('Runtime.evaluate',{expression:exp
 const until=async(exp,ms=120000)=>{const start=Date.now();while(Date.now()-start<ms){if(await evaluate(exp))return;await delay(150);}throw Error('Wait '+exp+' '+errors.join('\n'));};
 const screenshot=async(name)=>{if(output)await fs.writeFile(path.join(output,name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));};
 await send('Runtime.enable');await send('Page.enable');await send('Emulation.setFocusEmulationEnabled',{enabled:true});await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await send('Emulation.setTouchEmulationEnabled',{enabled:true});await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await until('!!window.CM?.ui&&!!document.querySelector(".start-menu")',30000).catch(e=>{throw Error([e.message,...errors.slice(0,2)].join('\n'))});
-if(process.env.CM_STARTUP_ONLY){
+if(process.env.CM_HUB_ONLY){
+    const {checkHub}=await import('./hub-browser-cases.mjs');
+    await checkHub({evaluate,send,until,errors,toy:false});
+  } else if(process.env.CM_NEW_YEAR_ONLY){
+ const {checkNewYear}=await import('./new-year-browser-cases.mjs');
+ await checkNewYear({evaluate,send,until});
+}else if(process.env.CM_CITY_TRANSITION_ONLY){
+ const {checkCityTransition}=await import('./city-transition-browser-cases.mjs');
+ await checkCityTransition({evaluate,send,until});
+}else if(process.env.CM_STARTUP_ONLY){
  const {checkStartup}=await import('./startup-browser-cases.mjs');
  await checkStartup({evaluate,send,until});
 }else if(process.env.CM_GENERATE_PREVIEWS){

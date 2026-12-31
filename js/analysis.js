@@ -102,7 +102,8 @@
   A.when = when;
   A.opacity = function(R, id = R.layer) {
     const o = R.layerOpt, value = id === R.layer ? o.opacity : o.auxOpacity?.[id];
-    return Number.isFinite(value) ? clamp(value) : id === R.layer ? 1 : .7;
+    const base = Number.isFinite(value) ? clamp(value) : id === R.layer ? 1 : .7;
+    return base * (R.layerOpacity ?? 1);
   };
   A.legend = function(R) {
     const o = R.layerOpt, l = R.layer, cb = o.colorblind || CM.Accessibility?.enabled();
@@ -270,7 +271,7 @@
     if (!net || !P?.freq || P.load?.length !== net.nE) return out;
     net.C.routes.forEach((rt,r) => {
       if (!idMatch(o,rt.lineId)) return;
-      const cap = m.capOf(r,net), edges = net.rideEdge[r];
+      const cap = m.capOf(r,net,0), rev = rt.loop ? m.capOf(r,net,1) : cap, edges = net.rideEdge[r];
       for (let k=0; k<rt.legSegs.length; k++) for (const ref of rt.legSegs[k]) {
         const cs=net.C.segs.get(ref.id);
         if (!cs) continue;
@@ -284,7 +285,7 @@
           }
           const side=ref.rev ? 1-d : d;
           a.flow[side]+=(live?live.source.edgeLoadAt(edges[q],live.w):P.load[edges[q]]) || 0;
-          a.capacity[side]+=f*cap; a.freq[side]+=f;
+          a.capacity[side]+=f*(d ? rev : cap); a.freq[side]+=f;
         }
       }
     });
@@ -435,12 +436,12 @@
       const modeShare=o.flow==='metro' || o.flow==='car';
       const trips=new Float64Array(n*n), metro=new Float64Array(n*n);
       {
-        for (let i=0;i<m.B;i++) for (let j=0;j<m.B;j++) {
-          const a=fa.blk[i], b=fa.blk[j];
+        const rows=t.P?.destRows;
+        for (let i=0;rows && i<m.B;i++) for (let k=rows.start[i];k<rows.start[i+1];k++) {
+          const a=fa.blk[i], b=fa.blk[rows.dest[k]];
           if (a<0 || b<0 || a===b || (uid && area!==a && area!==b)) continue;
-          const k=i*m.B+j;
-          trips[a*n+b]+=t.P?.desTot?.[k]||0;
-          metro[a*n+b]+=t.P?.desMetro?.[k]||0;
+          trips[a*n+b]+=t.P.desTot[k];
+          metro[a*n+b]+=t.P.desMetro[k];
         }
       }
       const mult=t.dt==='we' && m.weekendMult(m.year);
@@ -821,7 +822,7 @@
       if (!data) return;
       const placed=[];
       for(const a of data.list.slice().sort((a,b)=>b.v-a.v)) {
-        const p=R.P(a.f.x,a.f.y,0);
+        const p=R.projectFacility(a.f);
         if (p.x<0 || p.x>R.w || p.y<0 || p.y>R.h || placed.some(v=>Math.abs(v.x-p.x)<15 && Math.abs(v.y-p.y)<15)) continue;
         placed.push(p); dot(ctx,p,4.2,a.share>.5?'#179274':'#cc7135',R.th.halo);
         if (placed.length>=100) break;

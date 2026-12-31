@@ -96,8 +96,8 @@
   // 年份或地图变化时调整列车与渡轮的数量
   BG.sync = function (g) {
     const D = CM.DATA, y = g.clock.y, taken = CM.Takeover && CM.Takeover.takenRail ? CM.Takeover.takenRail(g.net) : null;
-    const key = (CM.mapId || '') + ':' + y + ':' + (taken ? taken.sig : '');
-    const tNow = g.year(), ferryKey = Math.round(tNow * 12) + ':' + g.city.terrainVer;
+    const key = (CM.mapId || '') + ':' + y + ':' + g.city.geoVer + ':' + (taken ? taken.sig : '');
+    const tNow = g.year(), ferryKey = Math.floor(tNow * 12 + 1e-6) + ':' + g.city.terrainVer;
     if (BG.city !== g.city) { BG.trains = []; BG.boats = []; BG.cables = []; BG.ferryKey = null; BG.key = ''; BG.city = g.city; }
     if (key === BG.key && ferryKey === BG.ferryKey) return;
     const rk = rkey(), bg = CM.Eras && CM.Eras.bg ? CM.Eras.bg(tNow) : null;
@@ -106,12 +106,13 @@
       BG.key = key;
       // 线路重排后（跨年、接管区段变化），列车留在原来的路段上；路段被接管剔除的列车消失，由新的列车补上
       const oldRoutes = BG.routes;
-      BG.routes = railRoutes(y, taken);
+      BG.routes = railRoutes(tNow, taken);
       const idx = new Map(BG.routes.map(function (r, i) { return [r.key, i]; }));
       BG.trains = BG.trains.filter(function (t) { const o = oldRoutes[t.r], i = o ? idx.get(o.key) : undefined; if (i == null) return false; t.r = i; return true; });
       // 有背景交通线路的地图（v2.9）：列车数随运营中的铁路线路数，渡轮按线路走向
-      const nRail = BN ? BN.filter(function (L) { return L.kind === 'rail' && CM.BgNet.active(L, tNow); }).length : 0;
-      const nT = BG.routes.length ? Math.min(BG.routes.length * 2, BN ? Math.min(40, 4 + nRail * 3) : Math.round(3 + 30 * share)) : 0;
+      const hasRail = CM.BgNet?.hasLines(BN, 'rail');
+      const nRail = hasRail ? BN.filter(function (L) { return L.kind === 'rail' && CM.BgNet.active(L, tNow); }).length : 0;
+      const nT = BG.routes.length ? Math.min(BG.routes.length * 2, hasRail ? Math.min(40, 4 + nRail * 3) : Math.round(3 + 30 * share)) : 0;
       while (BG.trains.length < nT) BG.trains.push(newTrain(BG.routes, rk));
       for (let i = nT; i < BG.trains.length; i++) BG.trains[i].out = true;   // 多出的列车驶到线路尽头后不再出现
     }

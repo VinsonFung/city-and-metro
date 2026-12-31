@@ -20,6 +20,10 @@
 // 重庆高新天街 https://cq.people.com.cn/n2/2022/1230/c367632-40249593.html
 // 青岛科技馆 https://www.qdkjg.com.cn/
 // 西安长乐天街 https://xincheng.xiancity.cn/system/2025/11/04/031225174.shtml
+// 厦门双十中学 https://shxc.xmnn.cn/xcyw/201910/t20191012_5316771.htm
+// 同安第一中学 https://www.fj.gov.cn/zwgk/ztzl/sxzygwzxsgzx/flsxkmh/202410/t20241005_6538728.htm
+// 厦门医学院 https://www.xmmc.edu.cn/xxgk1/lsyg.htm
+// 友达光电厦门制造基地 https://auo.com/zh-CN/News_Archive/detail/news_IR_20070909
 (function(CM){
   'use strict';
   const maps=CM.LIFE_MAPS ||= {};
@@ -130,6 +134,57 @@
     ["osm-w587362728","西湖大学（云谷校区）","uni",30.3363,120.03195,2021,"Westlake University (Yungu Campus)"],
     ["wk-q107417701","中国动漫博物馆","culture",30.16436,120.201,2021,"China Comic and Animation Museum"],
     ["wk-q137794030","拱墅运河体育公园","stadium",30.31643,120.09867,2021,"Gongshu Canal Sports Park"]
+  ];
+  // 厦门。大型厂区和校园取场地内靠路的陆地点，两座集装箱码头只分配港区就业。
+  maps.xm = [
+    ["osm-w1072488266","集美中学（初中部）","school",24.569371,118.095728,1918,"Jimei Middle School (Junior Campus)"],
+    ["osm-w566036030","厦门双十中学（镇海校区）","school",24.453023,118.080792,1923,"Xiamen Shuangshi High School (Zhenhai)"],
+    ["osm-w1072488183","同安第一中学（轮山校区）","school",24.740675,118.152312,1924,"Tong'an No. 1 High School (Lunshan)"],
+    ["osm-w167145870","中山公园","park",24.461644,118.083662,1927,"Zhongshan Park"],
+    ["osm-n10106607048","厦门第八市场","market",24.460957,118.069711,1930,"Xiamen Eighth Market"],
+    ["osm-w1449646810","厦门市第五医院","hosp",24.662643,118.243522,1947,"Xiamen Fifth Hospital"],
+    ["osm-w1155438876","厦门第一中学（思明校区）","school",24.460449,118.092818,1955,"Xiamen No. 1 High School (Siming)"],
+    ["osm-w1449565791","厦门市莲美中学","school",24.75122,118.062788,1970,"Lianmei Middle School"],
+    ["osm-w634701462","青礁慈济宫","culture",24.488682,117.968799,1990,"Qingjiao Ciji Temple"],
+    ["osm-w431429156","南湖公园","park",24.480187,118.101701,1995,"Nanhu Park"],
+    ["osm-w520260329","杏东公园","park",24.564775,118.044836,1995,"Xingdong Park"],
+    ["osm-w1130600504","厦门创新创业园","tech",24.520532,118.126151,1996,"Xiamen Innovation and Pioneer Park"],
+    ["osm-w167146241","湖里公园","park",24.50732,118.101071,1996,"Huli Park"],
+    ["osm-w1354561967","戴尔厦门生产基地","industry",24.528762,118.136056,1998,"Dell Xiamen Manufacturing Center"],
+    ["osm-w675481517","厦门医学院附属第二医院","hosp",24.587085,118.099577,2003,"Second Affiliated Hospital of Xiamen Medical College"],
+    ["osm-w243993330","翔安区人民政府","civic",24.62239,118.243185,2003,"Xiang'an District Government"],
+    ["osm-w1093572307","厦门外国语学校（海沧校区）","school",24.457684,118.030707,2004,"Xiamen Foreign Language School (Haicang)"],
+    ["osm-w1189779591","海沧区文化中心","culture",24.489712,118.025654,2004,"Haicang Cultural Center"],
+    ["osm-w565180504","厦门双十中学（枋湖校区）","school",24.519913,118.150071,2005,"Xiamen Shuangshi High School (Fanghu)"],
+    ["osm-w1120929172","海沧实验中学","school",24.505019,118.05519,2005,"Haicang Experimental High School"],
+    ["osm-w1250798676","海湾公园","park",24.476062,118.071401,2006,"Bay Park"],
+    ["osm-w560012569","厦门市中医院","hosp",24.503154,118.13573,2006,"Xiamen Hospital of Traditional Chinese Medicine"],
+    ["osm-w503579178","明发商业广场","shop",24.481296,118.117993,2007,"Mingfa Commercial Plaza"],
+    ["osm-w168406230","厦门市博物馆","culture",24.493644,118.104187,2007,"Xiamen City Museum"],
+    ["osm-w508234552","金龙客车灌口生产基地","industry",24.598346,117.971165,2007,"King Long Bus Plant (Guankou)"],
+    ["osm-w1248980571","嵩屿集装箱码头","industry",24.449336,118.030601,2007,"Songyu Container Terminal"],
+    ["osm-w538442303","友达光电厦门制造基地","industry",24.666005,118.216635,2007,"AUO Xiamen Manufacturing Plant"],
+    ["osm-n12250212765","厦门奥林匹克博物馆","culture",24.480595,118.188814,2008,"Xiamen Olympic Museum"],
+    ["osm-w762796417","厦门长庚医院","hosp",24.537637,118.005042,2008,"Xiamen Chang Gung Hospital"],
+    ["osm-w456282709","西柯枢纽站","coach",24.648547,118.152041,2008,"Xike Bus Interchange"],
+    ["osm-w190666567","厦门南洋职业学院","uni",24.60392,118.247901,2008,"Xiamen Nanyang University"],
+    ["osm-w1034351847","厦门工学院","uni",24.61844,118.062097,2009,"Xiamen Institute of Technology"],
+    ["osm-w544588067","厦门远海集装箱码头","industry",24.457332,117.975761,2011,"Xiamen Ocean Gate Container Terminal"],
+    ["osm-w917321723","同安区图书馆","culture",24.72038,118.15312,2011,"Tong'an District Library"],
+    ["osm-w220099261","汇景购物广场","shop",24.622624,118.240313,2011,"Huijing Shopping Plaza"],
+    ["osm-w474730603","厦门市政务服务中心","civic",24.517405,118.154733,2012,"Xiamen Government Service Center"],
+    ["osm-w675481477","集美万达广场","shop",24.576136,118.087781,2013,"Jimei Wanda Plaza"],
+    ["osm-w538442371","厦门天马微电子","industry",24.635599,118.211185,2013,"Tianma Microelectronics Xiamen"],
+    ["osm-w468167717","翔安香山公园","park",24.631489,118.293497,2013,"Xiangshan Park, Xiang'an"],
+    ["osm-w560021317","厦门市儿童医院","hosp",24.508452,118.107049,2014,"Xiamen Children's Hospital"],
+    ["osm-w788148550","厦门市儿童公园","park",24.48898,118.033756,2015,"Xiamen Children's Park"],
+    ["osm-w850782067","夏商国际水产交易中心","market",24.547483,118.101765,2016,"Xiashang International Seafood Market"],
+    ["osm-w1333494962","厦门医学院","uni",24.611078,117.999807,2016,"Xiamen Medical College"],
+    ["osm-n11915141466","复旦大学附属中山医院厦门医院","hosp",24.515093,118.158924,2017,"Zhongshan Hospital (Xiamen), Fudan University"],
+    ["osm-w1124489082","同安第一中学（滨海校区）","school",24.673272,118.189692,2017,"Tong'an No. 1 High School (Binhai)"],
+    ["osm-w1035578483","厦门市图书馆集美新城馆","culture",24.597514,118.052504,2018,"Xiamen Library (Jimei New Town)"],
+    ["osm-w540957857","厦门大学附属科技中学（翔安校区）","school",24.582563,118.240598,2018,"Xiamen University Affiliated Science and Technology High School (Xiang'an)"],
+    ["osm-w1501248804","厦门大学国家大学科技园（翔安园区）","tech",24.605256,118.312745,2019,"Xiamen University Science Park (Xiang'an)"]
   ];
   maps.su = [
     ["wk-q7042803","江苏省苏州第十中学","school",31.2986,120.637,1906,"Suzhou No.10 Middle School"],

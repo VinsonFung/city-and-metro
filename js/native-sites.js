@@ -72,7 +72,8 @@
       if (bounds.isEmpty()) throw Error('空地标模型 '+f.id);
       const extent=bounds.getSize(new T.Vector3()),mid=bounds.getCenter(new T.Vector3());
       const k=Math.min(w/extent.x,d/extent.z);
-      const vertical=(top-group.position.y)/extent.y;
+      // 普通场地的默认高度只有 20 米。按等比例落地，避免观景轮和雕塑被压扁。
+      const vertical=model.packed ? k*2/1.55 : (top-group.position.y)/extent.y;
       if (!(k>0 && vertical>0 && Number.isFinite(k+vertical))) throw Error('地标尺寸异常 '+f.id);
       const fit=new T.Group();
       fit.scale.set(k,vertical,k);
@@ -90,10 +91,17 @@
   // 综合体的主楼和其他建筑各自避让车站。若一个站口占了主楼，仍绘制其他楼群。
   function estate(site,lm,models,T,dark,year,detail) {
     const {main}=site.feature.site;
-    const single=main && !api.Estate.ownsMain(site);
-    const primary=single ? place(site,lm,models,T,dark,year,detail) : null;
+    // 普通图的主楼允许采用独立模型，站房雨棚和附属建筑仍按地块避让。
+    const cm=window.CM;
+    const packed=main && lm && !lm.fac && !cm?.DATA?.landmarkModels && cm?.LandmarkPacks?.get(cm.mapId,lm.id);
+    const single=main && (packed || !api.Estate.ownsMain(site));
+    let primary=single ? place(site,lm,models,T,dark,year,detail) : null;
+    if(packed && primary?.model && !primary.model.packed && api.Estate.ownsMain(site)){
+      primary.group.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});
+      primary=null;
+    }
     const plot=primary?primary.plot:main?clearFrame(site,T):null;
-    const mesh=api.Estate.structures(site,plot,T,dark);
+    const mesh=api.Estate.structures(site,plot,T,dark,!!primary?.model?.packed);
     const group=new T.Group();
     if (primary) group.add(primary.group);
     if (mesh) group.add(mesh);

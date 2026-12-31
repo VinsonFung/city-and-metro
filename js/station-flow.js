@@ -32,7 +32,9 @@
       if(dx*dx+dy*dy>range*range)return;
       let total=0;
       for(let j=0;j<doors.length;j++){
-        const d=doors[j],a=dx-d.pos.x,b=dy-d.pos.y,m=Math.hypot(a,b);
+        const d=doors[j];
+        if(d.indoor){weights[j]=0;continue;}
+        const a=dx-d.pos.x,b=dy-d.pos.y,m=Math.hypot(a,b);
         const forward=(a*d.cos+b*d.sin)/Math.max(1,m);
         const value=m>CFG.walk.maxAccessM?0:Math.exp(-m/104)*(1+.25*forward);
         weights[j]=value;total+=value;
@@ -64,6 +66,21 @@
             else if(item.t==='shop'||item.t==='venue'||item.t==='market')add(item.x,item.y,0,0,0,size);
           }
         }
+    }
+    // 先分配街道吸引量，再按交通模型胜出的场地路径估算室内口的份额。
+    // 只拆分已有进出站人次。同一场地多个航站楼不会重复增加客流。
+    if(fn&&doors.some(d=>d.indoor)){
+      const k=model.net?.C?.sIndex?.get(st.id);
+      const seenHubs=new Set();
+      for(const [j,d] of doors.entries())if(d.indoor){
+        const i=fn.ids.indexOf(d.facility);
+        if(i<0)continue;
+        const match=model.net?.acc?.zl?.[model.Z+i]?.find(o=>o.s===k);
+        if(match?match.indoor!==d.indoor:seenHubs.has(i))continue;
+        seenHubs.add(i);
+        const demand=Math.min(45000,Math.max(800,CM.Fac.pax(fn.list[i],model.year)*.13));
+        bins[j]=[demand*.4,demand*.4,0,demand*.2];
+      }
     }
     return bins;
   }
@@ -121,50 +138,105 @@
   S.seedDoors=function(city,st,design){
     return design.exits.map((p,i)=>makeDoor(city,st,p,i,design.hall,[]));
   };
+  // 新站型按两股实际停靠的外轨分流。叠侧车站的两侧位于不同层，
+  // 多股道站不能为了走近路横穿中间的预留轨。车次与总客流仍沿用原线路。
+  function platformLanes(net,plan,p){
+    const D=CM.StationDesign;
+    const flatSide=p.floor===-1&&plan.hall===-1&&(p.pf==='side'||p.pf==='spanish'||p.track==='passing')&&
+      !plan.transfers.some(t=>t.kind==='shared'&&(t.a===p.lid||t.b===p.lid));
+    const islands=plan.transfers.some(t=>t.kind==='shared'&&(t.a===p.lid||t.b===p.lid));
+    if(p.pf!=='stackSide'&&!D.reserveLength(p)&&!flatSide&&!islands)return [p];
+    // 一岛两侧在 B1 平进时按闸机所在侧进出，避免乘客从外侧闸机穿过正线直达中间岛台。
+    return D.decks(net,plan,D.coHost(plan,p)).flatMap(({q,ly})=>ly.plats.filter(([side])=>side!==0).map(([side])=>({
+      ...p,floor:q.floor,x:p.x-Math.sin(p.angle)*side,y:p.y+Math.cos(p.angle)*side
+    })));
+  }
+  // 商铺只挤占附近站厅动线。竖向设备按其在站厅的出入口计算，不给整站固定惩罚。
+  function applyFixtures(fac,hall){
+    const shops=fac.filter(a=>a.kind==='shop'&&a.floor===hall);
+    for(const shop of shops)shop.obstruction=0;
+    for(const a of fac){
+      a.accessible=false;
+      if(a.kind!=='shop')a.obstruction=0;
+      if(!a.cap||a.kind==='hall'&&a.floor!==hall)continue;
+      let loss=0;
+      for(const shop of shops){
+        const influence=Math.max(0,1-dist(a,shop)/16);
+        if(!influence)continue;
+        const impact=Math.min(.18,influence*.16*Math.sqrt(shop.count));
+        shop.obstruction=Math.max(shop.obstruction||0,impact);
+        loss+=impact;
+      }
+      a.obstruction=Math.min(.18,loss);
+      a.cap=Math.round(a.cap*(1-a.obstruction));
+    }
+  }
   function describe(net,sid,plan,C,i,city) {
     const st=net.stations[sid],hall=plan.hall,center={x:0,y:0,floor:hall};
+    CM.StationDesign.useGroups(net,sid,plan);
     const fac=plan.facilities.map((f,id)=>({...f,id,cap:(cap[f.kind]||0)*f.count,flow:0,ratio:0}));
     // 旧方案中的完全重叠设施和出入口只计一次，保留其下标供编辑器提示。
     for(const a of fac)if(fac.some(b=>b.id<a.id&&a.kind===b.kind&&a.floor===b.floor&&dist(a,b)<.1))a.cap=0;
+    applyFixtures(fac,hall);
     const gates=fac.filter(f=>f.cap&&f.kind==='gate'&&f.floor===hall),hubs=fac.filter(f=>f.cap&&f.kind==='hall');
     const exits=plan.exits.map((p,j)=>makeDoor(city,st,p,j,hall,gates));
     const doors=exits.filter(d=>(d.connected||!city?.walk)&&!exits.some(e=>e.index<d.index&&dist(d.pos,e.pos)<.1));
+    // 室内口只参与站内分流。步行树、接驳车辆和普通设施仍只读真实街道站口。
+    const active=plan.hubs?.length?CM.HubLinks.active(city,st,plan):[];
+    const streetDoors=active.length?doors.slice():null;
+    for(const {q,r,l} of active){
+      const origin={x:0,y:0,floor:hall};
+      const choices=gates.length?distribute(gates.map(g=>({gate:g,cap:g.cap,min:dist(origin,g)/85}))):null;
+      doors.push({indoor:CM.HubLinks.key(l),facility:q.id,cap:r.cap,walk:choices?.min||0,minutes:r.minutes,
+        pos:origin,choices,index:exits.length+doors.length-streetDoors.length,connected:true});
+    }
     const platforms=new Map(),pairs=new Map();
     const mc=CFG.metro,H=mc.stationCap[plan.size]||mc.stationCap.M,X=mc.xferCap[plan.size]||mc.xferCap.M;
-    const shaft=new Set();
+    const shaft=new Set(),physical=new Set();
     let pc=0,needVertical=true;
     const dirs=new Map(),heads=new Map();
     for(const p of plan.platforms){
-      const lid=p.lid,floor=p.floor,n=Math.abs(floor-hall);
+      const lid=p.lid;
       const cars=carsOf(net,p);
       const ref=p.pf==='spanish'?14:p.pf==='side'?11:9;
       const screen=S.hasScreen(net,plan,p);
       const width=Math.min(1.5,Math.sqrt(p.width/ref));
-      if(!C||!C.stationLines[i]?.size||C.stationLines[i].has(lid))
+      const host=CM.StationDesign.coHost(plan,p);
+      if(!physical.has(host)&&(!C||!C.stationLines[i]?.size||C.stationLines[i].has(lid))){
+        physical.add(host);
         pc+=cars*mc.platCapPerCar*(mc.platForm[p.pf]?.cap||1)*width*(screen?1.05:1);
-      const all=fac.filter(f=>f.cap&&f.floor===floor&&['stairs','lift','escalator'].includes(f.kind));
-      const matched=all.filter(f=>CM.StationDesign.verticalFits?.(net,plan,p,f)??true);
-      // 旧档可能只有邻台楼梯。保留原通路，避免旧线网因孤立站台突然中断。
-      const stairs=matched.length?matched:all;
-      if(n)for(const f of stairs)shaft.add(f);
-      else needVertical=false;
-      // 由站台走到站厅，反向时扶梯的可用方向相反。
-      const build=(entry)=>{
-        const options=[];
-        for(const f of n?stairs:[null]){
-          if(f&&!canUse(f,entry?2*floor-hall:hall))continue;
-          // 两侧站台、越行站和双岛站不能从两股轨道之间横穿到楼梯。
-          const ca=Math.cos(p.angle),sa=Math.sin(p.angle);
-          const side=f?(f.y-p.y)*ca-(f.x-p.x)*sa:0;
-          const start={x:p.x-side*sa,y:p.y+side*ca,floor};
-          const top=f?at(f,hall):at(p,hall),base=f?dist(start,f)/85+vertical(n,f.kind):0;
-          const points=f?[start,at(f),top]:[at(p)];
-          options.push({base,top,f,points});
+      }
+      const lanes=platformLanes(net,plan,p);
+      const ca=Math.cos(p.angle),sa=Math.sin(p.angle);
+      const sideOf=x=>(x.y-p.y)*ca-(x.x-p.x)*sa;
+      function lanePaths(lane){
+        const floor=lane.floor,n=Math.abs(floor-hall);
+        const all=fac.filter(f=>f.cap&&f.floor===floor&&['stairs','lift','escalator'].includes(f.kind));
+        const matched=all.filter(f=>(lanes.length===1||sideOf(f)*sideOf(lane)>0)&&CM.StationDesign.verticalFits(net,plan,p,f));
+        // 旧档可能只有邻台楼梯。保留原通路，避免旧线网因孤立站台突然中断。
+        const stairs=matched.length||lanes.length>1?matched:all;
+        if(n)for(const f of stairs){
+          shaft.add(f);
+          if(f.kind==='lift'&&matched.includes(f))f.accessible=true;
         }
-        if(!options.length)options.push({base:30,top:center,points:[at(p),center]});
-        return options;
-      };
-      const up=build(false),down=build(true);
+        else needVertical=false;
+        // 由站台走到站厅，反向时扶梯的可用方向相反。
+        function build(entry){
+          const options=[];
+          for(const f of n?stairs:[null]){
+            if(f&&!canUse(f,entry?2*floor-hall:hall))continue;
+            const side=f?sideOf(f):sideOf(lane);
+            const start={x:p.x-side*sa,y:p.y+side*ca,floor};
+            const top=f?at(f,hall):at(lane,hall),base=f?dist(start,f)/85+vertical(n,f.kind):0;
+            const points=f?[start,at(f),top]:[start];
+            options.push({base,top,f,points});
+          }
+          if(!options.length)options.push({base:30,top:center,points:[at(lane),center]});
+          return options;
+        }
+        return {p:lane,up:build(false),down:build(true)};
+      }
+      const paths=lanes.map(lanePaths),{up,down}=paths[0];
       const via=(opts,gate)=>{
         const cost=o=>o.base+dist(o.top,gate)/85;
         return distribute(opts.map(o=>({min:cost(o)+.1,points:o.points.concat([at(gate)]),cap:o.f?.cap||1,ids:[o.f?.id,gate.id].filter(v=>v!=null)})));
@@ -173,17 +245,27 @@
         if(!d.choices)return via(opts,center);
         const options=[];
         let min=0;
-        for(const choice of d.choices.options){
+        // B1 站台与站厅同层时，优先走同一侧的闸机，避免模拟旅客直接穿过轨道。
+        let choices=d.choices.options;
+        if(hall===-1&&lanes.length===2&&!opts[0].f&&opts[0].points[0].floor===hall){
+          const near=choices.filter(o=>sideOf(o.gate)*sideOf(opts[0].top)>0);
+          if(near.length&&near.length<choices.length)choices=distribute(near.map(o=>({...o}))).options;
+        }
+        for(const choice of choices){
           const link=via(opts,choice.gate);
           min+=link.min*choice.weight;
           for(const o of link.options){
             o.weight*=choice.weight;
-            options.push({...o,min:o.min+choice.min+vertical(Math.abs(hall),'escalator')});
+            options.push({...o,min:o.min+choice.min+(d.indoor?d.minutes:vertical(Math.abs(hall),'escalator'))});
           }
         }
         return {min,options};
       });
-      const incoming=legs(down),outgoing=legs(up);
+      for(const path of paths){
+        path.incoming=legs(path.down);path.outgoing=legs(path.up);
+        path.entry=avg(path.incoming.map(a=>a.min));path.exit=avg(path.outgoing.map(a=>a.min));
+      }
+      const {incoming,outgoing}=paths[0];
       const route=C?.stationRoutes?.[i]?.map(r=>C.routes[r]).find(r=>r.lineId===lid);
       const stations=route?.stIds||(!C&&lid&&net.lines[lid]&&M.lineTopo(net,lid).routes.find(r=>r.st.includes(sid))?.st)||null;
       const forward=C?.lineDir?.[i]?.get(lid);
@@ -205,29 +287,55 @@
         const target=route?.loop?(d?prev:next):stations&&net.stations[stations[d?0:stations.length-1]];
         return target&&target.id!==sid?tr('往','To ')+target.name:tr(d?'反向':'正向',d?'Reverse':'Forward');
       }));
-      platforms.set(lid,{p,up,down,incoming,outgoing,cars,
-        entry:avg(incoming.map(a=>a.min)),exit:avg(outgoing.map(a=>a.min))});
+      const flipped=plan.transfers.some(t=>t.kind==='shared'&&t.b===lid&&t.flip);
+      const byDirection=lanes.length===2?((vec[0]*ca+vec[1]*sa>=0)!==flipped?[paths[1],paths[0]]:paths):null;
+      platforms.set(lid,{p,up,down,incoming,outgoing,cars,byDirection,
+        entry:avg(paths.map(t=>t.entry)),exit:avg(paths.map(t=>t.exit))});
     }
-    const hallBoost=Math.min(.6,sum(hubs)/X*.5);
-    const stairs=sum([...shaft]),gatesCap=sum(gates),doorCap=doors.length*doorCapacity;
+    // 远离两条线路的大厅不会凭空提升换乘能力。采用最近两个不同实体站台的距离。
+    let hallCap=0;
+    for(const h of hubs){
+      let a=Infinity,b=Infinity;
+      for(const p of physical){
+        const d=dist(p,h);
+        if(d<a){b=a;a=d;}else if(d<b)b=d;
+      }
+      h.coverage=Math.max(0,1-Math.max(0,b-50)/100);
+      hallCap+=h.cap*h.coverage;
+    }
+    const hallBoost=Math.min(.6,hallCap/X*.5);
+    const stairs=sum([...shaft]),gatesCap=sum(gates),doorCap=doors.reduce((n,d)=>n+(d.cap||doorCapacity),0);
     const gateCap=Math.max(1,Math.round(Math.min(H,gatesCap,doorCap,needVertical?stairs:H)));
     const platCap=Math.max(1,Math.round(pc));
     const direct=plan.transfers.filter(p=>p.kind==='direct').length,shared=plan.transfers.some(p=>p.kind==='shared');
     const xferCap=Math.max(1,Math.round(Math.min(X*(1+hallBoost+(shared?.35:0)+Math.min(.35,.15*direct)),
-      (needVertical?stairs:X)+sum(hubs)+direct*15000+(shared?X*.5:0))));
-    return {st,approach:avg(doors.map(d=>d.walk)),plan,platforms,pairs,dirs,heads,fac,exits,doors,hubs,gateCap,xferCap,platCap};
+      (needVertical?stairs:X)+hallCap+direct*15000+(shared?X*.5:0))));
+    // 低于最小设施容量时不可能排队，换乘客流按每人最多经过同一设施两次给出保守上界。
+    let free=Math.min(xferCap,gateCap,doorCapacity);
+    if(streetDoors)for(const d of doors)if(d.indoor)free=Math.min(free,d.cap);
+    for(const a of fac)if(a.cap)free=Math.min(free,a.cap);
+    return {st,free:free*mc.queue.free,approach:avg((streetDoors?.length?streetDoors:doors).map(d=>d.walk)),streetDoors,plan,platforms,pairs,dirs,heads,fac,exits,doors,hubs,gateCap,xferCap,platCap};
   }
 
   // 只查本站的进出边及站台换乘边。eType 4 的站外入口与站内换乘依 eLeg 区分，
   // 同线多交路合并，不能用上车总量把换乘旅客再次算作进站。
   function edgeDemand(net,i,read,transfers){
-    const enter=new Map(),leave=new Map(),pairs=new Map();
+    const enter=new Map(),leave=new Map(),pairs=new Map(),inDir=new Map(),outDir=new Map(),routes=[];
+    let internal=0;
+    const directional=(m,k,dir,v)=>{
+      if(!(v>0))return;
+      if(!m.has(k))m.set(k,[0,0]);
+      m.get(k)[dir]+=v;
+    };
     if(net?.outStart&&i!=null){
       const line=e=>net.C.routes[net.eRoute[e]]?.lineId;
       const add=(map,key,v)=>{if(v>0)map.set(key,(map.get(key)||0)+v);};
       for(let k=net.outStart[i];k<net.outStart[i+1];k++){
         const e=net.outEdge[k];
-        if(net.eType[e]===0||net.eType[e]===4&&net.eLeg[e]>=0)add(enter,line(e),read(e));
+        if(net.eType[e]===0||net.eType[e]===4&&net.eLeg[e]>=0){
+          const lid=line(e),v=read(e);add(enter,lid,v);
+          if(net.C.stationFlow?.[i]?.platforms.get(lid)?.byDirection)directional(inDir,lid,net.eDir[e],v);
+        }
       }
       const exit=net.exits[i];
       for(let k=net.inStart[exit];k<net.inStart[exit+1];k++){
@@ -235,19 +343,22 @@
         if(net.eType[e]!==1)continue;
         const from=line(e);
         add(leave,from,read(e));
+        if(net.C.stationFlow?.[i]?.platforms.get(from)?.byDirection)directional(outDir,from,net.eDir[e],read(e));
         if(!transfers)continue;
         const plat=net.eFrom[e];
         for(let j=net.outStart[plat];j<net.outStart[plat+1];j++){
           const t=net.outEdge[j],to=line(t);
           if(net.eType[t]!==4||net.eLeg[t]>=0||from===to)continue;
+          if(net.designTransfers?.has(t))routes.push(t);
           const v=read(t);if(!(v>0))continue;
+          internal+=v;
           const key=from+'>'+to;
           if(!pairs.has(key))pairs.set(key,[0,0,0,0]);
           pairs.get(key)[2*net.eDir[e]+net.eDir[t]]+=v;
         }
       }
     }
-    return {enter,leave,pairs};
+    return {enter,leave,pairs,internal,inDir,outDir,routes};
   }
   function lineShares(platforms,edges){
     const available=shares(platforms.map(a=>a.cars));
@@ -294,30 +405,28 @@
   }
   function access(f,platforms,bins,period,edges,enter,leave){
     const byDoor=demandShares(bins,period),byLine=lineShares(platforms,edges),groups=[];
-    let ratio=(enter+leave)/f.gateCap;
+    let ratio=(enter+leave)/f.gateCap,exit=-1;
     for(let j=0;j<f.doors.length;j++){
       const incoming=enter*byDoor[0][j],outgoing=leave*byDoor[1][j];
-      ratio=Math.max(ratio,(incoming+outgoing)/doorCapacity);
+      const r=(incoming+outgoing)/(f.doors[j].cap||doorCapacity);
+      if(r>0&&r>=ratio){ratio=r;exit=f.doors[j].indoor?-1:f.doors[j].index;}
       for(let k=0;k<platforms.length;k++){
         const a=platforms[k],door=f.doors[j],lid=a.p.lid;
         const vin=incoming*byLine[0][k],vout=outgoing*byLine[1][k];
-        if(vin>0)groups.push({kind:'in',vol:vin,opts:a.incoming[j].options,lid,door});
-        if(vout>0)groups.push({kind:'out',vol:vout,opts:a.outgoing[j].options,lid,door});
+        const directions=a.byDirection||[a],input=edges.inDir.get(lid),output=edges.outDir.get(lid);
+        for(let k=0;k<directions.length;k++){
+          const d=directions[k];
+          const vIn=vin*(directions.length===2&&input?input[k]/edges.enter.get(lid):1/directions.length);
+          const vOut=vout*(directions.length===2&&output?output[k]/edges.leave.get(lid):1/directions.length);
+          if(vIn>0)groups.push({kind:'in',vol:vIn,opts:d.incoming[j].options,lid,door});
+          if(vOut>0)groups.push({kind:'out',vol:vOut,opts:d.outgoing[j].options,lid,door});
+        }
       }
     }
-    return {groups,ratio};
+    return {groups,ratio,exit};
   }
   S.accessRatio=function(f,enter,leave,P,p,model,net){
-    // 小站流量未达到任何设施的排队阈值时也须报告准确的局部利用率。
-    if(!(enter+leave>0))return 0;
-    const i=net?.C?.sIndex?.get(f.st.id);
-    const edges=edgeDemand(net,i,e=>P?.load?.[e],false);
-    const bins=around(f,model?.city,model);
-    const {groups,ratio}=access(f,[...f.platforms.values()],bins,slot(P?.dt,p),edges,enter,leave);
-    const loads=balance(f,groups);
-    let peak=ratio;
-    for(let id=0;id<loads.length;id++)if(f.fac[id].cap)peak=Math.max(peak,loads[id]/f.fac[id].cap);
-    return peak;
+    return S.loads(f,enter,leave,P,p,model,net).gateRatio;
   };
 
   // 经由换乘大厅或站厅，从可用的上下行设施中选择总耗时最短的链路。
@@ -329,13 +438,33 @@
       choices.push({min,label:tr('站厅换乘','Via concourse'),points:start.points.concat(end.points.slice().reverse()),
         cap:(start.f?.cap||1)*(end.f?.cap||1),ids:[start.f?.id,end.f?.id].filter(i=>i!=null)});
     }
-    let best=distribute(choices);
+    // 同一设施在两段上各用一次时，容量只可支持一半的换乘量。
+    // 将站厅路径和专用大厅按相同的「人次/小时」单位比较，防止长距离大厅吸走全部客流。
+    const pathWeight=choices.reduce((s,o)=>s+o.cap,0);
+    const throughput=Math.min(sum(a.up.map(x=>x.f).filter(Boolean))||f.xferCap,sum(b.down.map(x=>x.f).filter(Boolean))||f.xferCap);
+    for(const o of choices)o.cap*=throughput/pathWeight;
     for(const h of f.hubs){
       const aa=at(h,a.p.floor),bb=at(h,b.p.floor);
       const min=.22+(dist(a.p,h)+dist(h,b.p))/85+.37*(Math.abs(h.floor-aa.floor)+Math.abs(h.floor-bb.floor));
-      if(min<best.min)best={min,label:tr('换乘大厅','Transfer hall'),points:[at(a.p),aa,at(h),bb,at(b.p)],ids:[h.id]};
+      const coverage=Math.max(0,1-Math.max(0,dist(a.p,h)-50,dist(b.p,h)-50)/100);
+      if(coverage>0)choices.push({min,cap:h.cap*coverage,label:tr('换乘大厅','Transfer hall'),points:[at(a.p),aa,at(h),bb,at(b.p)],ids:[h.id]});
     }
-    return best;
+    return distribute(choices);
+  }
+  function passage(f,a,b,rule){
+    const p=a.p,q=b.p,level=Math.abs(p.floor-q.floor),separation=dist(p,q);
+    const parallel=Math.abs(Math.cos(p.angle-q.angle))>.91;
+    const kind=level?'level':parallel?'same':'cross';
+    const same=rule?.kind==='shared',direct=rule?.kind==='direct';
+    const mid={x:(p.x+q.x)/2,y:(p.y+q.y)/2};
+    const shortcut={points:[at(p),at(mid,p.floor),at(mid,q.floor),at(q)],ids:[],
+      min:(direct?.32:.55)+separation/85+level*(direct?.38:.55),
+      label:direct?tr('直连通道','Direct passage'):tr(level?'节点换乘':'平行换乘',level?'Interchange':'Parallel')};
+    const split=!!(CM.StationDesign.reserveLength(p)||CM.StationDesign.reserveLength(q)||p.pf==='stackSide'||q.pf==='stackSide');
+    if(direct)return {...shortcut,kind};
+    const via=hallRoute(f,a,b);
+    const regular=!same&&rule?.kind!=='hall'&&!split&&level<=1&&separation<=55&&shortcut.min<via.min?shortcut:via;
+    return {...regular,kind};
   }
   function transferPair(f,la,lb) {
     const key=la+'>'+lb;
@@ -343,15 +472,8 @@
     const a=f.platforms.get(la),b=f.platforms.get(lb);
     if(!a||!b||la===lb)return null;
     const rule=f.plan.transfers.find(t=>t.a===la&&t.b===lb||t.a===lb&&t.b===la);
-    const p=a.p,q=b.p,level=Math.abs(p.floor-q.floor),separation=dist(p,q);
-    const parallel=Math.abs(Math.cos(p.angle-q.angle))>.91;
-    const kind=level?'level':parallel?'same':'cross',via=hallRoute(f,a,b);
-    const same=rule?.kind==='shared',direct=rule?.kind==='direct';
-    const mid={x:(p.x+q.x)/2,y:(p.y+q.y)/2};
-    const shortcut={points:[at(p),at(mid,p.floor),at(mid,q.floor),at(q)],ids:[],
-      min:(direct?.32:.55)+separation/85+level*(direct?.38:.55),
-      label:direct?tr('直连通道','Direct passage'):tr(level?'节点换乘':'平行换乘',level?'Interchange':'Parallel')};
-    const regular=!same&&rule?.kind!=='hall'&&(direct||(level<=1&&separation<=55&&shortcut.min<via.min))?shortcut:via;
+    const p=a.p,same=rule?.kind==='shared',split=!!(a.byDirection||b.byDirection);
+    const regular=split?null:passage(f,a,b,rule);
     const directions=[];
     const opposite=Math.cos(f.dirs.get(la)-f.dirs.get(lb))<0;
     for(let da=0;da<2;da++)for(let db=0;db<2;db++){
@@ -360,12 +482,20 @@
       const across=d=>({x:p.x-Math.sin(p.angle)*d*side,y:p.y+Math.cos(p.angle)*d*side,floor:p.floor});
       const inner=la===rule?.b;
       const path=shared?{label:tr('同台换乘','Cross-platform'),min:.18+p.width/85,
-        points:[across(inner?4.8:4+p.width),across(inner?4+p.width:4.8)],ids:[]} : regular;
-      directions.push({...path,kind,da,db,dirA:f.heads.get(la)[da],dirB:f.heads.get(lb)[db],shared,walk:path.min});
+        points:[across(inner?4.8:4+p.width),across(inner?4+p.width:4.8)],ids:[],kind:regular?.kind||'same'} :
+        regular||passage(f,a.byDirection?.[da]||a,b.byDirection?.[db]||b,rule);
+      // 候选路径的容量按实际共用的设施计算，不把同一组扶梯的多个组合重复相加。
+      let capacity=f.xferCap;
+      if(!shared&&path.options){
+        const uses=new Map();
+        for(const o of path.options)for(const id of o.ids)uses.set(id,(uses.get(id)||0)+o.weight);
+        for(const [id,w] of uses)if(w>0)capacity=Math.min(capacity,f.fac[id].cap/w);
+      }
+      directions.push({...path,capacity:Math.max(1,Math.round(capacity)),da,db,dirA:f.heads.get(la)[da],dirB:f.heads.get(lb)[db],shared,walk:path.min});
     }
     const times=directions.map(d=>d.min),min=avg(times);
-    const result={a:la,b:lb,directions,kind,min,walk:min,shared:same,range:[Math.min(...times),Math.max(...times)],
-      label:same?tr('双岛同台换乘','Paired island'):regular.label};
+    const result={a:la,b:lb,directions,kind:directions[0].kind,min,walk:min,shared:same,split,range:[Math.min(...times),Math.max(...times)],
+      label:same?tr('双岛同台换乘','Paired island'):directions[0].label};
     f.pairs.set(key,result);
     return result;
   }
@@ -373,6 +503,7 @@
     const flow=C.stationFlow?.[i];
     if(!flow)return null;
     const pair=transferPair(flow,la,lb);
+    // 上下行分处不同站台时，建设、运营和导航均用对应方向的实际步行路径。
     return pair&&da!=null&&db!=null?pair.directions[2*(da&1)+(db&1)]:pair;
   };
   S.compile=(C,i,city)=>{
@@ -392,21 +523,125 @@
       const byDir=edges.pairs.get(link.a+'>'+link.b);
       weights.push(byDir?.reduce((a,b)=>a+b,0)||0);
     }
-    const split=shares(weights,shares(links.map(l=>f.platforms.get(l.a).cars*f.platforms.get(l.b).cars/Math.max(.5,l.walk))));
+    const split=weights.some(w=>w>0)?shares(weights):
+      shares(links.map(l=>f.platforms.get(l.a).cars*f.platforms.get(l.b).cars/Math.max(.5,l.walk)));
     links.forEach((link,k)=>{
       const volume=xfer*split[k];
-      if(!(volume>0))return;
-      // 既有双岛有分方向记录时保留其比例。新建或正在试改的双岛，方向未知时均分。
-      const byDir=C?.stationFlow?.[i]?.plan.transfers.some(t=>t.kind==='shared'&&
-        (t.a===link.a&&t.b===link.b||t.a===link.b&&t.b===link.a))&&edges.pairs.get(link.a+'>'+link.b);
-      const directions=link.shared?shares(byDir||[1,1,1,1]):[1];
+      const byDir=edges.pairs.get(link.a+'>'+link.b);
+      // 只有分层、双岛和独立侧台的图节点区分方向。未细分的端点保持均分。
+      const recorded=lid=>C?.stationFlow?.[i]?.platforms.get(lid)?.byDirection||M.isShared(C?.stations?.[i],lid);
+      const directional=link.shared||link.split;
+      let directions=[1];
+      if(directional){
+        if(!byDir)directions=[.25,.25,.25,.25];
+        else{
+          const A=!!recorded(link.a),B=!!recorded(link.b);
+          directions=shares(byDir.map((_,j)=>byDir.reduce((s,v,k)=>s+((!A||!((j^k)&2))&&(!B||!((j^k)&1))?v:0),0)));
+        }
+      }
       directions.forEach((weight,j)=>{
-        if(!weight)return;
         const d=link.directions[j];
-        groups.push({kind:'xfer',lid:link.a,to:link.b,vol:volume*weight,opts:d.options||[d]});
+        groups.push({kind:'xfer',lid:link.a,to:link.b,link,d,vol:volume*weight,opts:d.options||[d]});
       });
     });
     return {links,groups};
+  }
+
+  // 进出站和换乘同时使用扶梯时只分配一次容量。路径在编译时确定，流量和排队独立于编译对象。
+  function assign(f,accessPlan,xgroups,xfer){
+    const all=accessPlan.groups.concat(xgroups);
+    const loads=balance(f,all),xferRatio=xfer/f.xferCap;
+    let gateRatio=accessPlan.ratio,peak=xferRatio,queue=0,walk=0,volume=0;
+    for(const g of all){
+      const transfer=g.kind==='xfer';
+      let cost=0;
+      g.ratio=transfer?xferRatio:accessPlan.ratio;
+      g.bottleneckId=-1;
+      for(let j=0;j<g.opts.length;j++){
+        const o=g.opts[j],weight=g.weights?.[j]??o.weight??1;
+        let ratio=transfer?xferRatio:accessPlan.ratio;
+        for(const id of o.ids){
+          const r=loads[id]/f.fac[id].cap;
+          if(r>ratio)ratio=r;
+          if(r>g.ratio){g.ratio=r;g.bottleneckId=id;}
+        }
+        if(transfer)cost+=weight*(o.min+CM.Model.queueMin(ratio));
+      }
+      if(transfer){
+        // 候车与站台拥挤仍在上车边计算。这里只计需要实际绕行和换乘排队的时间。
+        g.queue=Math.max(0,cost-g.d.min);
+        volume+=g.vol;
+        queue+=g.vol*g.queue;
+        walk+=g.vol*g.d.min;
+        if(g.vol>0)peak=Math.max(peak,g.ratio);
+      }else gateRatio=Math.max(gateRatio,g.ratio);
+    }
+    return {loads,gateRatio,peak,xferRatio,xferQueue:volume?queue/volume:CM.Model.queueMin(xferRatio),
+      xferTime:volume?(walk+queue)/volume:avg(xgroups.map(g=>g.d.min+g.queue))};
+  }
+  // 复用已分配的流量，只保留最紧的一处，不持有路径、线路或编译结果的引用。
+  // 不在逐轮求解中收集诊断，进出站和换乘共用的设施只比较一次。
+  function localPeak(f,accessPlan,loads,p){
+    let id=-1,r=accessPlan.exit<0?0:accessPlan.ratio;
+    for(let j=0;j<loads.length;j++){
+      if(!(loads[j]>0&&f.fac[j].cap>0))continue;
+      const v=loads[j]/f.fac[j].cap;
+      if(v>r){r=v;id=j;}
+    }
+    if(id>=0){
+      const a=f.fac[id];
+      return {kind:'facility',fixture:a.kind,index:id,peak:loads[id],cap:a.cap,r,p};
+    }
+    return r?{kind:'exit',index:accessPlan.exit,peak:r*doorCapacity,cap:doorCapacity,r,p}:null;
+  }
+  const localNames={gate:['闸机','Gates'],stairs:['楼梯','Stairs'],escalator:['扶梯','Escalator'],lift:['电梯','Lift'],hall:['换乘厅','Concourse']};
+  S.localName=(o,number=true)=>o.kind==='exit'?tr('出入口','Exit')+' '+String.fromCharCode(65+o.index)
+    :tr(...localNames[o.fixture])+(number?' '+(o.index+1):'');
+  S.localAdvice=o=>o.kind==='exit'?tr('可在客流集中一侧增设出入口，连接附近道路。','Add an exit near the busiest access road.')
+    :o.fixture==='escalator'?tr('可调整扶梯方向，或在拥挤路径旁增设扶梯。','Adjust escalator direction or add capacity beside the busy route.')
+    :tr('可在拥挤路径旁增设同类设施，或调整位置分流。','Add similar facilities or reposition them along the busy route.');
+  // 同一换乘方向的多交路共用结果。复用 deny 的换乘边槽，与行车边的满载留乘延误分开。
+  // 这样读写旧交通快照无需额外的按边数组，重建后按新路径重新分配。
+  S.loads=function(f,enter,leave,P,p,model,net,blend=0,W=null){
+    const i=net?.C?.sIndex?.get(f.st.id),xfer=W?model.stFlowAt(i,W,'stXfer'):P?.stXfer?.[i]||0;
+    // 仅求解器可用该上界直接跳过分配。日统计和设计预览仍保留完整负荷。
+    if(blend&&enter+leave+2*xfer<=f.free){
+      for(const e of net.designByStation?.[i]||[])P.deny[e]*=1-blend;
+      return {gateRatio:0,xferQueue:0};
+    }
+    const platforms=[...f.platforms.values()],hub=platforms.length>1;
+    const edges=edgeDemand(net,i,W?e=>model.edgeLoadAt(e,W):e=>P?.load?.[e],hub);
+    const accessPlan=access(f,platforms,around(f,model?.city,model),slot(W?model.dayType:P?.dt,p),edges,enter,leave);
+    const groups=hub?transferGroups(f,platforms,edges,edges.internal,net?.C,i).groups:[];
+    const state=assign(f,accessPlan,groups,xfer);
+    if(!blend)state.local=localPeak(f,accessPlan,state.loads,p);
+    if(blend&&edges.routes.length){
+      const delays=new Map();
+      for(const g of groups)delays.set(g.d,g.queue);
+      for(const e of edges.routes){
+        const d=net.designTransfers.get(e);
+        P.deny[e]=P.deny[e]*(1-blend)+(delays.get(d)??state.xferQueue)*blend;
+      }
+    }
+    return state;
+  };
+  function summarize(links,groups){
+    // 同一编译站可以同时被多个时段预览，所有可变的数据仅写在本次结果上。
+    const lookup=new Map(groups.map(g=>[g.d,g]));
+    return links.map(link=>{
+      let flow=0,queue=0,walk=0,capacity=0,ratio=-1,bottleneckId=-1;
+      const directions=link.directions.map(d=>{
+        const single=!link.shared&&!link.split,g=lookup.get(single?link.directions[0]:d);
+        const vol=g.vol/(single?4:1);
+        flow+=vol;queue+=g.queue*vol;walk+=d.min*vol;capacity+=d.capacity*vol;
+        if(g.ratio>ratio){ratio=g.ratio;bottleneckId=g.bottleneckId;}
+        return {...d,flow:vol,queue:g.queue,total:d.min+g.queue,ratio:g.ratio,bottleneckId:g.bottleneckId};
+      });
+      queue=flow?queue/flow:avg(directions.map(d=>d.queue));
+      const walkAvg=flow?walk/flow:link.min;
+      return {...link,directions,flow,ratio,bottleneckId,walkAvg,queue,total:walkAvg+queue,
+        capacity:Math.round(flow?capacity/flow:avg(directions.map(d=>d.capacity)))};
+    });
   }
 
   // 仅给无已发布数据的站用样本。规模取自站心周边而非设计本身，改造前后比较时固定需求。
@@ -422,17 +657,45 @@
     return [incoming,enter+leave-incoming,change].map(v=>Math.round(v*scale));
   }
 
+  // 客流是人次/小时。显示人数随流量平滑增长，单站上限约束密集枢纽，不影响运能和票款。
+  S.sampleCount=function(hourly,limit){
+    if(!(hourly>0)||!Number.isFinite(hourly)||limit<=0)return 0;
+    return Math.min(limit,Math.round(Math.sqrt(hourly*.28)));
+  };
+  // 按各路径的真实权重分摊同一个预算。累计舍入避免同一股客流拆成许多支路后凭空变多。
+  S.distribute=function(paths,total,count,out){
+    let volume=0,used=0;
+    for(let i=0;i<paths.length;i++){
+      const v=paths[i].flow;
+      if(v>0&&Number.isFinite(v))volume+=v;
+      const to=total>0?Math.min(count,Math.round(count*volume/total)):0;
+      out[i]=to-used;used=to;
+    }
+    return out;
+  };
+  const animationCache=new WeakMap();
+  S.animationCounts=function(report,cap){
+    const paths=report.animation||report.paths||[];
+    const entry=animationCache.get(report);
+    if(entry?.paths===paths&&entry.cap===cap)return entry.counts;
+    let total=0;
+    for(const p of paths)if(p.flow>0&&Number.isFinite(p.flow))total+=p.flow;
+    const counts=S.distribute(paths,total,S.sampleCount(total,cap),new Uint8Array(paths.length));
+    animationCache.set(report,{paths,cap,counts});
+    return counts;
+  };
+
   S.preview=function(g,sid,plan,period='am'){
     const live=period==='live',net=(live?g.net:g.draft?.net)||g.net;
     if(!net?.stations?.[sid]||!plan?.platforms?.length)return null;
     const m=g.model,C=m?.net?.C,i=C?.sIndex?.get(sid),active=i!=null&&C.serviced[i];
     const saved=live&&active&&C.stationFlow?.[i];
     const f=saved&&saved.plan===plan?saved:describe(net,sid,plan,live&&active?C:null,i,g.city);
-    const k=period==='am'?0:period==='pm'?2:1,dt=period==='weekend'?'we':'wd';
+    const k=period==='am'?0:period==='pm'?2:period==='night'?3:1,dt=period==='weekend'?'we':'wd';
     const P=m?.results?.[dt]?.per?.[k]||m?.ctxs?.[dt]?.per?.[k];
     const W=live&&active&&m.live&&m.weights(g.clock.minute);
     const simulated=!(active&&(W||P?.stIn&&(P.stats||m.results)));
-    const sample=simulated&&!live?example(g.city,f.st,period):[0,0,0];
+    const sample=simulated&&!live?example(g.city,f.st,period==='night'?'day':period):[0,0,0];
     const demand=(key,j)=>simulated?sample[j]:Math.max(0,(W?m.stFlowAt(i,W,key):P[key]?.[i])||0);
     const incoming=demand('stIn',0),out=demand('stOut',1),paths=[];
     const {gateCap,xferCap,platCap}=f;
@@ -440,26 +703,30 @@
     const edges=edgeDemand(simulated?null:m.net,i,e=>W?m.edgeLoadAt(e,W):P.load?.[e],true);
     const slotName=W?slot(m.dayType,W.w0>=W.w1?W.p0:W.p1):period;
     const accessPlan=access(f,platforms,around(f,g.city,m),slotName,edges,incoming,out);
-    const {links:transfers,groups:xgroups}=transferGroups(f,platforms,edges,xfer,C,i);
-    const xferRatio=xfer/xferCap,platRatio=(incoming+out+2*xfer)/platCap;
-    const loads=balance(f,accessPlan.groups);
-    let gateRatio=accessPlan.ratio;
-    for(let id=0;id<loads.length;id++)if(f.fac[id].cap)gateRatio=Math.max(gateRatio,loads[id]/f.fac[id].cap);
+    // 站间通道、同线交路已有各自计时，不能把这些人再分给本站的跨线方向。
+    const internal=simulated||!m?.net?.outStart||!P?.load&&!W?xfer:Math.min(xfer,edges.internal);
+    const {links,groups:xgroups}=transferGroups(f,platforms,edges,internal,C,i);
+    const {loads,gateRatio,xferRatio,xferQueue,xferTime}=assign(f,accessPlan,xgroups,xfer);
+    const transfers=live?links:summarize(links,xgroups);
+    // 站间通道只在本端上车或下车，已有运营统计时直接复用站台客流。
+    const platRatio=(!simulated&&(W?m.live.per[W.p0]:P)?.stPlat?demand('stPlat',0):incoming+out+2*xfer)/platCap;
     // 所有可变统计都位于本次预览，不能写回编译后的站点、路径或设施。
     const exits=f.exits.map(d=>({...d,in:0,out:0,flow:0,ratio:0,queue:0}));
-    const transferLoads=balance(f,xgroups);
+    const streetCount=exits.length;
+    if(f.streetDoors)for(const d of f.doors)if(d.indoor)exits.push({...d,in:0,out:0,flow:0,ratio:0,queue:0});
     const facilities=f.fac.map((a,id)=>{
-      const flow=loads[id]+transferLoads[id],ratio=a.cap?flow/a.cap:0;
+      const flow=loads[id],ratio=a.cap?flow/a.cap:0;
       return {...a,flow,ratio,queue:CM.Model.queueMin(ratio)};
     });
     let walkIn=0,walkOut=0;
     for(const group of [...accessPlan.groups,...xgroups]){
       const {kind,vol,opts,door,lid,to}=group;
+      if(!vol)continue;
       const shortest=Math.min(...opts.map(o=>o.min));
       const tail=door?[at(door.pos,plan.hall),door.pos]:null;
       if(door){
         const d=exits[door.index];
-        d[kind]+=vol;d.flow+=vol;d.ratio=d.flow/doorCapacity;d.queue=CM.Model.queueMin(d.ratio);
+        d[kind]+=vol;d.flow+=vol;d.ratio=d.flow/(door.cap||doorCapacity);d.queue=CM.Model.queueMin(d.ratio);
       }
       for(let j=0;j<opts.length;j++){
         const o=opts[j],flow=vol*(group.weights?.[j]??o.weight??1);
@@ -472,7 +739,7 @@
     }
     for(const path of paths){
       const door=exits[path.exit],points=path.points;
-      let ratio=Math.max(platRatio,door?(incoming+out)/gateCap:xferRatio);
+      let ratio=door?Math.max(platRatio,(incoming+out)/gateCap):xferRatio;
       let target=door&&door.ratio>=ratio?door.pos:null;
       if(door)ratio=Math.max(ratio,door.ratio);
       for(const id of path.ids)if(facilities[id].ratio>=ratio){target=facilities[id];ratio=target.ratio;}
@@ -484,16 +751,18 @@
       path.queueIndex=path.queue>0?index:-1;
     }
     const peak=Math.max(gateRatio,xferRatio,platRatio,...facilities.map(a=>a.ratio));
-    const bottleneck=peak<.8?'':peak>Math.max(gateRatio,xferRatio,platRatio)+1e-6?
+    const bottleneckId=peak<.8?-1:facilities.findIndex(a=>a.ratio===peak);
+    const bottleneck=peak<.8?'':bottleneckId!==-1?
       tr('局部通道繁忙，可在红色路径旁增设同类设施。','Busy connections. Add capacity beside the red paths.'):
       gateRatio>=Math.max(xferRatio,platRatio)?tr('进出站繁忙，可增设闸机、扶梯或出入口。','Busy access. Add gates, escalators or entrances.'):
       xferRatio>=platRatio?tr('换乘繁忙，可增设换乘大厅或直连通道。','Busy transfer. Add a transfer hall or direct passage.'):
       tr('站台繁忙，可加宽或加长站台。','Busy platforms. Widen or extend platforms.');
     paths.sort((a,b)=>b.flow-a.flow);
     const animation=paths.slice(0,64);
-    return {simulated,in:incoming,out,xfer,gateCap,xferCap,platCap,gateRatio,xferRatio,platRatio,
+    return {simulated,in:incoming,out,xfer:internal,gateCap,xferCap,platCap,gateRatio,xferRatio,platRatio,
+      xferQueue,xferTime,bottleneckId,
       ingress:incoming>0&&f.doors.length?walkIn/incoming:f.approach+avg(platforms.map(p=>p.entry)),
       egress:out>0&&f.doors.length?walkOut/out:f.approach+avg(platforms.map(p=>p.exit)),
-      queue:CM.Model.queueMin(peak),bottleneck,facilities,exits,transfers,animation,paths};
+      queue:CM.Model.queueMin(peak),bottleneck,facilities,exits:exits.slice(0,streetCount),indoor:exits.slice(streetCount),transfers,animation,paths};
   };
 })(window.CM);

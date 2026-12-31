@@ -88,7 +88,7 @@ export async function runV33Checks({E,send,until,settle,close,tap}) {
   assert.ok(await E('window.restoredTraffic && JSON.stringify(CM.game.model.daily)===window.storedTraffic'), 'Read back the same traffic without local cache');
   console.log('PASS Qingdao construction, offset-only edit, quarterly accounts and IndexedDB round-trip');
   await close();
-  await E('CM.R.flyTo(155,151,32);CM.R.agentsOn=true;CM.game.setSpeed(4);true');
+  await E('CM.R.flyTo(155,151,32);CM.R.agentsOn=true;CM.game.setSpeed(3);true');
   await until('!CM.R.cam.fly && CM.R.z>=22',30000);
   const traffic=await js(()=>{
     const {game:g,agents:a,R}=CM;

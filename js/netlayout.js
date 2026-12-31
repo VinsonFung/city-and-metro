@@ -386,7 +386,7 @@
       relax(L2, 160);
       if (L2.runs.filter(function (r) { return misfit(L2, r); }).length < nMis) lay2 = L2;
     }
-    const subs = lay2.subs, runs = lay2.runs, bends = lay2.bends, px = lay2.px, py = lay2.py, NN = px.length;
+    const runs = lay2.runs, bends = lay2.bends, px = lay2.px, py = lay2.py, NN = px.length;
     // 收尾：直线段严格对齐。方向固定时「每段只沿自己的方向」是线性约束，求离当前位置最近的满足全部约束的位置
     // （p ← p − Nᵀλ，(N Nᵀ)λ = N p，共轭梯度）；有环时迭代投影收敛不完，这里一次到位，不留几像素的斜边。
     // 实在对不上的直线段不参加（硬对齐会把它翻过来），由画线时走两折

@@ -22,7 +22,7 @@ for (const [,file,attrs] of read('index.html').matchAll(/<script src="([^"?]+)(?
 }
 const C = env.CM, T = C.Tasks;
 C.UI = function () {};
-for (const f of ['settings','corp','fleet','takeover','folks','voices']) load('js/' + f + '.js');
+for (const f of ['settings','corp','fleet','takeover','folks','circle-talk','circle-life','circle','voices']) load('js/' + f + '.js');
 const maps = Object.keys(C.MAPS).filter(id => C.MAPS[id].data.buildArea);
 assert.ok(maps.length && !maps.some(id => ['hzpan', 'gzdelta', 'tutorial'].includes(id)));
 const requested = process.argv.slice(2);

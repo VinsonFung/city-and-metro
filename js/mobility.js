@@ -20,14 +20,84 @@
     const d=st.serviceSince || st.built;
     return d ? Math.max(0,g.clock.y-d[0]+(g.clock.m-d[1])/12) : 3;
   };
+  // 用产生本次需求的月份，读档及长跳时不重复开始过渡。
+  A.balance = function(m) {
+    return Number.isInteger(m.rampMonth) ? Math.max(.25,clamp((Math.round(m.year*12)-m.rampMonth+1)/4)) : 1;
+  };
+  A.accessStrength=function(m,net) {
+    const acc=net.acc, fn=m.fn, out=new Float32Array(net.N);
+    if(!acc || !fn || fn.key!==acc.facKey)return out;
+    for(let k=0;k<fn.F;k++){
+      const f=fn.list[k];
+      if(f.intercity || f.ext?.gate || f.gen || !['air','rail','shop','cbd'].includes(f.t))continue;
+      const experience=clamp((m.year-f.open)/3);
+      if(!experience || CM.Life?.level(f,m.year)!==2) continue;
+      for(const a of acc.zl[m.Z+k]||[]) out[a.s]=Math.max(out[a.s],experience*clamp((10-a.w)/7));
+    }
+    return out;
+  };
+  A.rampAt=function(y,anchor,blend){
+    const legacy=y<.5 ? .68+.28*y : y<1 ? .82+.20*(y-.5) : .92+.08*clamp((y-1)/1.5);
+    const base=y<.5 ? .78+.20*y : y<1 ? .88+.16*(y-.5) : .96+.04*clamp(y-1);
+    return legacy+blend*(base+(1-base)*.26*anchor-legacy);
+  };
   A.adopt = function(m,net,ageOf=m.habitAge) {
     const a=new Float32Array(net?.N || 0);
     // 旧规则补建通道只评估一次。旧档没有新站培育期，避免意外切断原有的跨站换乘。
     if(m.legacyXfer && net?.acc?.transfers?.some(t=>t.legacy))return a.fill(1);
+    const anchor=A.accessStrength(m,net), blend=m.od?.rebalance??A.balance(m);
     for(let i=0;i<a.length;i++) {
       const y=ageOf ? Math.max(0,ageOf(net.C,i)||0) : 3;
-      a[i]=y<.5 ? .68+.28*y : y<1 ? .82+.20*(y-.5) : .92+.08*clamp((y-1)/1.5);
+      a[i]=A.rampAt(y,anchor[i]||0,blend);
     }
+    return a;
+  };
+  // 只在首次查看设施时汇总一次各片区来访需求。按住宅片区计去程，排除返程与换乘。
+  const byDistrict=new WeakMap();
+  A.sources=function(m,id){
+    const od=m.od,k=m.facIndex(id);
+    if(!od || k<0 || od.key!==m.fn.key)return [];
+    let table=byDistrict.get(od);
+    if(!table){
+      const n=m.city.regions.length,rows=Array.from({length:od.F},()=>new Float64Array(n));
+      const weights=CM.CFG.trips.weekWeights, we=m.weekendMult(m.year);
+      for(let z=0;z<m.Z;z++){
+        const region=od.regions[z];
+        if(region<0 || region>=n)continue;
+        for(let x=od.start[z];x<od.start[z+1];x++){
+          const f=od.dest[x]-m.Z;
+          if(f<0)continue;
+          const w=m.fn.we[f];
+          let trips=0;
+          for(let q=0;q<6;q++)trips+=od.t[q][x]*(weights.wd+weights.we*we[q]*(q?w:1));
+          rows[f][region]+=trips;
+        }
+      }
+      table=rows.map(row=>Array.from(row.keys()).filter(z=>row[z]>0)
+        .sort((a,b)=>row[b]-row[a]).slice(0,3).map(z=>m.city.regions[z].name));
+      byDistrict.set(od,table);
+    }
+    return table[k]||[];
+  };
+  // 每时段按供给汇总一次，满载、候车过久或排队时逐渐撤去便利加成。
+  // 真实候车、换乘、拒载和拥挤费用照常由路径树计算。
+  A.service=function(net,P){
+    const scores=new Float32Array(net.N);
+    for(let r=0;r<net.R;r++){
+      const fr=CM.Model.boardFreq(P,net,r);
+      if(!(fr>0))continue;
+      let penalty=0;
+      for(const e of net.rideEdge[r])penalty=Math.max(penalty,((P.crowd?.[e]||1)-1)*2.1,(P.deny?.[e]||0)*.34);
+      const value=clamp((fr-1)/6)*.38+.62;
+      const quality=value*clamp(1-penalty);
+      for(const s of net.C.routes[r].stIdx)if(quality>scores[s])scores[s]=quality;
+    }
+    for(let s=0;s<scores.length;s++)scores[s]*=clamp(1-((P.dG?.[s]||0)+(P.dP?.[s]||0))*.27);
+    return scores;
+  };
+  A.density=function(m){
+    const a=new Float32Array(m.Z),scale=1/(CM.CFG.ZONE*CM.CFG.CELL_M/1000)**2;
+    for(let z=0;z<m.Z;z++)a[z]=clamp((8500-(m.zPop[z]+m.zJobs[z])*scale)/6500);
     return a;
   };
   // 每种目的的去程和返程分别保留全天总量，枢纽班次和口岸仍使用自己的时刻分布。
@@ -78,7 +148,25 @@
     }
   };
   A.writeModes=(P,stats)=>fields.forEach((k,i)=>{stats[k]=P.mode[i];});
-  A.checkWarm=function(stats,outs,metro,Z,current){
+  A.checkWarm=function(stats,outs,metro,Z,current,F){
+    if(F!=null){
+      for(const name of ['fIn','fInM','fOut','fOutM'])if(outs[name]?.length!==F)return false;
+      if(outs.fAccess?.length!==2*F || outs.fP?.length!==6*F || outs.fPM?.length!==6*F)return false;
+      for(let k=0;k<F;k++){
+        const a=outs.fAccess[2*k], b=outs.fAccess[2*k+1];
+        const total=outs.fIn?.[k], riders=outs.fInM?.[k], eps=Math.max(.1,total*.0001);
+        let visits=0,served=0;
+        for(let q=6*k;q<6*k+6;q++){
+          const t=outs.fP[q],m=outs.fPM[q];
+          if(!(t>=0 && m>=0 && m<=t+eps))return false;
+          visits+=t;served+=m;
+        }
+        if(!Number.isFinite(total+visits+served+outs.fOut[k]) || Math.abs(visits-total)>eps ||
+           Math.abs(served-riders)>eps || outs.fOut[k]<0)return false;
+        if(!(a>=0 && b>=0 && riders>=0 && a+eps>=riders && a<=total+eps && b<=total+eps &&
+          outs.fOutM?.[k]>=0 && outs.fOutM[k]<=outs.fOut?.[k]*1.0001+.1))return false;
+      }
+    }
     const close=(a,b)=>Math.abs(a-b)<=Math.max(.1,b*1e-4);
     if(!outs.stExtra || outs.stExtra.length!==metro.stIn.length || outs.stExtra.some(v=>!Number.isFinite(v)||v<0))return false;
     if(!stats || fields.some(k=>!(stats[k]>=0) || !Number.isFinite(stats[k])) || !close(fields.reduce((n,k)=>n+stats[k],0),stats.car)) return false;

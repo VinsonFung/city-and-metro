@@ -14,6 +14,10 @@
 .dv-line { margin: 4px 0 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .dv-tool { min-height: 32px; border-radius: 9px; color: var(--accent); }
 .dv-tool.bad { color: var(--bad); }
+.dv-tip { display: inline-block; flex: none; color: var(--accent); font-size: 11px; font-weight: 650; padding: 3px 5px; border-radius: 6px; background: var(--accent-soft); }
+.dv-auto { color: var(--muted); }
+.dv-auto[aria-checked=true] { color: var(--accent); }
+.dv-auto .switch { pointer-events: none; zoom: .72; }
 .dv-tool[aria-pressed=true], .dv-tool:hover, .dv-tab:hover, .dv-icon:hover, .dv-link:hover, .dv-select:hover { background: var(--hover); color: var(--accent); }
 .dv-body { min-width: 0; }
 .dv-body > .dv-note:first-child { padding: 0 3px 8px; }
@@ -68,18 +72,24 @@
 .dv-link { width: 100%; display: flex; align-items: center; padding: 6px; line-height: 1.3; border-radius: 8px; min-height: 32px; gap: 6px; color: var(--text); }
 .dv-link span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; max-width: 15em; text-align: left; flex: 1; }
 .dv-link .ico, .dv-link b { color: var(--accent); flex: none; }
-#feed:has(.toast, .hist-card) .dv-hud, #app:has(#rightPanel:not(.closed), #layerPanel:not(.hidden)) #feed .dv-hud,
+#feed:has(.toast, .hist-card, #banner .b) .dv-hud, #app:has(#rightPanel:not(.closed), #layerPanel:not(.hidden)) #feed .dv-hud,
 body.ops-open #feed .dv-hud, body.has-coach #feed .dv-hud, body.achx-on #feed .dv-hud, body.cinema #feed .dv-hud { display: none; }
 #feed .dv-hud.dv-pick { display: flex; align-items: center; gap: 8px; padding-inline: 10px 4px; font-size: 12px; color: var(--text); }
 @media (pointer:coarse) {
   .dv-actions .btn, .dv-page .tk-card .btn, .dv-select, .dv-tool, .dv-filters .dv-select { min-height: 38px; }
   .dv-page .iconbtn { height: 38px; width: 38px; }
+  #feed .dv-hud .iconbtn { height: 40px; width: 40px; }
+  #feed .dv-link { min-height: 40px; }
 }
 @media (max-width:760px), (max-height:520px) {
   #app:has(#rightPanel:not(.closed) .dv-page) .br-dock { visibility: hidden; }
   .dv-page .dv-card { padding: 11px; }
   .dv-page .dv-nav { gap: 2px; }
   .dv-tab { font-size: 11px; }
-  #feed .dv-hud { max-width: min(100%, 62vw); max-height: calc(var(--mobile-feed-height, 150px) / var(--uiz,1) - 40px); }
-  #feed .dv-hud > div { overflow-y: auto; max-height: inherit; }
+  .dv-line { column-gap: 3px; }
+  .dv-line .dv-tool { padding-inline: 3px; gap: 4px; }
+  #feed .dv-hud { max-width: min(100%, 70vw); }
+  #feed .dv-hud > div { overflow-y: auto; max-height: max(40px, var(--mobile-feed-height, 150px) - 28px); }
 }
+:root.map-compact #feed .dv-hud { zoom: calc(1 / var(--uiz, 1)); }
+:root.map-popover #feed .dv-hud { display: none; }
