@@ -507,7 +507,12 @@
       if(a){
         const angle=mod(Math.round((a.angle||0)*180/PI),s.kind==='platform'?180:360)+'°';
         if(s.kind==='platform')return [this.lineName(a.lid),this.D.platformFloors(a).map(level).join('/')+' · '+a.width+' m · '+angle];
-        if(s.kind==='exit')return [code(s.i)+tr(' 号口',' exit'),Math.round(Math.hypot(a.x,a.y))+' m · '+angle];
+        if(s.kind==='exit'){
+          const exit=this.report?.exits?.[s.i];
+          const detail=exit?.direct?CM.Fac.accessLabel(exit.direct,true):
+            exit&&!exit.connected?tr('未接入道路或设施','No road or facility'):Math.round(Math.hypot(a.x,a.y))+' m · '+angle;
+          return [code(s.i)+tr(' 号口',' exit'),detail];
+        }
         if(s.kind==='facility'){
           const f=this.report?.facilities?.[s.i];
           const tail=f?.cap?ratio(f.ratio)+' · '+seconds(f.queue):effects()[a.kind][0];
@@ -547,7 +552,7 @@
       if(!this.original&&this.root.classList.contains('stacked')){
         const [title,detail]=this.selectionLabel();
         this.selection.textContent=title;
-        this.detail.textContent=this.impact.hidden||this.place||this.flow?detail:
+        this.detail.textContent=this.impact.hidden||this.place||this.flow||this.selected?.kind==='exit'?detail:
           this.platformRow?this.impact.dataset.change:this.impact.title||detail;
         this.detail.title=this.impact.hidden?detail:this.impact.title;
         this.grip.title=this.sheet===0?tr('展开属性','Show properties'):this.sheet===1?tr('收起属性 · 上滑展开更多','Hide properties · Swipe up for more'):tr('恢复面板高度','Restore panel height');
@@ -1520,7 +1525,12 @@
       this.group('',this.choices('exit',p.exits.map((_,j)=>[j,code(j)]),i,j=>this.select(pick('exit',j))));
       const r=this.report?.exits?.[i];
       const degrees=mod(Math.round((f.angle??Math.atan2(f.y,f.x))*180/PI),360);
-      if(r)this.body.append(hint(r.connected?tr('接入步行路网 · 至站厅 ','Walk to hall ')+mins(r.walk):tr('附近没有可到达的步行道路','No nearby walkable route'),!r.connected));
+      if(r){
+        const road=r.near?.length;
+        if(road||!r.direct)this.body.append(hint(road?tr('已连接步行道路 · 至站厅 ','Street access · Hall ')+mins(r.walk):
+          tr('请靠近步行道路或开放的设施入口','Move closer to a street or an open entrance'),!r.connected));
+        if(r.direct)this.body.append(hint(code(i)+tr(' 口已连接 ',' · ')+CM.Fac.accessLabel(r.direct)));
+      }
       if(r?.connected&&r.in!=null)this.body.append(hint(periods()[this.period]+' · '+tr('进站 ','In ')+num(r.in)+tr(' / 出站 ',' / Out ')+num(r.out)+tr(' 人次/时',' p/h')));
       this.group('',this.adjust('exit-angle',tr('站口朝向','Heading'),degrees,0,360,15,'°',v=>this.edit(()=>{f.angle=v*PI/180;}),true),this.alignStreet(f,true),this.location(f),this.pin(f),
         disabled(btn('remove-exit',tr('删除站口','Remove exit'),()=>this.remove('exit',i),'trash','subtle'),p.exits.length<=1));

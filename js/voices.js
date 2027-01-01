@@ -756,6 +756,9 @@
     const legBar = function (m) {
       return h('div', { class: 'nv-bar' }, m.legs.map(function (L) { return h('i', { class: 'k-' + L.k, style: { flexGrow: String(Math.max(0.35, L.min)), background: L.k === 'ride' ? L.color : null } }); }));
     };
+    const savingRow=m=>m.localSaving>=.1?h('div',{class:'nv-saving'},
+      isEnglish()?'About '+U.fmtNum(m.localSaving,1)+' min faster than the all-stops service':
+      '较全程慢车预计节省 '+U.fmtNum(m.localSaving,1)+' 分钟'):null;
     const legRow = function (L) {
       let icon, title, sub;
       if (L.k === 'walk') { icon = h('span', { class: 'fk-walk', html: WALK }); title = L.to ? '步行到' + L.to + '站' : '步行到终点'; sub = Math.round(L.m) + ' 米';
@@ -771,10 +774,18 @@
         sub = (isEnglish()?'Feeder · ':'接驳 · ') + U.fmtNum(L.m/1000,1) + ' km';
       }
       else if (L.k === 'delay') { icon = ic('clock', 15); title = L.label; sub = L.st + ' · ' + '排队'; }
+      else if (L.relay && L.k==='xfer') {
+        icon=ic('route',15);
+        title=isEnglish()?'At '+L.st+(L.fast?' · Change to express':' · Change to local'):
+          L.st+(L.st.endsWith('站')?'':'站')+' · '+(L.fast?'换快车':'换慢车');
+        sub=L.split?tr('同方向 · 跨站台接续','Same direction · Change platform'):
+          L.passing?tr('双岛四线 · 同台接续','Passing tracks · Same platform'):tr('同方向 · 同台接续','Same direction · Same platform');
+      }
+      else if(L.relay && L.k==='wait'){icon=ic('clock',15);title=tr('预计候车','Estimated wait');sub=L.label;}
       else if (L.k === 'wait') { icon = ic('clock', 15); title = '在' + L.st + '站候车'; sub = L.label; }
       else if (L.k === 'ride') { icon = ic('metro', 15); title = '乘坐 ' + L.label; sub = L.from + ' → ' + L.to + ' · ' + L.stops + ' 站'; }
       else { icon = ic('route', 15); title = L.inSt ? '在' + L.st + '站换乘' : L.passage ? '从' + L.st + '站经换乘通道到' + L.to + '站' : '从' + L.st + '站步行到' + L.to + '站换乘'; sub = L.inSt ? (L.label || '站内通道') : Math.round(L.m || 0) + ' 米'; }
-      return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, (L.k === 'xfer' || L.k === 'delay' || L.inside ? U.fmtNum(L.min, 1) : fmtM(L.min)) + ' 分钟'));
+      return h('div', { class: 'nv-leg k-' + L.k, style: L.color ? { '--c': L.color } : null }, h('span', { class: 'nv-li' }, icon), h('div', { class: 'nv-lt' }, h('b', null, title), h('small', null, sub)), h('span', { class: 'nv-lm' }, (L.k === 'xfer' || L.k === 'delay' || L.inside || L.relay ? U.fmtNum(L.min, 1) : fmtM(L.min)) + ' 分钟'));
     };
     // 公交按同一批出行的平均换乘次数估计，不虚构站序或班次。
     const busChanges = n => n < .25 ? tr('多为直达','Usually direct') :
@@ -880,7 +891,7 @@
     };
     // 地铁各段的分钟：彩色分段条 + 图例
     const segLegend = function (m) {
-      const parts = [['walk', '步行', m.walk], ['feed', '接驳', m.feed], ['wait', '候车', m.wait], ['delay', '换乘额外耗时', m.delay], ['ride', '乘车', m.ride], ['xfer', '换乘', m.xfer]].filter(function (x) { return x[2] >= (x[0] === 'delay' ? 0.05 : 0.5); });
+      const parts = [['walk', '步行', m.walk], ['feed', '接驳', m.feed], ['wait', '候车', m.wait], ['delay', '换乘额外耗时', m.delay], ['ride', '乘车', m.ride], ['xfer', '换乘', m.xfer]].filter(function (x) { return x[2] >= (x[0] === 'delay' || x[0] === 'xfer' ? 0.05 : 0.5); });
       const r0 = m.legs.find(function (L) { return L.k === 'ride'; });
       return h('div', { class: 'fk-segs' }, legBar(m), h('div', { class: 'fk-segl' }, parts.map(function (x) { return h('span', { class: 'k-' + x[0] }, h('i', x[0] === 'ride' && r0 ? { style: { background: r0.color } } : null), h('span', null, x[1]), ' ' + (x[0] === 'xfer' || x[0] === 'delay' ? U.fmtNum(x[2], 1) : fmtM(x[2]))); }), h('span', { class: 'grow' }), h('small', null, '分钟')));
     };
@@ -912,7 +923,7 @@
         sec.appendChild(mv.el);
         sec.appendChild(h('div', { class: 'fk-mapbar' }, h('small', null, mode === 'bus' ? tr('公交走向示意','Approximate bus route') : '小点沿路线移动：他每天就这样走'), h('span', { class: 'grow' }),
           h('button', { class: 'btn sm', onclick: then(function () { J.showOnMap(self, route, pins, c.nick); }) }, ic('locate', 13), '在城市地图上看')));
-        if (mode === 'metro' && P.metro) { sec.appendChild(segLegend(P.metro)); sec.appendChild(h('div', { class: 'nv-legs' }, P.metro.legs.map(legRow))); }
+        if (mode === 'metro' && P.metro) { sec.appendChild(segLegend(P.metro)); sec.appendChild(h('div', { class: 'nv-legs' }, savingRow(P.metro), P.metro.legs.map(legRow))); }
         if (mode === 'bus' && P.bus) {
           sec.appendChild(h('h5', null, busChanges(P.bus.xfers)));
           sec.appendChild(busBreakdown(P.bus));
@@ -1063,7 +1074,7 @@
           if (P.metro) {
             res.appendChild(h('div', { class: 'nv-head' }, h('b', null, '地铁路线'), h('small', null, isEnglish() ? [['Walk',P.metro.walk],['Feeder',P.metro.feed],['Wait',P.metro.wait],['Ride',P.metro.ride],['Transfer',P.metro.xfer],['Delay',P.metro.delay]].filter(x=>x[1]>=.05).map(x=>x[0]+' '+U.fmtNum(x[1],1)).join(' · ')+' min' : '步行 ' + fmtM(P.metro.walk) + (P.metro.feed > 0 ? ' · 接驳 ' + fmtM(P.metro.feed) : '') + ' · 候车 ' + fmtM(P.metro.wait) + ' · 乘车 ' + fmtM(P.metro.ride) + (P.metro.xfer > 0.05 ? ' · 换乘 ' + U.fmtNum(P.metro.xfer, 1) : '') + (P.metro.delay >= 0.05 ? ' · 换乘额外耗时 ' + U.fmtNum(P.metro.delay, 1) : '') + ' 分钟')));
             res.appendChild(legBar(P.metro));
-            res.appendChild(h('div', { class: 'nv-legs' }, P.metro.legs.map(legRow)));
+            res.appendChild(h('div', { class: 'nv-legs' }, savingRow(P.metro), P.metro.legs.map(legRow)));
           }
           const route = tripRoute(P, P.metro ? 'metro' : (best || 'walk'));
           if (P.car && P.car.pts && P.metro) route.car = P.car;

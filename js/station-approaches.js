@@ -273,7 +273,7 @@
           for(const d of path.direction?single:both){
             const run=(offset,width,h,col,n)=>beam(pt(a,d*a.off+offset,h),pt(b,d*b.off+offset,h),width,col,obj,order+n,1,false);
             if(path.sys==='brt'||path.sys==='maglev'){
-              const bus=path.sys==='brt', w=bus?1.76:1.38;
+              const bus=path.sys==='brt', w=bus?1.76:CM.Metro.maglevHalfBeam();
               run(0,2*w,-.42,bus?'#526072':'#aebbc4',.8);
               run(-w+.09,.16,-.2,'#e1e9ec',1.1);
               run(w-.09,.16,-.2,'#e1e9ec',1.1);

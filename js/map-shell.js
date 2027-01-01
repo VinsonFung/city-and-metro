@@ -54,18 +54,13 @@
     px('--map-w', width); px('--map-h', height);
     ui.dock.classList.toggle('hidden', !open || (small && (m.options || m.page || (detail && innerWidth <= innerHeight))));
     ui.brDock.classList.toggle('hidden', !open || (small && (m.options || m.page || detail)));
-    const aiming = !!(small && work && !detail && !m.options && !m.page &&
+    m.centerPlace = !!(small && work && !detail && !m.options && !m.page &&
       canPlace(ui.tools) && !ui._dvPick);
-    m.aim.hidden = !aiming;
-    if (!aiming) {
-      m.buildName.hidden = true;
-      m.aim.classList.remove('map-aim-direct');
-    }
-    if (aiming) {
-      // 使用地图可见区域，草案出现前后落点保持不动。
+    if (!m.centerPlace) m.buildName.hidden = true;
+    if (m.centerPlace) {
+      // 保留小屏中心建造快捷键，预览只跟随实际长按位置。
       m.x = v.left + width / 2;
-      m.y = v.top + Math.max(68, (height - 72) / 2);
-      m.aim.style.left = m.x + 'px'; m.aim.style.top = m.y + 'px';
+      m.y = v.top + height / 2;
     }
     if (!open) return;
     const top = ui.top.getBoundingClientRect().bottom;
@@ -215,17 +210,16 @@
     }, true);
   }
   function installBuild(ui, m) {
-    m.aim = h('div', { id: 'mapAim', 'aria-hidden': 'true', hidden: true }, h('i'));
     m.buildName = h('span', { id: 'mapBuildName', 'data-no-i18n': '1', hidden: true });
-    ui.toolbar.after(m.aim, m.buildName);
+    ui.toolbar.after(m.buildName);
     m.actions = h('div', { id: 'mapActions' });
     m.settings = button('map-settings', 'gear', tr('选项', 'Options'), () => options(ui, !m.options));
     m.settings.setAttribute('aria-expanded', 'false');
     const place = tool => {
       const t = ui.tools;
-      if (m.aim.hidden || t.tool !== tool || !canPlace(t) || ui._dvPick || m.options || m.page ||
+      if (!m.centerPlace || t.tool !== tool || !canPlace(t) || ui._dvPick || m.options || m.page ||
           t.ptr || t.drag || t.platDrag || t.multiTouch || ui.blocking()) return;
-      // 定位飞行动画中提前确认时，先完成镜头定位，避免站点落在移动途中的准星下。
+      // 定位飞行动画中提前确认时，先完成镜头定位，避免站点落在移动途中的屏幕中心。
       if(ui.R.cam.fly?.screen&&(ui.R.hl?.facilityId||ui.R.cam.fly.tutorial)){
         const R=ui.R,c=R.cam,f=c.fly;
         c.zoom=c.tz=f.tzm;c.cx=f.tx;c.cy=f.ty;c.fly=null;
@@ -237,7 +231,7 @@
       if (tool === 'line' && t.chain && t.pickTarget(m.x, m.y, false, false, t.world(m.x, m.y, t.buildH())).st === t.chain) return;
       t.onClick(m.x, m.y, false, false, false, true);
     };
-    m.place = button('map-place', 'station', tr('在此建站', 'Place here'), () => place('station'));
+    m.place = button('map-place', 'station', tr('中心建站', 'Build at center'), () => place('station'));
     m.linePlace = button('map-line-place', null, tr('起线', 'Start'), () => place('line'));
     m.continuous = true;
     m.repeat = button('map-repeat', 'check', tr('连续', 'Repeat'), () => {
@@ -247,60 +241,57 @@
     m.repeat.setAttribute('aria-pressed', 'true');
     m.caption = h('span', { class: 'map-caption' });
   }
-  // 无悬停时以准星为准。直接按住地图时预览指下位置，拖图后回到准星。
+  // 单击、拖图与双指操作不生成站名预览。
   function updateBuildName(ui) {
     const m = ui.mapShell, t = ui.tools, el = m.buildName, p = t?.ptr;
-    const touch = p && t.touches.has(p.id) && !p.extend && !p.handle && (!p.moved || t.platDrag?.c);
     const b = m.nameBounds;
-    const direct = touch || (!m.aim.hidden && t?.cursor && !t.cursorOut);
-    m.aim.classList.toggle('map-aim-direct', !!direct);
-    if (!b || !canPlace(t) || (!touch && (m.aim.hidden || direct)) ||
-        t.multiTouch || t.drag || p?.extend || p?.settling || m.options || m.page || ui._dvPick ||
+    if (!b || !t?.touchPreviewReady() || !canPlace(t) ||
+        t.multiTouch || t.drag || m.options || m.page || ui._dvPick ||
         ui.top.classList.contains('hidden') || !ui.right.classList.contains('closed') || ui.blocking()) {
       if (!el.hidden) el.hidden = true;
       return;
     }
-    const R = ui.R, g = ui.g(), cam = R.cam, platform = touch && t.platDrag?.c ? t.platDrag : null;
-    const sx = touch ? p.x : m.x, sy = touch ? p.y : m.y;
+    const R = ui.R, g = ui.g(), cam = R.cam, platform = t.platDrag?.c ? t.platDrag : null;
+    const sx = p.x, sy = p.y;
     const w = platform ? platform.c : t.world(sx, sy, t.buildH());
     if (!w || !Number.isFinite(w.x + w.y)) { el.hidden = true; return; }
     // 静止时复用命中结果，避免每帧搜索路网、站点和设施。
     const key = [sx, sy, w.x, w.y, R.z, cam.yaw, cam.pitch, cam.view, cam.under, t.tool, t.buildType,
       t.chain, t.bends.length, t.newLineSys, t.lineChoice, !!platform, platform?.snapSt,
       CM.Grid?.snapOn() && CM.Settings.get('gridUnit'), g.draft ? 'd' + g.draft.ver : 'n' + g.netVersion,
-      g.rev, g.city.terrainYear, g.clock.y, g.clock.m].join('|');
-    if (m.nameKey !== key) {
+      g.rev, g.city.terrainYear, g.clock.y, g.clock.m, CM.I18n?.get?.()].join('|');
+    if (m.nameKey !== key || m.nameNodes!==g.model.fn) {
+      m.nameNodes=g.model.fn;
       m.nameTarget = t.buildNameAt(sx, sy, w, platform);
       m.nameKey = key;
     }
     const hit = m.nameTarget;
-    const label = hit.bad ? tr(CM.I18n?.text?.('此处不能建站') || '此处不能建站', 'Cannot build here') : hit.name;
-    if (!touch && t.tool === 'line') {
-      const same = !!t.chain && t.chain === hit.st;
-      if (m.linePlace.disabled !== same) m.linePlace.disabled = same;
-    }
+    const label = hit.tunnel ? tr(CM.I18n?.text?.('机场内请选地下') || '机场内请选地下', 'Airport · Use Underground')
+      : hit.bad ? tr(CM.I18n?.text?.('此处不能建站') || '此处不能建站', 'Cannot build here') : hit.name;
     if (!label) { el.hidden = true; return; }
-    if (el.textContent !== label) el.textContent = label;
+    const access=hit.access&&!hit.bad&&b.controls-b.top>=56?hit.access:'';
+    if(m.nameText!==label||m.nameAccess!==access){
+      m.nameText=label;m.nameAccess=access;
+      if(access)el.replaceChildren(h('span',{},label),h('small',{},access));
+      else el.textContent=label;
+      el.classList.toggle('has-access',!!access);
+    }
     el.classList.toggle('bad', !!hit.bad);
     const pos = platform ? R.P(w.x, w.y, t.buildH()) : { x: sx, y: sy };
     const margin = Math.min(122, (b.right - b.left) / 2 - 8);
     const x = Math.max(b.left + margin, Math.min(b.right - margin, pos.x));
-    const above = touch && (pos.y - 76 > b.top || pos.y + 90 > b.controls);
-    const y = above ? pos.y - 76 : pos.y + (touch ? 42 : 26);
-    const left = Math.round(x) + 'px', top = Math.round(Math.max(b.top + 2, Math.min(b.controls - 32, y))) + 'px';
+    const offset=access?48:32,up=offset+36,down=42;
+    const above=pos.y-up>b.top||pos.y+down+offset>b.controls;
+    const y=above?pos.y-up:pos.y+down;
+    const left = Math.round(x) + 'px', top = Math.round(Math.max(b.top + 2, Math.min(b.controls - offset, y))) + 'px';
     if (el.style.left !== left) el.style.left = left;
     if (el.style.top !== top) el.style.top = top;
     if (el.hidden) el.hidden = false;
   }
-  const onDown = T.onDown;
-  T.onDown = function (e) {
-    onDown.apply(this, arguments);
-    if (e.pointerType === 'touch' && this.ptr && this.ui.mapShell && canPlace(this)) updateBuildName(this.ui);
-  };
-  // 准星随地图移动。双城造价不同，按当前落点估价，变化时才改文字。
+  // 双城造价不同，按中心建站落点估价，变化时才改文字。
   function updatePlacementPrice(ui) {
     const m = ui.mapShell, t = ui.tools, g = ui.g();
-    const w = !m.aim.hidden && CM.Juris?.on() ? t.world(m.x, m.y, t.buildH()) : null;
+    const w = m.centerPlace && CM.Juris?.on() ? t.world(m.x, m.y, t.buildH()) : null;
     const factor = w ? CM.Juris.costAt(g.city, w.x, w.y, g.clock.y) : 1;
     const price = t.estimateStation() * factor;
     if (m.placePrice !== price) {
@@ -315,7 +306,7 @@
     const line = t.tool === 'line';
     const items = [m.settings];
     if (station) {
-      m.place.querySelector('.lb').textContent = tr('在此建站', 'Place here');
+      m.place.querySelector('.lb').textContent = tr('中心建站', 'Build at center');
       m.priceLabel = m.place.querySelector('small') || m.place.appendChild(h('small'));
       m.placePrice = null;
       updatePlacementPrice(ui);
@@ -359,7 +350,7 @@
     // 顶层按钮在读入玩家语言设置前已创建。切换语言时同步可见名称与读屏标签。
     const localizeButtons = () => {
       for (const [el, cn, en] of [[m.settings, '选项', 'Options'],
-        [m.repeat, '连续', 'Repeat'], [m.place, '在此建站', 'Place here']]) {
+        [m.repeat, '连续', 'Repeat'], [m.place, '中心建站', 'Build at center']]) {
         const label = tr(cn, en);
         el.querySelector('.lb').textContent = label;
         el.setAttribute('aria-label', label);
@@ -387,9 +378,9 @@
   after('tick', function () {
     const m = this.mapShell;
     if (!this.g()) return;
-    if (!m.aim.hidden || !m.buildName.hidden || this.tools?.ptr) updateBuildName(this);
+    if (!m.buildName.hidden || this.tools?.ptr) updateBuildName(this);
     if (!root.classList.contains('map-compact')) return;
-    if (!m.aim.hidden && m.priceLabel && this.tools?.tool === 'station' && CM.Juris?.on()) updatePlacementPrice(this);
+    if (m.centerPlace && m.priceLabel && this.tools?.tool === 'station' && CM.Juris?.on()) updatePlacementPrice(this);
     const d = this.g().clock;
     const s = d.y + '/' + d.m + '/' + d.d;
     if (m.date !== s) { m.date = s; this.pills.date.el.dataset.briefDate = s; }

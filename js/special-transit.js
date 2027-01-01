@@ -30,7 +30,7 @@
     switch (s.id) {
       case 'brt': return tr('沿专用道跨岛，接驳地铁枢纽。','Link island districts to metro hubs by busway.');
       case 'tram': return tr('沿街设站，串联街区和地铁站。','Serve local streets and metro stops.');
-      case 'maglev': return tr('拉开站距，直达机场或新城。','Space stops far apart for airport or new town services.');
+      case 'maglev': return tr('高架快行，入地接驳航站楼。','Switch to a tunnel before the airport.');
       case 'rapid': return tr('用大站快车连接中心城区与外围组团。','Link the city centre and outer districts with express trains.');
       case 'mono': return s.types?.includes('underground')
         ? tr('沿山势爬坡转弯，串联山城组团。','Follow hillsides and tight bends between districts.')
@@ -102,7 +102,7 @@
       case 'brt': return tr('沿专用道快速连接居住区与地铁枢纽。单车运营，客流增加后可换用大容量车辆。', 'Use dedicated busways to connect homes to metro hubs. Larger buses can carry more riders per trip.');
       case 'tram': return tr('沿街串联街区和景点。顺着既有道路铺设地面段，可减少拆迁。', 'Link neighbourhoods and attractions. Follow existing streets at grade to reduce demolition.');
       case 'mono': return tr('列车跨坐在轨道梁上。较小的转弯半径适合沿起伏地形和弯曲走廊布线。', 'Trains ride on a single beam. Tight curves help the line follow winding corridors.');
-      case 'maglev': return tr('适合机场和新城之间的长距离直达。拉开站距、放缓弯道，给列车留出加速空间。', 'Connect distant hubs and airports. Space stops far apart and use gentle curves to reach higher speeds.');
+      case 'maglev': return tr('长站距和缓弯利于提速。进机场前在高架段末端放置虚拟节点，再选「地下」连接航站楼。','Use long runs and gentle curves. Place a waypoint outside the airport, then choose Underground to reach the terminal.');
       case 'rapid': return tr('用大站距连接市中心和外围组团。中心区密集站点可由地铁接驳。', 'Use widely spaced stops between the centre and outlying districts. Connect to local metro services in town.');
       case 'lrt': return F.formOf(model).id === 'apm'
         ? tr('高架自动化轻轨适合串联新镇住宅区，让居民就近换乘地铁。', 'Elevated automated trains connect residential districts with metro stations.')

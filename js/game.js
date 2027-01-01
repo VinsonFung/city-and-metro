@@ -455,7 +455,7 @@
         CM.frameBudget?.active || CM.R?.interacting || CM.isLoading?.() || (!pending && !model.waitingForWorker)) return;
     const epoch = model.epoch, prediction = model.predJob;
     this._trafficQueued = true;
-    setTimeout(() => {
+    nextTask(() => {
       this._trafficQueued = false;
       if (this !== CM.game || model !== this.model || model.retired || epoch !== model.epoch ||
           pending !== this.pending || prediction !== model.predJob || this.jumping || this.settlementError ||
@@ -467,7 +467,7 @@
         if (prediction) { model.cancelPredict(); this.invalidatePrediction(); }
         else this.pending = this.rebuildSettlementTraffic(model.year);
       }
-    }, 0);
+    });
   };
   // 使用正式线网。交通求解完成后即使暂停也能领奖，同一批结果只检查一次。
   Game.prototype.checkTaskResults = function () {
@@ -848,9 +848,22 @@
   const nextTask = (function () {
     if (typeof MessageChannel === 'undefined') return function (f) { setTimeout(f, 0); };
     // 月结与快进可能在相邻事件中分别排队，不能共用一个回调槽。
-    const ch = new MessageChannel(), queue = [];
-    ch.port1.onmessage = function () { const f = queue.shift(); if (f) f(); };
-    return function (f) { queue.push(f); ch.port2.postMessage(0); };
+    // 前后台切换可能丢失消息。按编号恢复同一时间片，迟到的消息不重复执行或取走下一片。
+    const ch = new MessageChannel(), queue = new Map();
+    let serial = 0;
+    function run(id) {
+      const job = queue.get(id);
+      if (!job) return;
+      queue.delete(id);
+      clearTimeout(job.timer);
+      job.f();
+    }
+    ch.port1.onmessage = e => run(e.data);
+    return function (f) {
+      const id = ++serial;
+      queue.set(id, { f, timer: setTimeout(() => run(id), 500) });
+      ch.port2.postMessage(id);
+    };
   })();
   // 普通月结也用短任务主动让出主线程，无需等下一帧才继续。工作线程完成后可提前继续，帧循环保留超时检查。
   Game.prototype.stepPending = function (limit = CFG.perf.jumpSliceMs) {
@@ -1354,11 +1367,11 @@
   };
 
 
-  Game.prototype.zoneName = function (z) {
+  Game.prototype.zoneName = function (z, site) {
     const m = this.model;
-    const x = m.zCx[z], y = m.zCy[z];
+    const x = site?.x ?? m.zCx[z], y = site?.y ?? m.zCy[z];
     let best = null, bd = 1e9;
-    for (const p of D.places) { const d = U.dist(x, y, p[1], p[2]); if (d < bd) { bd = d; best = p[0]; } }
+    for (const p of D.places) { const d = U.dist(x, y, p[1], p[2]); if (d < bd && (!site || (d < 5 && CM.Tasks.goalPointOpen(this.city, {x:p[1],y:p[2]})))) { bd = d; best = p[0]; } }
     // 附近有地名时只说地名（v2.6.1 玩家反馈）：片区按街道划分、范围很大，「石榴岗一带（官洲·生物岛）」读起来像在岛上
     if (bd < 5) return best + '一带';
     const rg = this.city.regionAt(x, y);

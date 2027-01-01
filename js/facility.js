@@ -130,12 +130,16 @@
     if (D._veSrc === L && D._ve) return D._ve;
     const out = [];
     for (const v of L) {
+      // 同址活动复用场馆入口。只按明确标识或同一原始坐标匹配，不按距离猜测邻近设施。
+      const host=!D.nativeDesign&&(D.facilities||[]).find(f=>f.id&&!f.ext&&f.t!=='event'&&
+        (v.lm&&(f.lm===v.lm||f.id===v.lm)||v.at&&f.at&&f.at[0]===v.at[0]&&f.at[1]===v.at[1]));
       const to = Math.min(v.to || 2100, 2100), every = v.every || 1, mo = v.months || 1;
       for (let y = v.from; y <= to; y += every) {
         if (v.skip && v.skip.indexOf(y) >= 0) continue;
         const ym = y * 12 + (v.m || 1) - 1, e = ym + mo, V = typeof v.visit === 'number' ? v.visit : U.interp(v.visit, y);
         const name = String(v.n).replace('{y}', y).replace('{n}', y - (v.nBase || 0));
         const s = { id: v.id + '-' + y, n: name, t: 'event', y0: [y, (v.m || 1)], y1: [Math.floor(e / 12), e % 12 + 1], pax: [[0, +(2 * V / 1e4).toFixed(2)]], r: v.r || 0.8, note: v.note || '', venue: true };
+        if(host)s.venueSite=host.id;
         if (v.lm) s.lmAt = v.lm; else s.at = v.at;
         out.push(s);
       }
@@ -151,9 +155,12 @@
     // 切换地图后旧城市的迟到调用：不按新地图的设施表生成，也不覆盖缓存（玩家反馈：不同城市的设施与需求混在一起）
     if (city && city.mapId && city.mapId !== CM.mapId) return [];
     const c0 = city || D._facCity, pv = c0?.planFacVer || 0;
-    if (D._facSrc === D.facilities && D._fac && (!city || D._facCity === city) && D._facPV === pv) return D._fac;
+    // 迁址沿用同一设施编号。只在跨过迁址月份（含读档回退）时重建缓存。
+    const epoch = c0?.clockY ?? c0?.terrainYear ?? -Infinity;
+    if (D._facSrc === D.facilities && D._fac && (!city || D._facCity === city) && D._facPV === pv && epoch >= D._facSince && epoch < D._facUntil) return D._fac;
     if (!city && D._facSrc === D.facilities) city = c0;
     const out = [];
+    let since = -Infinity, until = Infinity;
     const lms = D.landmarks || [];
     function appendFacility(s, i) {
       const T = TYPES[s.t]; if (!T) return;
@@ -165,17 +172,31 @@
         if (k < 0) return;
         f.lmK = k; f.x = lms[k].x; f.y = lms[k].y;
         f.open = s.y0 != null ? yrOf(s.y0) : lms[k].year;
-      } else if (s.at) { f.x = s.at[0]; f.y = s.at[1]; f.open = s.y0 != null ? yrOf(s.y0) : -1e9; }
+      } else if (s.at) {
+        let at = s.at;
+        if (s.move) {
+          const from = yrOf(s.move.from);
+          if (epoch >= from) { at = s.move.at; f.moved = from; since = Math.max(since, from); }
+          else until = Math.min(until, from);
+        }
+        f.x = at[0]; f.y = at[1]; f.open = s.y0 != null ? yrOf(s.y0) : -1e9;
+      }
       else return;
       if (f.open == null) f.open = -1e9;
       CM.Life?.prepare(f,s);
       if(s.trainingEntry) f.trainingEntry=true;
+      if(s.venueSite)f.venueSite=s.venueSite;
       if (s.groupId) {
         f.groupId=s.groupId; f.groupName=s.groupName; f.ratio=s.ratio;
         if(f.work)f.work*=s.ratio;
       }
       // 需求点落在水面格时挪到最近的陆地格（引用地标的设施也挪，地标模型仍在原处，如沙面、鱼尾狮、悉尼歌剧院）
-      if (city && !f.ext) snapToLand(f, city);
+      if (city && !f.ext) {
+        const x=f.x,y=f.y;
+        snapToLand(f,city);
+        // 海岸格的陆地占比不足时，保留实际在岸上的原址供显示。路网仍使用可达的陆地格。
+        if (!D.nativeDesign && f.lmK < 0 && (x!==f.x || y!==f.y) && !onWater(city,x,y)) f.sitePoint={x,y};
+      }
       out.push(f);
     }
     const records=(D.facilities || []).concat(Fac.venueEvents(), city?.planFac || []).concat(CM.Life?.records() || []);
@@ -183,6 +204,7 @@
     else records.forEach(appendFacility);
     if (city) genDistrict(out, city);
     Fac.indexSites?.(out);
+    D._facSince = since; D._facUntil = until;
     D._fac = out; D._facSrc = D.facilities; D._facCity = city || null; D._facPV = pv;
     return out;
   };
@@ -305,7 +327,7 @@
     });
   };
   Fac.nodeKey = function (list, year) {
-    return list.map(f=>f.t==='air' && !f.ext ? f.id+'@'+Fac.terminals(f,year).map(q=>q.t.id).join('+') : f.id).join(',');
+    return list.map(f=>f.moved != null ? f.id+'@'+f.moved : f.t==='air' && !f.ext ? f.id+'@'+Fac.terminals(f,year).map(q=>q.t.id).join('+') : f.id).join(',');
   };
   const areas=new Set(['uni','hosp','stadium','venue','shop','cbd','air','school','market','industry','tech','theme','culture']);
   // 接驳只依赖当前城市步行图。按场地外围的四个方向挑选可步行路口，不依赖镜头或绘制进度。

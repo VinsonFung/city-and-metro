@@ -132,7 +132,7 @@
     if (Fac) for (const f of Fac.list(city)) {
       const key = { air: 'air', rail: 'rail', scenic: 'scenic', shop: 'shop', cbd: 'office' }[f.t];
       if (f.ext || !key) continue;
-      const at=CM.facilityMarker?.(f)||f;
+      const at=CM.facilityPoint?.(f)||f;
       const d = U.dist(at.x, at.y, cx, cy) / rad; if (d >= 1 || !Fac.active(f, yr, city)) continue;
       const w = (1 - d) * (1 - d) * (key === 'shop' || key === 'office' ? 0.8 : 1), px = U.clamp((R.P(at.x, at.y, 0, tmp).x - R.w / 2) / (R.w / 2), -1, 1);
       if (w > e[key] * 0.8) { e[key + 'X'] = px; }

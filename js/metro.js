@@ -588,9 +588,12 @@
     return out;
   }
   // 悬停预览尚无完整线网，按已知楼层和拟建的建设方式推导未落点的一端。
-  M.floorProfile=function(g,floorA,type,floorB,floor=0,va=false,vb=false,gm=CFG.metro.maxGrade){
+  M.floorProfile=function(g,floorA,type,floorB,floor=0,va=false,vb=false,gm=CFG.metro.maxGrade,approach=null){
     floor=M.segFloor({type,floor});
-    const a=pointAtFloor(floorA??(floor||asFloor(floorB,type)));
+    // 虚拟节点切换建设方式时，两段各承担一半高差，预览也从实际衔接高度起步。
+    const a=va && approach && approach.type!==type
+      ? midpoint(pointAtFloor(M.segFloor(approach)||defaultFloor(approach.type)),pointAtFloor(floor||defaultFloor(type)))
+      : pointAtFloor(floorA??(floor||asFloor(floorB,type)));
     const b=pointAtFloor(floorB??(floor||asFloor(floorA,type)));
     const half=CFG.metro.platformHalfM;
     return sampleProfile(g,profile(type,floor,a,b,va?0:half,vb?0:half,g.lenC*CFG.CELL_M,gm,defaultFloor(type)));
@@ -802,6 +805,7 @@
     if (pf === 'spanish') return Math.max(base, dimensions.ihS + dimensions.E);
     return base;
   }
+  M.maglevHalfBeam = () => (CFG.systems?.maglev?.beamWidth || 2.76) / 2;
   M.platLayout = function (pf, tf, tc, under, width, deck = 0) {
     const base = PLAT_LAY[tf] || PLAT_LAY.metro, E = base.E, t0 = tc || 2.4;
     const w = width ? Math.min(20, Math.max(6, width)) : 0;
@@ -2170,6 +2174,7 @@
     }
     net.stationNameRevision = repair.revision;
   };
+  M.airportGuidewayHint = name => (name || '机场') + '范围内仅能地下建设，请在机场外将磁悬浮切换为地下。';
   M.checkSite = function (city, x, y, type, opt) {
     const onRail = opt === true || !!opt?.onRail;
     const c = city.cellAt(x, y);
@@ -2199,12 +2204,12 @@
     if (city.heritage && city.heritage[c] && type !== 'underground' && !(type === 'surface' && opt?.street && city.onStreet(x, y))) return city.heritage[c] === 2 ? { ok: false, msg: '「' + city.heritageName(c) + '」只能建地下车站', how: '把车站改为地下站（建设方式选「地下」），或移到保护范围以外。' } : { ok: false, msg: '历史城区「' + city.heritageName(c) + '」只能建地下车站', how: '把车站改为地下站（建设方式选「地下」），或移到历史城区以外。' };
     if (rg.hub && type !== 'underground') {
       const name=activeAirport(city,rg);
-      return { ok:false, msg:(name ? name+'照常运营' : rg.name)+'：范围内只能建地下车站',
+      return { ok:false, airport:name, msg:(name ? name+'照常运营' : rg.name)+'：范围内只能建地下车站',
         how:name ? '把车站改为地下站（建设方式选「地下」），或移到机场范围以外。' : '把车站改为地下站（建设方式选「地下」），或移到枢纽范围以外。' };
     }
     if (city.lu[c] === LU.AIRPORT) {
       if (!D.airport.buildable) return { ok: false, msg: (D.airport.name || '机场') + '仍在运营（' + D.airport.closeYear + ' 年关闭）', how: '机场关闭前不能建设，请把车站移到机场范围以外。' };
-      if (type !== 'underground') return { ok: false, msg: (D.airport.name || '机场') + '照常运营：范围内只能建地下车站', how: '把车站改为地下站（建设方式选「地下」），或移到机场范围以外。' };
+      if (type !== 'underground') return { ok: false, airport:D.airport.name || '机场', msg: (D.airport.name || '机场') + '照常运营：范围内只能建地下车站', how: '把车站改为地下站（建设方式选「地下」），或移到机场范围以外。' };
     }
     // 地面铁路（v1.9）：地面车站不能压在运营中的铁路上；地下与高架车站可以
     if (type === 'surface' && !onRail && city.railDist && city.railDist(x, y) < 0.3) return { ok: false, msg: '地面车站不能建在铁路上', how: '把车站移离铁路约 80 m 以上，或改为地下 / 高架车站。' };
@@ -2948,12 +2953,10 @@
           }
         }
       }
-      // 步行接入
-      if (c >= 0) {
-        const i = c % city.W, j = (c / city.W) | 0, VW = city.VW;
-        const vs = [j * VW + i, j * VW + i + 1, (j + 1) * VW + i, (j + 1) * VW + i + 1];
-        let ok = false; for (const v of vs) if (city.walk.deg[v] > 0) ok = true;
-        if (!ok && touchedSt.has(id)) warn('车站「' + s.name + '」周边暂无步行道路，覆盖与客流受限（城市发展后会改善）', s.x, s.y, id, 'station');
+      // 与车站设计共用真实出口、附近步行路口和场内接驳。只复核本次改动的车站。
+      if (c >= 0 && touchedSt.has(id) && !CM.Fac?.isPortalStation?.(s)) {
+        const access = CM.StationFlow?.stationAccess?.(city,s);
+        if (access && !access.street && !access.direct && !access.indoor) warn('车站「' + s.name + '」周边暂无步行道路，覆盖与客流受限（城市发展后会改善）', s.x, s.y, id, 'station');
       }
     }
     for (const id in off.stations) if ((!draft.stations[id] || M.isVirt(draft.stations[id])) && !M.isVirt(off.stations[id])) res.changes.del.push('拆除车站「' + off.stations[id].name + '」');
@@ -3092,7 +3095,7 @@
       const pEnd = CM.Fac && (CM.Fac.isPortalStation(A) || CM.Fac.isPortalStation(B));
       if (site) for (const lk of g.locked) if ((!pEnd || lk.open == null) && !oldLocked.has(lk.name)) conflict({ type: 'locked', kind: 'seg', ref: id, x: lk.x, y: lk.y, msg: lbl + '：经过尚未开放的区域「' + lk.name + '」', how: lk.open == null ? '该区域' + U.regionLock(lk) + '，线路不能穿过。用「修改」工具拖动控制点绕开。' : '该区域' + U.regionLock(lk) + '，开放前不能建设。用「修改」工具拖动控制点绕开，或等区域开放后再建。', fixes: s.tk ? tkFix.concat(editSeg) : [editSeg, { label: '删除该区段', op: 'removeSeg', seg: id }] });
       // 运营机场的跑道与航站区只能地下穿越
-      if (site && addsImpact(g.airM, oldAirport) && s.type !== 'underground') conflict({ type: 'airport', kind: 'seg', ref: id, x: g.airHit[0], y: g.airHit[1], msg: lbl + '：' + (g.airHit[2] || D.airport?.name || '机场') + '照常运营，范围内不能建地面或高架轨道', how: '机场范围内只能以隧道穿越。把这段轨道改为地下，或调整线形绕开机场。', fixes: tkFix.concat(toUnder, editSeg) });
+      if (site && addsImpact(g.airM, oldAirport) && s.type !== 'underground') conflict({ type: 'airport', kind: 'seg', ref: id, x: g.airHit[0], y: g.airHit[1], msg: lbl + '：' + (g.airHit[2] || D.airport?.name || '机场') + '照常运营，范围内不能建地面或高架轨道', how: M.sysId(line) === 'maglev' ? M.airportGuidewayHint(g.airHit[2] || D.airport?.name) : '机场范围内只能以隧道穿越。把这段轨道改为地下，或调整线形绕开机场。', fixes: tkFix.concat(toUnder, editSeg) });
       // 地面铁路（v1.9）：新建或改动的地面轨道不能与运营中的地面铁路平交；既有的交叉保留
       const crossings = site && !s.tk && s.type === 'surface' && g.railS > 0 ? g.railSurf.filter(p => {
 
@@ -3156,7 +3159,8 @@
         const levels=[label(p.a),label(p.center),label(p.b)].filter((v,i,a)=>!i||v!==a[i-1]).join(' → ');
         conflict({type:'ramp',kind:'seg',ref:id,x:mid.x,y:mid.y,
           msg:lbl+'：'+levels+' 坡道不足（需约 '+Math.round(p.req)+' m，可用 '+Math.max(0,Math.round(p.available))+' m）',
-          how:'轨道最大坡度为 '+Math.round(gm*100)+'%。让区间与两端站台同层，或拉长站距。',fixes});
+          how:M.sysId(line)==='maglev' && (p.a.f==null || p.b.f==null || tA!==tB) ? '移动虚拟节点或拉长站距，提前切换建设方式，留足坡道长度。' :
+            '轨道最大坡度为 '+Math.round(gm*100)+'%。让区间与两端站台同层，或拉长站距。',fixes});
       }
     }
     // 车站前后转角（站台为直线，线路不能在车站处急转）

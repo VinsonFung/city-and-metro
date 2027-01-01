@@ -88,6 +88,7 @@
     // 浏览器恢复画布后所有位图和文字图集都可能已失效，保留玩家镜头、选中项和当前工具。
     canvas.addEventListener?.('contextlost', () => {
       this.contextLost = true; this.restorePending = false;
+      this.contextLostAt = performance.now(); this.nextContextProbe = this.contextLostAt + 250;
       if (this === CM.R) { CM.tools?.cancelGesture(); CM.Toy?.time?.tick(); }
     });
     this.recoverContext = (restored = false) => {
@@ -95,8 +96,21 @@
       // 旧 WebView 可能只发送恢复事件，没有 isContextLost()。后台收到的事件留到前台处理。
       if (restored) this.restorePending = true;
       if (document.hidden) return;
+      // 部分 WebView 已恢复绘制能力却漏发恢复通知。只在失效期间低频重试。
+      const now = performance.now();
+      this.nextContextProbe = now + 500;
       const ctx = canvas.getContext('2d');
-      if (!ctx || (ctx.isContextLost?.() ?? !this.restorePending)) return;
+      if (!ctx) return;
+      if (ctx.isContextLost) {
+        if (ctx.isContextLost()) return;
+      } else if (!this.restorePending) {
+        if (now - this.contextLostAt < 1500) return;
+        // 旧内核没有状态查询。用可逆的绘图状态变化检查上下文能否接受绘制指令。
+        const old = ctx.globalAlpha;
+        ctx.globalAlpha = old === 1 ? 0.5 : 1;
+        if (ctx.globalAlpha === old) return;
+        ctx.globalAlpha = old;
+      }
       this.restorePending = false; this.ctx = ctx;
       this.contextLost = false;
       const follow = this.follow, hl = this.hl;
@@ -6664,51 +6678,18 @@
     for(const it of groups.values()){it.share/=it.v||1;it.tshare/=it.tv||1;}
     return out;
   }
-  // 普通图的大型景区已由地形表现。用景区内的陆地标注名称，保留原有需求、站址和入口坐标。
-  const displaySites={
-    gz_bys:[23.1855,113.2958], // 摩星岭
-    gz_yxpark:[23.1435,113.2635],
-    su_shihu:[31.25005,120.60052],
-    hz_xianghu:[30.15300,120.22550],
-    bj_cyp:[39.9420,116.4800],
-    bj_canalpark:[39.87237,116.73737],
-    wh_expopark:[30.63026,114.21325],
-    sz_central:[22.54528,114.07432],
-    sg_westcoast:[1.29656,103.76305],
-    ld_kew:[51.4787,-0.2956],
-    ld_hamp:[51.5608,-0.1650],
-    'life-sh-q17023898':[31.41035,121.49181],
-    'life-bj-local-bj-park6237':[40.12505,116.80244],
-    'life-sz-q11153009':[22.54205,114.00501],
-    'life-nj-local-nj-park2052':[31.98228,118.67012],
-    'life-cd-local-cd-park3164':[30.84706,103.95946],
-    'life-cq-wk-q18418712':[29.55876,106.62742],
-    'life-cq-local-cq-park3119':[29.79674,106.53781],
-  };
-  // 地理投影随地图切换。只缓存当前投影的标记，不修改设施、交通输入或旧档缓存。
-  const siteMarkers = new WeakMap();
-  const facilityMarker = CM.facilityMarker = function(f) {
-    if (!f || D.nativeDesign || !Object.hasOwn(displaySites,f.id)) return null;
-    const proj = CM.GEO.proj;
-    let markers = siteMarkers.get(proj);
-    if (!markers) siteMarkers.set(proj, markers = new Map());
-    let point = markers.get(f.id);
-    if (!point) {
-      const [lat,lon] = displaySites[f.id];
-      point = {x:(lon-proj.lon0)*proj.kx, y:(proj.lat0-lat)*proj.ky};
-      markers.set(f.id,point);
-    }
-    return point;
-  };
+  const {facilityPoint,facilityMarker} = CM;
   // 与山体共用世界高度。分析层和地下视图会压低或隐藏山体，标记沿过渡回到平面。
   Renderer.prototype.siteHeight = function(point){
     if(!point||!this.p3)return 0;
-    const k=(1-this.cam.under)*(1-(this.layerFade||0))*this.v3.uTerr.value;
+    const terrain=this.v3?.uTerr?.value;
+    if(!terrain || this.layerFade===1)return 0;
+    const k=(1-this.cam.under)*(1-(this.layerFade||0))*terrain;
     return k>0?this.terrainAt(point.x,point.y)*k:0;
   };
   Renderer.prototype.projectFacility = function(f,tmp){
-    const point=facilityMarker(f), p=point||f;
-    return this.P(p.x,p.y,this.siteHeight(point),tmp);
+    const p=facilityPoint(f);
+    return this.P(p.x,p.y,this.siteHeight(p),tmp);
   };
   Renderer.prototype.drawFacilities = function (ctx) {
     this._facPx = []; this._facAreas = []; this._layerRects = []; this._layerRectsFor = this.layer;
@@ -7898,13 +7879,14 @@
       if (f.t==='uni' && !CM.Fac.active(f,year,g.city)) continue;
       if(facilityMarker(f)){
         // 只在实际标注的屏幕位置响应。投影落在山脚、旧的需求点都不应触发。
-        if(this.layer==='none'&&this.mapLabelsOn!==false&&this.z>=(f.gen?32:18)&&CM.Fac.active(f,g.clock.y,g.city)){
+        if(this.layer==='none'&&this.mapLabelsOn!==false&&this.z>=(f.gen?32:18)&&CM.Fac.active(f,year,g.city)){
           const p=this.projectFacility(f);
           if(Math.hypot(sx-p.x,sy-p.y)<12)return f.id;
         }
         continue;
       }
-      let hit = false, d = U.dist(wx, wy, f.x, f.y);
+      const site=facilityPoint(f);
+      let hit = false, d = U.dist(wx, wy, site.x, site.y);
       const map=this._facm?.plots?.byId;
       const plot=map && (map.get(f.lmK>=0?D.landmarks[f.lmK]?.id:'fac_'+f.id) || map.get('st_'+f.id) || map.get(CM.GroundSites.stationLandmark(g.city,f)?.id));
       if (plot) hit=CM.GroundSites.inside([plot],wx,wy) || d<.16;
@@ -8185,7 +8167,7 @@
       for (const f of facilities) {
         const campus = f.t === 'uni' && D.groundSites?.['fac_'+f.id];
         if ((grouped && f.groupId) || f.ext || f.lmK >= 0 || (f.gen && z<32) || !CM.Fac.active(f, yr, city) || (!f.T.hub && z < (campus ? 13 : 18))) continue;
-        const model = models.get(f.id), point=facilityMarker(f), p=point||model||f;
+        const model = models.get(f.id), point=facilityMarker(f)||f.sitePoint, p=point||((f.gen||D.nativeDesign)&&model)||f;
         mapLabels.push({ x:p.x, y:p.y, point, h: model ? model.h : (f.t === 'air' ? 46 : 16), name: f.groupId ? f.name.replace(/（.*）/,"") : f.label || f.name, campus:!!campus, siteId:(f.groupId||point||campus)?f.id:null, hub: !!f.T.hub });
       }
       if (CM.BgNet && z >= 13) for (const p of CM.BgNet.piers(yr)) mapLabels.push({ x: p.x, y: p.y, h: 6, name: p.name, hub: false });   // 渡轮码头：只有运营航线的码头才标注

@@ -5,7 +5,7 @@
   --map-w:100vw; --map-h:100dvh; --map-ceiling:78px; --map-nav:82px;
   --map-floor:82px; --map-space:calc(100dvh - 162px);
 }
-:root.map-shell :is(#mapPopup,#mapAim,#mapBuildName)[hidden], :root.map-shell:not(.map-compact) .map-speed,
+:root.map-shell :is(#mapPopup,#mapBuildName)[hidden], :root.map-shell:not(.map-compact) .map-speed,
 :root.map-shell:not(.map-compact) .map-grip,
 :root.map-shell #dock > .dock-sep:first-child, :root.map-shell .br-dock.hidden { display:none !important; }
 :root.map-shell #toolbar {
@@ -111,18 +111,11 @@
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
 }
 :root.map-shell #mapBuildName.bad { background:rgba(175,48,54,.95); }
-:root.map-shell #mapAim {
-  pointer-events:none; z-index:6; position:fixed; transform:translate(-50%,-50%);
-  width:30px; height:30px; border-radius:50%; border:2px solid var(--accent);
-  box-shadow:0 0 0 2px white, inset 0 0 0 2px white, 0 2px 6px #17263d50;
-}
-#mapAim.map-aim-direct { visibility:hidden; }
-#mapAim i { position:absolute; inset:9px; background:var(--accent); border:2px solid white; border-radius:50%; }
-#mapAim::before, #mapAim::after { position:absolute; content:""; background:var(--accent); border-radius:4px; }
-#mapAim::before { top:12px; left:-8px; width:8px; height:2px; box-shadow:34px 0 var(--accent); }
-#mapAim::after { top:-8px; left:12px; width:2px; height:8px; box-shadow:0 34px var(--accent); }
-:root.map-shell :is(body.following,body.cinema) :is(#mapPopup,#mapAim,#mapBuildName),
-:root.map-shell:is(.cm-layers-open,.cm-legend-expanded) :is(#mapAim,#mapBuildName,#newsHost,#objBar) { display:none; }
+:root.map-shell #mapBuildName.has-access { display:block; }
+:root.map-shell #mapBuildName.has-access > * { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+:root.map-shell #mapBuildName.has-access small { font-size:12px; line-height:17px; color:#98f3d1; }
+:root.map-shell :is(body.following,body.cinema) :is(#mapPopup,#mapBuildName),
+:root.map-shell:is(.cm-layers-open,.cm-legend-expanded) :is(#mapBuildName,#newsHost,#objBar) { display:none; }
 /* 手机主界面。用可用宽高排布，不依赖固定的状态栏高度。 */
 :root.map-compact #app :is(#hudTop,#toolbar,#buildStack,#dock,.br-dock,#rightPanel) { zoom:1; }
 :root.map-compact #app #hudTop {

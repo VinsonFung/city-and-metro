@@ -61,11 +61,8 @@ assert.equal(Fac.active(Fac.byId(e.fac.id), 2000, g.city), false);
 const ready = g.model.trafficReady, monthOffers = g.tasks.offerMonthly;
 g.model.trafficReady = () => true;
 g.tasks.monthly(g);
-assert.equal(g.tasks.development.stories.filter(t => t.source?.plan === e.id).length, 1);
-assert.equal(e.task.st, 'on');
-assert.ok(!g.tasks.active.some(t => t.plan === e.id), 'Optional city stories do not impose an active challenge');
-g.tasks.monthly(g);
-assert.equal(g.tasks.development.stories.filter(t => t.source?.plan === e.id).length, 1);
+assert.equal(g.tasks.development.stories.filter(t => t.source?.plan === e.id).length, 0);
+assert.equal(e.task.st,'wait','未开幕的活动不会提前发放');
 g.model.trafficReady = ready;
 
 const checkpoint = g.settlementCheckpoint(true), initialFunds = g.econ.funds;
@@ -98,9 +95,13 @@ Object.assign(g.model, {
   trafficReady: () => true, reviewComplete: () => true, dailyStale: false, lagWe: false, facIndex: () => 0,
   facStats: () => ({ inn: 40000, out: 40000, innM: 40000 * share, outM: 40000 * share }),
 });
+advanceMonth(4); SP.month(g, 2000, 4);
+CM.Development.restore(g); // 先展示活动建议，尚未进行当月客流结算。
 const t = g.tasks.development.stories.find(t => t.source?.plan === 'e2')?.source;
 assert.ok(t);
-advanceMonth(4); SP.month(g, 2000, 4);
+assert.equal(g.plan.items[1].task.st,'on');
+assert.ok(!g.tasks.active.some(t=>t.plan==='e2'));
+assert.equal(g.tasks.development.stories.filter(t=>t.source?.plan==='e2').length,1);
 assert.equal(Fac.active(Fac.byId('plan-e2'), g.year(), g.city), true);
 assert.equal(SP.fireworks(g).length, 1);
 g.econ.fare = { mode: 'flat', flat: .01 };

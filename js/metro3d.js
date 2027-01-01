@@ -691,7 +691,7 @@
       else runs.push([kind, i-1, i]);
     }
     const top = S.top * MW / 2, bot = S.bot * MW / 2, dep = S.depth * MH, fas = S.fascia * MH;
-    const halfBeam = tf === 'maglev' ? 1.38 : 0.425;
+    const halfBeam = tf === 'maglev' ? MT.maglevHalfBeam() : 0.425;
     const body = S.mat === 'brick' ? P.brick : S.mat === 'white' ? P.white : P.conc, deck = shade(body, 0.9), soffit = shade(body, 0.78);
     const band = S.mat === 'brick' ? shade(P.brick, 0.82) : col, par = S.mat === 'brick' ? shade(P.brick, 0.92) : shade(body, 0.96);
     const tracks = function (B, i0, i1, baseY, skip) {

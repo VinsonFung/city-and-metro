@@ -21,8 +21,13 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       +'const x=r.left+p.x,y=r.top+p.y;if(document.elementFromPoint(x,y)!==R.cv)throw Error("Map gesture is covered at "+x+","+y);return{x,y}})()');
     if(touch){
       await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});
-      const name=preview && await E('!CM.game.draft && CM.ui.mapShell.buildName.offsetWidth && CM.ui.mapShell.buildName.textContent');
+      if (preview) {
+        if (await E('CM.ui.mapShell.buildName.offsetWidth')) throw Error('Unexpected instant preview');
+        await until('CM.ui.mapShell.buildName.offsetWidth > 0',4000);
+      }
+      const name=preview && await E('!CM.game.draft && (CM.ui.mapShell.buildName.firstElementChild || CM.ui.mapShell.buildName).textContent');
       await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      if (preview && await E('CM.ui.mapShell.buildName.offsetWidth')) throw Error('Preview survived release');
       return name;
     }else{
       await send('Input.dispatchMouseEvent',{type:'mousePressed',...p,button:'left',buttons:1,clickCount:1,modifiers});
@@ -75,7 +80,7 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
     await until('!CM.R.cam.fly');
     await settle();
     if(touch){
-      await until('CM.ui.mapShell.buildName?.offsetWidth > 0 && CM.ui.mapShell.linePlace?.offsetWidth > 0', 4000);
+      await until('!document.getElementById("mapAim") && !CM.ui.mapShell.buildName.offsetWidth && CM.ui.mapShell.linePlace?.offsetWidth > 0', 4000);
       // Wait for a painted, stable frame after the construction panel changes its height.
       const settings='#mapActions .map-settings';
       await tap(settings);await fit();
@@ -160,12 +165,18 @@ export async function runNetworkDrawingChecks({E,send,until,close,tap,settle}) {
       await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...end,id:0},{...peer,id:1}]});
       await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       if(!await E('!CM.game.draft&&!CM.tools.platDrag&&!CM.tools.ptr'))throw Error('Pinching in construction mode created a station');
-      // A normal touch must show the future station name before release, without creating a draft.
+      // Cancelling a long press must clear its label without placing a station.
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
+      await until('CM.ui.mapShell.buildName.offsetWidth > 0',4000);
+      await send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+      if (!await E('!CM.game.draft && !CM.tools.ptr && !CM.ui.mapShell.buildName.offsetWidth'))
+        throw Error('Cancelled preview placed a station or left its label behind');
+      // Only a sustained press shows the future station name before release.
       const name=await clickWorld(loc.x,loc.y,{touch,preview:true});
       await settle();
       if(!name || name!==await E('Object.values(CM.game.draft?.net.stations||{})[0]?.name')) throw Error('Touch preview did not match station name');
       if(!await E('Object.keys(CM.game.draft?.net.stations||{}).length===1&&CM.ui.right.classList.contains("closed")'))
-        throw Error('A tap should place one station without opening its details');
+        throw Error('Releasing a long press should place one station without opening its details');
       await clickWorld(loc.x,loc.y,{touch});
       await settle();
       if(!await E('CM.ui.topIs(["station"])&&Object.keys(CM.game.draft.net.stations).length===1'))

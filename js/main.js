@@ -368,11 +368,18 @@
   }
   const budget = CM.frameBudget = new CM.FrameBudget();
   let uiDt = 0, inputAt = 0, gestureAt = -Infinity, agentDt = 0;
+  // 宿主冻结页面时可能丢弃已排队的帧。恢复时只保留一个主循环。
+  let frameId;
+  function restartFrame() {
+    cancelAnimationFrame(frameId);
+    frameId = requestAnimationFrame(frame);
+  }
   function resetFrameClock() {
     budget.reset(); last = inputAt = performance.now();
     uiDt = agentDt = 0; gestureAt = -Infinity; R.lastFrameMs = null;
     lastTimePaint = -1e9; mapDt = 0;
     if (!document.hidden) {
+      restartFrame();
       CM.resumeWorkers?.();
       // 一些手机在页面冻结期间已恢复画布，未补发 contextrestored。
       if (R.contextLost) R.recoverContext();
@@ -389,8 +396,13 @@
   }
   document.addEventListener('visibilitychange',resetFrameClock);
   window.addEventListener('pageshow', resetFrameClock);
+  document.addEventListener('resume', resetFrameClock);
   for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, function (e) {
     inputAt = performance.now();
+    if (ev === 'pointerdown' && !document.hidden && inputAt - last > 1000) {
+      last = inputAt;
+      restartFrame();
+    }
     if (ev !== 'pointermove' || e.buttons) gestureAt = inputAt;
     if (ev === 'pointerdown' || ev === 'keydown') ui.lastActionAt = inputAt;
   }, { capture: true, passive: true });
@@ -411,13 +423,15 @@
       && !(R.fx && R.fx.length) && !R.hl && !R.cam.fly && !R.cam.tween && !(R.p3 && (R.v3?.modelsPending || R.v3?.stats?.walks?.pending)) && !R.overviewJob && !CM.Follow.active() && !CM.Tutorial.needsFrame();
   };
   function frame(t) {
-    requestAnimationFrame(frame);
+    frameId = requestAnimationFrame(frame);
     const workStarted = performance.now();
     R.frameWorkStart = workStarted;
     const dt = Math.min(0.1, Math.max(0, (t - last) / 1000));
     last = t;
     // 新进度载入中（地图数据已切换到新城市）：暂停模拟与绘制，画面停在载入界面下的最后一帧
-    if (document.hidden || loading || R.scenePaused || R.contextLost) return;
+    if (document.hidden) return;
+    if (R.contextLost && workStarted >= R.nextContextProbe) R.recoverContext();
+    if (loading || R.scenePaused || R.contextLost) return;
     const g = CM.game;
     if (g && CM.StationStudio?.active?.()) {
       // 设计器覆盖全屏，底图、手势和引导休眠。原有求解可继续，不推进游戏时钟。
@@ -496,7 +510,7 @@
 
   R.resize();
   R.cam.zoom = R.cam.tz = 17; R.cam.view = 1; R.cam.t = 1;
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
   showMenuBg(true);
   const startMenu = function () {
     ui.showStart();

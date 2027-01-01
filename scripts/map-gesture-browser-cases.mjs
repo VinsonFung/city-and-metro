@@ -23,10 +23,10 @@ export async function checkGestures({evaluate:E,send,until}) {
   };
   const state=()=>E("({tool:CM.tools.tool,contacts:CM.tools.touches.size,ptr:CM.tools.ptr?.id,multi:CM.tools.multiTouch,pinch:!!CM.tools.pinch,cx:CM.R.cam.cx,cy:CM.R.cam.cy,tz:CM.R.cam.tz,blocked:CM.ui.blocking(),draft:!!CM.game.draft})");
   const pan=async label=>{
-    const before=await state();
+    const before=await state(), dir=before.cx < 5 ? -1 : 1;
     await touch('touchStart',a);
-    await touch('touchMove',{...a,x:a.x+32});
-    await touch('touchMove',{...a,x:a.x+64});
+    await touch('touchMove',{...a,x:a.x+32*dir});
+    await touch('touchMove',{...a,x:a.x+64*dir});
     await touch('touchEnd');
     const after=await state();
     assert.ok(Math.hypot(after.cx-before.cx,after.cy-before.cy)>.1 && !after.ptr && !after.contacts && !after.multi && !after.pinch,label+' '+JSON.stringify({before,after}));
@@ -34,6 +34,37 @@ export async function checkGestures({evaluate:E,send,until}) {
   };
   await until("document.elementFromPoint(135,405)==="+canvas+" && document.elementFromPoint(244,410)==="+canvas);
   await pan('normal single-finger drag');
+  await E("CM.R.cv.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'pen',pointerId:880,isPrimary:true,button:0,buttons:1,clientX:135,clientY:405,bubbles:true}));true");
+  await pan('touch takes over after lost pen release');
+  await E("window.beforeLoss=CM.R.frame;CM.R.ctx.isContextLost=()=>true;CM.R.cv.dispatchEvent(new Event('contextlost'));true");
+  await new Promise(resolve=>setTimeout(resolve,400));
+  assert.ok(await E('CM.R.contextLost && CM.R.frame===beforeLoss'));
+  await E("delete CM.R.ctx.isContextLost;true");
+  await until('!CM.R.contextLost && CM.R.frame>beforeLoss',4000);
+  await pan('restored canvas without a contextrestored event');
+  await touch('touchStart',a);
+  await E("document.dispatchEvent(new Event('freeze'));document.dispatchEvent(new Event('resume'));true");
+  assert.equal((await state()).contacts,0);
+  await touch('touchEnd');
+  await pan('drag after page freeze and resume');
+  // Simulate the host discarding the pending frame without a visibility event.
+  await E(`(()=>{
+    const raf=window.requestAnimationFrame;
+    window.requestAnimationFrame=function(fn){
+      if(fn.name!=='frame') return raf.call(window,fn);
+      window.requestAnimationFrame=raf;
+      window.missedFrame=true;
+      return 0;
+    };
+  })()`);
+  await until('window.missedFrame === true',4000);
+  await E('window.stoppedAt=CM.R.frame;true');
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  assert.ok(await E('CM.R.frame===stoppedAt'));
+  await pan('input restarts a dropped render loop');
+  await until('CM.R.frame>stoppedAt',4000);
+
+
   await E('window.dropLift=true');
   await touch('touchStart',a);
   await touch('touchStart',a,b);

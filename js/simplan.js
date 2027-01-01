@@ -60,7 +60,7 @@
   };
   SP.sync = function (city) {
     const P = city.simPlan;
-    city.planFac = P ? P.items.filter(function (it) { return it.fac; }).map(function (it) { return it.fac; }) : null;
+    city.planFac = P ? P.items.filter(function (it) { return it.fac; }).map(function (it) { return it.k==='event' && it.venue ? {...it.fac,venueSite:it.venue} : it.fac; }) : null;
     city.planFacVer = (city.planFacVer || 0) + 1;
     applyLU(city);
     registerNames(city);

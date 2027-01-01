@@ -29,49 +29,28 @@ assert.equal(E.prototype.summarizeAdvance.call({ ledger: [], cur: prior }, from,
 console.log('PASS exact interval finance, same-month failure and separate capital/contract amounts');
 
 C.useMap('tutorial');
+// 发展系统只推荐目标，不自动给玩家签下旧版限时挑战。已签约存档仍按原判定结算一次。
 const tasks = new C.Tasks();
-tasks.offerMonthly = () => [];
-C.DATA.noDynTasks = true;
-C.DATA.events = [];
-const point = { x: 0.5, y: 0.5, r: 0.6 };
-const historical = (id, year) => ({
-  id, appear: [2000, 1], deadline: [year, 1], title: id, type: 'connect', anchors: [point], reward: 10,
-});
-C.DATA.histTasks = [historical('historic-a', 2005), historical('historic-b', 2005),
-  historical('historic-c', 2005), historical('historic-d', 2005)];
-const mask = [1];
-const game = {
-  clock: { y: 2001, m: 1, d: 20 }, ym() { return C.U.ymIndex(this.clock.y, this.clock.m); },
-  year() { return this.clock.y; }, econ: new E('challenge', 2000, 1),
-  city: { W: 1, H: 1, landMax: [1], lockState: () => ({ mask, year: [2003] }) },
-  model: { net: null, trafficReady: () => true },
-  compiled: { stations: [], routes: [], serviced: [] },
-};
-assert.equal(tasks.monthly(game).length, 0);
-game.clock.y = 2002;
-assert.equal(tasks.monthly(game).length, 0);
-assert.equal(tasks.issued['hw:historic-a'], C.U.ymIndex(2001, 1));
-game.clock.y = 2003;
-mask[0] = 0;
-assert.equal(tasks.monthly(game).filter(o => o.type === 'issued').length, 3);
-assert.equal(tasks.active.length, 3);
-assert.equal(tasks.issued['hw:historic-d'], C.U.ymIndex(2001, 1));
-assert.equal(C.Tasks.restore(JSON.parse(JSON.stringify(tasks.serialize()))).startYM, tasks.startYM);
-game.compiled = { stations: [point], routes: [{ stIdx: [0] }], serviced: [1] };
-const initialRewards = game.econ.cur.reward;
-const finished = tasks.quickCheck(game);
-assert.equal(finished.length, 3);
-assert.ok(game.econ.cur.reward > initialRewards);
-const rewards = game.econ.cur.reward;
-assert.equal(tasks.quickCheck(game).length, 0);
-assert.equal(game.econ.cur.reward, rewards);
-game.clock.y = 2005;
-game.compiled = { stations: [], routes: [], serviced: [] };
-const delayed = tasks.monthly(game).find(o => o.type === 'issued').task;
-assert.equal(delayed.id, 'historic-d');
-assert.deepEqual(Array.from(delayed.deadline), [2008, 1]);
-assert.ok(delayed.delayNote);
-console.log('PASS task queue, historical window, cap, delayed deadline and one-time immediate rewards');
+const point={x:.5,y:.5,r:.6};
+const game = { clock:{y:2001,m:1,d:20}, ym(){return C.U.ymIndex(this.clock.y,this.clock.m);},
+  year(){return this.clock.y;}, econ:new E('challenge',2000,1),
+  city:{W:1,H:1,landMax:[1],lockState:()=>({mask:[0]})}, model:{net:null,trafficReady:()=>true},
+  compiled:{stations:[],routes:[],serviced:[]} };
+C.DATA.histTasks=[{id:'historic-a',appear:[2000,1],deadline:[2005,1],title:'historic-a',type:'connect',anchors:[point],reward:10}];
+assert.equal(tasks.monthly(game).length,0);
+assert.equal(tasks.active.length,0);
+tasks.active.push({...C.DATA.histTasks[0],kind:'hist',status:'active',issuedAt:[2000,1]});
+const restored=C.Tasks.restore(JSON.parse(JSON.stringify(tasks.serialize())));
+assert.equal(restored.startYM,tasks.startYM);
+assert.equal(restored.active.length,1);
+game.compiled={stations:[point],routes:[{stIdx:[0]}],serviced:[1]};
+const initialRewards=game.econ.cur.reward;
+assert.equal(restored.quickCheck(game).length,1);
+assert.ok(game.econ.cur.reward>initialRewards);
+const rewards=game.econ.cur.reward;
+assert.equal(restored.quickCheck(game).length,0);
+assert.equal(game.econ.cur.reward,rewards);
+console.log('PASS legacy challenge restore and one-time rewards');
 
 C.useMap('sh');
 const repair = C.DATA.stationNameRepair.labels.get('陆家滨路')[0];

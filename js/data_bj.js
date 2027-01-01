@@ -244,7 +244,7 @@
       Object.assign(atW(39.90736, 116.39126), { id: 'bj_tam', name: '天安门', w: 120, d: 40, year: 1651, kind: 'traditional' }),
       Object.assign(atW(39.91669, 116.39077), { id: 'bj_gugong', name: '故宫', w: 750, d: 960, rot: -2.4, year: 1420, kind: 'palace' }),   // 按 OSM 筒子河外沿的最小外接矩形：北京中轴线北端向西偏约 2.4°，原位置偏北约 64 m
       Object.assign(atW(39.8822, 116.4066), { id: 'bj_qnd', name: '天坛祈年殿', w: 90, d: 90, year: 1420, kind: 'temple' }),
-      Object.assign(atW(39.94793, 116.41154), { id: 'bj_yonghe', name: '雍和宫', w: 120, d: 400, year: 1744, kind: 'temple' }),
+      Object.assign(atW(39.94562, 116.411), { id: 'bj_yonghe', name: '雍和宫', w: 120, d: 400, year: 1744, kind: 'temple' }),
       Object.assign(atW(39.94060, 116.38445), { id: 'bj_gulou', name: '钟鼓楼', w: 60, d: 140, year: 1420, kind: 'traditional' }),
       Object.assign(atW(39.92440, 116.38300), { id: 'bj_baita', name: '北海白塔', w: 40, d: 40, year: 1651, kind: 'pagoda', h: 36 }),
       Object.assign(atW(39.99827, 116.26945), { id: 'bj_fxg', name: '颐和园佛香阁', w: 60, d: 60, year: 1891, kind: 'pagoda', h: 41 }),
@@ -294,10 +294,10 @@
       { id: 'bj_pkuh1', n: '北京大学第一医院', t: 'hosp', at: llW(39.93014, 116.37425), w: 0.04 },
       { id: 'bj_pkuh', n: '北京大学人民医院', t: 'hosp', at: llW(39.93533, 116.34804), w: 0.04 },
       { id: 'bj_pkuh3', n: '北京大学第三医院', t: 'hosp', at: llW(39.98099, 116.35384), w: 0.045 },
-      { id: 'bj_cyh', n: '北京朝阳医院', t: 'hosp', at: llW(39.92265, 116.44482), w: 0.04 },
+      { id: 'bj_cyh', n: '北京朝阳医院', t: 'hosp', at: llW(39.924031, 116.447194), w: 0.04 },
       { id: 'bj_yy', n: '北京友谊医院', t: 'hosp', at: llW(39.88347, 116.38536), w: 0.035 },
       { id: 'bj_zr', n: '中日友好医院', t: 'hosp', at: llW(39.97286, 116.42069), y0: 1984, w: 0.04 },
-      { id: 'bj_tt', n: '北京天坛医院', t: 'hosp', at: llW(39.87720, 116.39750), w: 0.04 },
+      { id: 'bj_tt', n: '北京天坛医院', t: 'hosp', at: llW(39.87720, 116.39750), move: { from: [2018, 10], at: llW(39.83211, 116.30869) }, w: 0.04 },
       { id: 'bj_tr', n: '北京同仁医院', t: 'hosp', at: llW(39.90133, 116.41095), w: 0.035 },
       { id: 'bj_wfj', n: '王府井', t: 'shop', at: llW(39.9140, 116.4110), p: { sh: 0.7, lz: 0.3 }, w: 0.06 },
       { id: 'bj_xd', n: '西单', t: 'shop', at: llW(39.9080, 116.3740), w: 0.05 },
@@ -318,9 +318,9 @@
       { id: 'bj_yhy', n: '颐和园', t: 'scenic', at: llW(39.99777, 116.26895), r: 2, w: 0.03 },
       { id: 'bj_ymy', n: '圆明园', t: 'scenic', at: llW(40.0080, 116.2980), r: 1.8, w: 0.015 },
       { id: 'bj_bh', n: '北海与什刹海', t: 'scenic', at: llW(39.93051, 116.38549), w: 0.025 },
-      { id: 'bj_nlgx', n: '南锣鼓巷', t: 'scenic', at: llW(39.9370, 116.4030), y0: 2006, w: 0.015 },
+      { id: 'bj_nlgx', n: '南锣鼓巷', t: 'scenic', at: llW(39.93577, 116.39687), y0: 2006, w: 0.015 },
       { id: 'bj_yonghe', n: '雍和宫', t: 'scenic', lm: 'bj_yonghe', w: 0.01 },
-      { id: 'bj_olypark', n: '奥林匹克公园', t: 'scenic', at: llW(39.9970, 116.3920), y0: 2008, w: [[2008, 0.03], [2012, 0.02]] },
+      { id: 'bj_olypark', n: '奥林匹克公园', t: 'scenic', at: llW(40.00038, 116.38675), y0: 2008, w: [[2008, 0.03], [2012, 0.02]] },
       { id: 'bj_universal', n: '北京环球度假区', t: 'scenic', lm: 'bj_universal', w: 0.03 },
       { id: 'bj_happy', n: '北京欢乐谷', t: 'scenic', lm: 'bj_happy', w: 0.012 },
       { id: 'bj_cyp', n: '朝阳公园', t: 'park', at: llW(39.9420, 116.4800), w: 0.01 },
@@ -442,9 +442,9 @@
     const yearAt = function (c, v) { if (v <= c[0][1]) return c[0][0]; for (let i = 1; i < c.length; i++) if (c[i][1] >= v) { const a = c[i - 1], b = c[i]; return a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]); } return c[c.length - 1][0]; };
     for (const rg of data.regions.concat([data.defaultRegion])) if (rg.pop) { const y = yearAt(PRE4, rg.pop); rg.pop = Math.round(rg.pop * CM.U.interp(POP5, y) / CM.U.interp(PRE4, y) / 1e4) * 1e4; }
   })();
-  // 位置校正：与 OSM 地铁站同名的设施与任务锚点，改用车站位置（相距 3 km 以内时；手填坐标的误差可达数百米）
+  // 商圈与任务可借用同名站作锚点。公园、场馆、学校等保留本体坐标。
   const nearSt = function (name, x, y) { const p = ST[name.replace(/（.*?）/g, '')]; return p && Math.hypot(p[1] - x, p[2] - y) < 12 ? p : null; };
-  for (const f of data.facilities) if (f.at && !f.ext) { const p = nearSt(f.n, f.at[0], f.at[1]); if (p) f.at = [p[1], p[2]]; }
+  for (const f of data.facilities) if (f.at && !f.ext && (f.t === 'cbd' || f.t === 'shop')) { const p = nearSt(f.n, f.at[0], f.at[1]); if (p) f.at = [p[1], p[2]]; }
   for (const t of data.histTasks.concat(data.dynTasks)) for (const a of t.anchors || []) { const p = nearSt(a.name, a.x, a.y); if (p) { a.x = p[1]; a.y = p[2]; } }
   for (const er of data.eras) for (const gl of er.goals || []) for (const a of gl.anchors || []) { const p = nearSt(a.name, a.x, a.y); if (p) { a.x = p[1]; a.y = p[2]; } }
 

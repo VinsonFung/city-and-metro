@@ -4,7 +4,7 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const round = x => Math.round(x * 10) / 10;
   const people = n => CM.U.fmtPeople(n);
-  const nameOf = (g, z) => g.zoneName(z).replace(/^片区（(.+)）$/, '$1片区');
+  const nameOf = (g, z, site) => g.zoneName(z, site).replace(/^片区（(.+)）$/, '$1片区');
   const point = (p, name) => ({ x: p.x, y: p.y, name: name || p.name });
   const active = g => !!(g && !g.noTasks && !g.tutorial && !CM.DATA.tutorial);
   // 换个景点或换乘站的部位，玩家实际要做的事仍然相似。
@@ -15,10 +15,7 @@
     for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
     return h >>> 0;
   };
-  function open(g, p) {
-    const city = g.city, c = city.cellAt(p.x, p.y);
-    return c >= 0 && !city.cellLocked(c) && !city.regions[city.region[c]].passOnly;
-  }
+  function open(g, p) { return CM.Tasks.goalPointOpen(g.city, p); }
   // 有连片开放规则时沿用地图脚本选点。其余地图只推荐有可建陆地、可以步行进站的交通小区。
   function site(g, z) {
     const { city, model: m } = g;
@@ -28,9 +25,10 @@
       if (city.landFrac[c] < .5) continue;
       land++;
       const rg = city.regions[city.region[c]];
-      if (rg.scenic || rg.passOnly || city.cellLocked(c)) continue;
-      allowed++;
+      if (rg.scenic || !CM.Tasks.goalRegionOpen(city, city.region[c]) || city.cellLocked(c)) continue;
       const x = c % city.W + .5, y = Math.floor(c / city.W) + .5;
+      if (city.waterAt(x, y) > 60000) continue;
+      allowed++;
       const d = (x - m.zCx[z]) ** 2 + (y - m.zCy[z]) ** 2;
       if (d >= dist || !CM.Metro.checkSite(city, x, y, 'underground').ok) continue;
       if (city.walk?.access && !city.walk.access(x, y).length) continue;
@@ -57,8 +55,8 @@
       const i = start + (k & 1) + (k >> 1) * m.ZW;
       if (m.zoneBlock[i] !== dst || m.zJobs[i] <= weight) continue;
       const q = site(g, i);
-      if (q && Math.hypot(q.x - p.x, q.y - p.y) > 2) {
-        end = point(q, nameOf(g, i)); weight = m.zJobs[i];
+      if (q && open(g, q) && Math.hypot(q.x - p.x, q.y - p.y) > 2) {
+        end = point(q, nameOf(g, i, q)); weight = m.zJobs[i];
       }
     }
     return end;
@@ -116,6 +114,7 @@
       used.add(t.id); occupied.add(t.areaKey); count(family(t.metric));
     }
     const add = (metric, areaKey, score, t) => {
+      if (t.points?.some(p => !open(g, p))) return false;
       const key = family(metric);
       if (!roomFor(key) || occupied.has(areaKey)) return false;
       const id = 'need-' + metric + '-' + hash(g.mapId + '/' + areaKey);
@@ -160,7 +159,7 @@
       if (!near({ x: m.zCx[z], y: m.zCy[z] })) continue;
       const p = site(g, z);
       if (!p || !open(g,p) || !near(p)) continue;
-      const name = nameOf(g, z), area = 'zone/' + name, points = [point(p, name)];
+      const name = nameOf(g, z, p), area = 'zone/' + name, points = [point(p, name)];
       if (occupied.has(area)) continue;
       if (gap && gaps < 5) {
         const baseline = round(cov * 100), target = Math.min(40, Math.ceil(baseline) + 15);
@@ -169,7 +168,8 @@
         // 片区开放一半土地未必开放一半人口。用实际居民和岗位核对本次目标能否在已开放部分完成。
         let available = 0;
         for (const c of m.zoneCells[z]) {
-          if (!g.city.cellLocked(c) && !g.city.regions[g.city.region[c]].passOnly) available += g.city.pop[c] + g.city.jobs[c];
+          if (g.city.landFrac[c] >= .5 && !g.city.cellLocked(c) && T.goalRegionOpen(g.city, g.city.region[c]) &&
+              !(g.city.waterAt(c % g.city.W + .5, Math.floor(c / g.city.W) + .5) > 60000)) available += g.city.pop[c] + g.city.jobs[c];
         }
         if (available >= (pop + jobs) * target / 100 && add('coverage', area, Math.min(gap,available), {
           zone: z, points, baseline, target, basis: null,
@@ -257,10 +257,10 @@
     if (roomFor('facility')) for (const f of m.fn?.list || []) {
       if (!f.T || f.t === 'event' || (f.ext && !f.ext.gate) || (f.close != null && f.close <= g.year() + 1)
         || occupied.has('fac/' + f.id)) continue;
-      const gate=CM.Fac.accessPoint?.(f,g.city)||f;
-      if (!open(g, gate) || !near(gate)) continue;
       const basis = T.facBasis(f), stats = T.facShareOf(m, f, basis);
-      if (!stats || stats.vol < 2000 || stats.share >= .12 || !T.facServable(g.city, f, m.fn)) continue;
+      if (!stats || stats.vol < 2000 || stats.share >= .12) continue;
+      const gate = T.goalAccess(g, f);
+      if (!gate || !near(gate)) continue;
       const border = !!f.ext?.gate, tourist = f.tour || f.t === 'scenic';
       const baseline = round(stats.share * 100), target = round(baseline + (baseline < 2 ? 2 : 3));
       const period = basis === 'we' ? '周末' : basis === 'wd' ? '工作日' : '全周';
@@ -392,7 +392,7 @@
       case 'border':
       case 'facility': {
         const f = m.fn?.list.find(o => o.id === t.fac) || CM.DATA._campuses?.get(t.fac);
-        if (!f || f.close != null && f.close <= g.year() || !open(g, CM.Fac.accessPoint?.(f,g.city)||f)) return invalid;
+        if (!f || f.close != null && f.close <= g.year() || !T.goalAccess(g,f)) return invalid;
         const v = T.facShareOf(m, f, t.basis);
         if (!v) return wait;
         if (!(v.vol > 0)) return invalid;

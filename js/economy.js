@@ -937,15 +937,53 @@
     for (let j = cj - 2; j <= cj + 3; j++) for (let i = ci - 2; i <= ci + 3; i++) if (deg(i, j) && U.dist(x, y, i, j) * CM.CFG.CELL_M * 1.3 <= lim) return true;
     return false;
   };
+  // 发展目标要求片区已经开放。允许提前铺轨的走廊和连片建设缓冲区不算开放。
+  Tasks.goalRegionOpen = function (city, k) {
+    const r = city.regions[k];
+    if (!r || r.passOnly) return false;
+    if (!city.regionOpen || city.regionOpen[k]) return true;
+    // 永久保留的交通用地没有开发年份，机场自身的启用时间另按设施判断。
+    if (r.open == null) return !!(r.hub || r.scenic || (r.id === 'airport' && CM.DATA.airport?.buildable));
+    return !!(city.unlockAll && !r.lockNote && !r.scenic);
+  };
+  Tasks.goalPointOpen = function (city, p) {
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+    const c = city.cellAt(p.x, p.y);
+    // 未成陆的填海地在沿岸可能只占一小部分格子，必须查精确坐标。
+    return c >= 0 && !city.cellLocked(c) && Tasks.goalRegionOpen(city, city.lockRegion?.(c) ?? city.region[c]) &&
+      !(city.waterAt?.(p.x, p.y) > 60000);
+  };
+  Tasks.goalAccess = function (g, f) {
+    if (!f || Tasks.facState(f, g) !== 'on') return null;
+    if (f.members) {
+      for (const member of f.members) {
+        const gate = Tasks.goalAccess(g, member);
+        if (gate) return gate;
+      }
+      return null;
+    }
+    const city = g.city;
+    if (!Tasks.goalPointOpen(city, f)) return null;
+    const lm = f.lmK >= 0 && CM.DATA.landmarks[f.lmK];
+    const site = lm || f.sitePoint;
+    if (site && !Tasks.goalPointOpen(city, site)) return null;
+    // 赛事有独立开放期。场馆可能在赛事结束后才作为常设景点营业。
+    const host = f.venueSite && CM.Fac.byId(f.venueSite);
+    if (host && !Tasks.goalPointOpen(city, host)) return null;
+    const entries = CM.Fac.entries?.(f, city);
+    if (entries) return entries.find(p => Tasks.goalPointOpen(city, p) && (!p.gate || Tasks.goalPointOpen(city, p.gate)) &&
+      CM.Fac.entryWalk(city, [p], p.x, p.y) >= 0) || null;
+    return Tasks.facServable(city, f, g.model.fn) ? f : null;
+  };
   Tasks.facServable = function (city, f, fn) {
     if(f.members)return f.members.some(m=>Tasks.facServable(city,m,fn));
     if (f.ext) return true;
     const entries=CM.Fac.entries?.(f,city);
-    if(entries)return entries.length>0;
+    if(entries)return entries.some(p=>CM.Fac.entryWalk(city,[p],p.x,p.y)>=0);
     if (servWalk !== city.walk) { servCache.clear(); servWalk = city.walk; }   // 街道随城市发展增加：步行网络重建后重新判断
     const k = fn?.ids?.indexOf(f.id) ?? -1;
     const street = k < 0 || !fn.link || !!fn.link[k];
-    const key = [city.uid, f.id, city.terrainVer, city.terrainYear, city.lockVer, +!!city.unlockAll, +street].join(':');
+    const key = [city.uid, f.id, f.x, f.y, city.terrainVer, city.terrainYear, city.lockVer, +!!city.unlockAll, +street].join(':');
     if (servCache.has(key)) return servCache.get(key);
     const lm = f.lmK >= 0 ? CM.DATA.landmarks[f.lmK] : null;
     const R = (lm ? Math.max(lm.w || 0, lm.d || 0) / 2 / CM.CFG.CELL_M : Math.max(0.5, f.r || 0)) + 2.4;
@@ -1134,7 +1172,7 @@
     visit(t);
     return out;
   };
-  // 在可建设范围内发布，只有地块开放时间表时，至少给建站预留一年。
+  // 按当前可建设范围发布，不预支未来开放的地块。
   // 同一小区内取靠近中心、允许建站且接入步行网的格子。区域变化或道路重建就重新选点。
   Tasks.zoneSite = function (g, z) {
     const city = g.city, m = g.model;
@@ -1148,9 +1186,10 @@
     for (const c of m.zoneCells[z]) {
       if (city.landFrac[c] < 0.5) continue;
       land++;
-      if (lk.mask[c] || city.regions[city.region[c]].scenic) continue;
-      open++;
+      if (lk.mask[c] || city.regions[city.region[c]].scenic || !Tasks.goalRegionOpen(city, city.region[c])) continue;
       const x = c % city.W + 0.5, y = Math.floor(c / city.W) + 0.5;
+      if (city.waterAt(x, y) > 60000) continue;
+      open++;
       const d = (x - m.zCx[z]) ** 2 + (y - m.zCy[z]) ** 2;
       if (d < best && CM.Metro.checkSite(city, x, y, 'underground').ok && walkable(city, x, y)) {
         best = d; site = { x, y };
@@ -1163,24 +1202,27 @@
   // 连片建设和人口开发各有时序。发布前核对组合目标及区域内可服务的人口，已接任务保留。
   Tasks.areaReady = function (g, t, deadline) {
     const city = g.city;
-    if (!city.buildArea) return true;
+    if (t.fac && !Tasks.goalAccess(g, CM.Fac.taskTarget(t.fac))) return false;
     if (t.parts && !t.parts.every(p => Tasks.anchorsOpenBy(g, p.anchors, deadline) && Tasks.areaReady(g, p, deadline))) return false;
     if (!t.regions?.length || (t.type !== 'regionCov' && t.kind !== 'reach')) return true;
     const lk = city.lockState(), ids = new Set(t.regions);
+    const waiting = new Set(ids);
     let pop = 0, available = 0, site = false;
     for (let c = 0; c < city.N; c++) {
       if (!ids.has(city.regions[city.region[c]].id)) continue;
       pop += city.pop[c];
-      if (lk.mask[c] || city.landFrac[c] < 0.5) continue;
+      if (lk.mask[c] || city.landFrac[c] < 0.5 || !Tasks.goalRegionOpen(city, city.region[c]) ||
+          city.waterAt(c % city.W + .5, Math.floor(c / city.W) + .5) > 60000) continue;
+      waiting.delete(city.regions[city.region[c]].id);
       available += city.pop[c];
       if (!site) {
         const x = c % city.W + 0.5, y = Math.floor(c / city.W) + 0.5;
         site = CM.Metro.checkSite(city, x, y, 'underground').ok && walkable(city, x, y);
       }
     }
-    return site && available > 0 && available >= pop * (t.target || 0);
+    return !waiting.size && site && available > 0 && available >= pop * (t.target || 0);
   };
-  Tasks.anchorsOpenBy = function (g, anchors, dlYm) {
+  Tasks.anchorsOpenBy = function (g, anchors, dlYm, issued = false) {
     if (!anchors?.length) return true;
     const c = g.city, lk = c.lockState(), W = c.W, H = c.H;
     return (anchors || []).every(function (a0) {
@@ -1188,9 +1230,11 @@
       if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.y)) return false;
       // 真实地图按当前地形、用地限制、锁区和既有站检查，不能只凭未来开放年份发任务。
       if (c.lu && typeof c.waterDistAt === 'function') {
+        // 已签挑战仍按原服务半径验收。新发目标必须同时满足地块和站址条件。
+        if (!issued && !Tasks.goalPointOpen(c, a)) return false;
         const inCircle = (x, y) => U.dist(x, y, a.x, a.y) <= R;
-        if (g.compiled?.stations.some((s, i) => g.compiled.serviced[i] && inCircle(s.x, s.y))) return true;
-        const ok = (x, y) => CM.Metro.checkSite(c, x, y, 'underground').ok;
+        if (g.compiled?.stations.some((s, i) => g.compiled.serviced[i] && inCircle(s.x, s.y) && (issued || Tasks.goalPointOpen(c, s)))) return true;
+        const ok = (x, y) => (issued || Tasks.goalPointOpen(c, {x,y})) && CM.Metro.checkSite(c, x, y, 'underground').ok;
         if (ok(a.x, a.y)) return true;
         for (let y = Math.max(0, Math.floor(a.y - R)) + 0.5; y < H && y <= a.y + R; y++) {
           for (let x = Math.max(0, Math.floor(a.x - R)) + 0.5; x < W && x <= a.x + R; x++) {
@@ -1202,8 +1246,7 @@
       for (let j = Math.max(0, Math.floor(a.y - R)); j <= Math.min(H - 1, Math.floor(a.y + R)); j++) for (let i = Math.max(0, Math.floor(a.x - R)); i <= Math.min(W - 1, Math.floor(a.x + R)); i++) {
         if (U.dist(i + 0.5, j + 0.5, a.x, a.y) > R) continue;
         const k = j * W + i;
-        const opens = lk.ym?.[k] || lk.year[k] * 12;
-        if (c.landMax[k] >= 0.5 && (!lk.mask[k] || (opens && opens <= dlYm - 12))) return true;
+        if ((c.landFrac || c.landMax)[k] >= 0.5 && !lk.mask[k]) return true;
       }
       return false;
     });
@@ -1400,27 +1443,6 @@
     if (p) return { name: name, x: p[1], y: p[2] };
     for (const t of (D.histTasks || []).concat(D.dynTasks || [], D.scenarios || [])) for (const a of t.anchors || []) if (a && a.name === name && isFinite(a.x)) return a;
     return null;
-  };
-  // 套用城市方案：原任务的目标成为主体，附加方案里的条件
-  // 城市开局项目使用真实历史地点。只在头几年发布，已完成的目标不重复领奖。
-  Tasks.cityMissions = function (g) {
-    const list = (CM.CityMissions && CM.CityMissions[g.mapId]) || [];
-    return list.map(function (def, i) {
-      const ref = D.histTasks.find(h => h.id === def.source);
-      const anchors = def.stops.map(name => ref && ref.anchors.find(a => a.name === name));
-      if (!anchors.length || anchors.some(a => !a)) return null;
-      const id = 'local-' + g.mapId + '-' + (i + 1);
-      const t = { type: 'connect', cityId: id, coolKey: 'city:' + id, stage: i + 1,
-        title: def.title, desc: def.desc, anchors: anchors.map(a => Object.assign({}, a)) };
-      if (anchors.length === 1) {
-        const a = anchors[0];
-        Object.assign(t, { type: 'hub', place: a.name, x: a.x, y: a.y, r: a.r, lines: 2 });
-      } else {
-        const [a, b] = t.anchors, half = U.dist(a.x, a.y, b.x, b.y) * 0.48;
-        for (const p of t.anchors) p.r = Math.min(p.r, half);
-      }
-      return t;
-    }).filter(Boolean);
   };
   // 线路越长、必经地点越多，留出的建设期越长。固定活动仍以场馆的实际开放月份为准。
   Tasks.buildMonths = function (anchors) {
@@ -2262,7 +2284,7 @@
       const lostZone = (t.type === 'zoneCov' || t.type === 'zoneCong') && Number.isInteger(g.model.Z) && !(t.zone >= 0 && t.zone < g.model.Z);
       const blocked = (t.type === 'connect' || t.type === 'budgetConnect' || t.type === 'hub' ||
         (t.type === 'combo' && t.parts.some(p => p.core && ['direct', 'connect'].includes(p.type)))) &&
-        (!t.anchors?.length || !Tasks.anchorsOpenBy(g, t.anchors, U.ymIndex(...t.deadline)));
+        (!t.anchors?.length || !Tasks.anchorsOpenBy(g, t.anchors, U.ymIndex(...t.deadline), true));
       const lostRegion = t.type === 'regionCov' && !g.city.regions.some(r => t.regions.includes(r.id));
       if (removed || blocked || lostZone || lostRegion) {
         t.why = removed ? '目标车站已拆除' : (lostZone || lostRegion) ? '目标片区已调整' : '目标地点当前无法建站';

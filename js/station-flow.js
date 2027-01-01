@@ -33,7 +33,7 @@
       let total=0;
       for(let j=0;j<doors.length;j++){
         const d=doors[j];
-        if(d.indoor){weights[j]=0;continue;}
+        if(d.indoor||d.directOnly){weights[j]=0;continue;}
         const a=dx-d.pos.x,b=dy-d.pos.y,m=Math.hypot(a,b);
         const forward=(a*d.cos+b*d.sin)/Math.max(1,m);
         const value=m>CFG.walk.maxAccessM?0:Math.exp(-m/104)*(1+.25*forward);
@@ -66,6 +66,15 @@
             else if(item.t==='shop'||item.t==='venue'||item.t==='market')add(item.x,item.y,0,0,0,size);
           }
         }
+    }
+    // 仅服务场地的站口不分配居民。按目的地分摊该站已有客流，不增加全站需求。
+    if(doors.some(d=>d.directOnly)){
+      const total=new Map();
+      for(const d of doors)if(d.directOnly)total.set(d.direct.id,(total.get(d.direct.id)||0)+1/(1+d.direct.walk/300));
+      for(const [j,d] of doors.entries())if(d.directOnly){
+        const weight=1200/(1+d.direct.walk/300)/Math.max(1,total.get(d.direct.id));
+        bins[j]=[0,weight,0,weight];
+      }
     }
     // 先分配街道吸引量，再按交通模型胜出的场地路径估算室内口的份额。
     // 只拆分已有进出站人次。同一场地多个航站楼不会重复增加客流。
@@ -127,11 +136,27 @@
       for(let i=Math.max(0,ci-2);i<=Math.min(city.W,ci+3);i++)add(j*city.VW+i,true);
     return list;
   }
+  // 仅用于当前选中的车站或有变更的草案。自定义站只认实际出口，不拿站心代替。
+  S.stationAccess=function(city,st){
+    const plan=st.design;
+    if(plan?.platforms?.length && plan.exits?.length){
+      let direct=null;
+      for(const d of S.seedDoors(city,st,plan)){
+        if(d.near.length)return {street:true};
+        if(d.direct&&(!direct||d.direct.walk<direct.walk))direct=d.direct;
+      }
+      const indoor=plan.hubs?.length && CM.HubLinks?.active(city,st,plan)?.[0];
+      return {direct,indoor:indoor?.q};
+    }
+    if(connectors(city,st.x,st.y).length)return {street:true};
+    return {direct:CM.Fac?.doorAccess?.(city,st,st.x,st.y,true)};
+  };
   function makeDoor(city,st,p,i,hall,gates){
     const x=st.x+p.x/CFG.CELL_M,y=st.y+p.y/CFG.CELL_M;
     const near=connectors(city,x,y);
+    const direct=CM.Fac?.doorAccess?.(city,st,x,y,!near.length);
     const choices=gates.length?distribute(gates.map(g=>({gate:g,cap:g.cap,min:dist(p,g)/85}))):null;
-    return {x,y,name:String.fromCharCode(65+i),pos:at(p,0),choices,near,connected:!!near.length,index:i,
+    return {x,y,name:String.fromCharCode(65+i),pos:at(p,0),choices,near,direct,directOnly:!!direct&&!near.length,connected:!!near.length||!!direct,index:i,
       cos:Math.cos(p.angle||0),sin:Math.sin(p.angle||0),
       walk:(choices?.min||0)+vertical(Math.abs(hall),'escalator')};
   }
@@ -506,11 +531,25 @@
     // 上下行分处不同站台时，建设、运营和导航均用对应方向的实际步行路径。
     return pair&&da!=null&&db!=null?pair.directions[2*(da&1)+(db&1)]:pair;
   };
+  const compiledAccess=new WeakMap();
+  S.refreshDoors=(C,i,city)=>{
+    const prior=C.stationFlow[i],saved=compiledAccess.get(prior);
+    if(!saved||saved.walk===city.walk&&saved.table===CM.Fac?.doorTable?.(city))return;
+    // 入口表会按月更新，站口未变时复用整份站内路径。
+    const next=S.seedDoors(city,prior.st,prior.plan);
+    if((prior.plan.hubs?.length&&saved.walk!==city.walk)||next.some((d,j)=>{
+      const old=prior.exits[j];
+      return d.direct?.id!==old.direct?.id||d.direct?.walk!==old.direct?.walk||d.directOnly!==old.directOnly||
+        d.near.length!==old.near.length||d.near.some((p,k)=>p.v!==old.near[k].v||p.d!==old.near[k].d);
+    }))S.compile(C,i,city);
+    else {saved.walk=city.walk;saved.table=CM.Fac?.doorTable?.(city);}
+  };
   S.compile=(C,i,city)=>{
     const st=C.stations[i],p=st.design;
     if(!p?.platforms?.length||CM.StationDesign?.verifyShape?.(p))return;
     const f=describe(C.net,st.id,p,C,i,city);
     (C.stationFlow??=[])[i]=f;
+    if(city)compiledAccess.set(f,{walk:city.walk,table:CM.Fac?.doorTable?.(city)});
     C.capG[i]=f.gateCap;C.capX[i]=f.xferCap;C.capP[i]=f.platCap;
   };
 

@@ -1160,6 +1160,27 @@
       weekday?t('工作日全站客流 · 进出站＋换乘（人次）','Weekday entries, exits & transfers · all lines'):
       t('全站日均客流 · 进出站＋换乘（人次）','Daily entries, exits & transfers · all lines');
     const heading=()=>h('div',{class:'fo-flow-heading tiny muted'},caption());
+    // 仅在展开运行交路时按本线汇总已发布结果。一次换车仅统计一次，不重复计入进站量。
+    function relayText(){
+      const net=g.model.net,links=net?.relays;
+      if(!links?.length || !data?.relay || data.relay.length!==links.length)return '';
+      const totals=new Map();
+      let total=0;
+      for(let j=0;j<links.length;j++){
+        const r=links[j];
+        if(index.routes[r.to]?.lineId!==lid)continue;
+        const v=data.relay[j];
+        if(!Number.isFinite(v))return '';
+        total+=v;
+        totals.set(r.at,(totals.get(r.at)||0)+v);
+      }
+      if(!totals.size)return '';
+      const top=Array.from(totals).filter(x=>x[1]>=.5).sort((a,b)=>b[1]-a[1]).slice(0,2);
+      const title=weekday?t('工作日缓急接续','Weekday local / express connections'):t('日均缓急接续','Daily local / express connections');
+      const rows=top.map(([i,v])=>index.stations[i].name+' '+U.fmtPeople(Math.round(v)));
+      return title+' '+U.fmtPeople(Math.round(total))+t(' 人次','')+(rows.length?' · '+rows.join(t('、',', ')):'');
+    }
+    const relayHeading=()=>h('div',{class:'fo-relays tiny'},relayText());
     function parts(sid,pass=false) {
       const s=g.net.stations[sid], k=CM.StationDesign?.track(s,lid);
       return [
@@ -1174,13 +1195,15 @@
       for(const root of [host,host.tagName==='DETAILS'?null:document.querySelector('.fo-sv-menu')]) {
         if(!root)continue;
         for(const title of root.querySelectorAll('.fo-flow-heading'))title.textContent=caption();
+        const summary=root.querySelector('.fo-relays');
+        if(summary)summary.textContent=relayText();
         for(const el of root.querySelectorAll('.fo-flow')){
           const v=flow(el.dataset.sid);
           if(el.textContent!==v)el.textContent=v;
         }
       }
     }
-    return {t,parts,heading,refresh};
+    return {t,parts,heading,relayHeading,refresh};
   }
   // 默认收起，长线仅在展开时创建一份站序表。
   function serviceOverview(g,lid,ui,el) {
@@ -1199,6 +1222,7 @@
       const view=serviceStations(g,lid),routes=g.compiled.routes.filter(r=>r.lineId===lid&&!r.svc);
       views.set(details,view);
       body.appendChild(view.heading());
+      if(g.model.net?.relays)body.appendChild(view.relayHeading());
       for(const rt of routes){
         if(routes.length>1)body.appendChild(h('b',{class:'tiny'},rt.label));
         body.appendChild(h('div',{class:'fo-sv-stops'},rt.stIds.map(sid=>h('div',{class:'fo-view-stop'},view.parts(sid)))));

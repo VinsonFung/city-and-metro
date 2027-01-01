@@ -12,7 +12,7 @@ for(const[,src]of(await readFile(new URL('index.html',root),'utf8')).matchAll(/<
 const C=c.CM,M=C.Metro,copy=v=>JSON.parse(JSON.stringify(v));
 C.UI=function(){};for(const f of ['settings','corp','fleet','netlayout','netreplay','review'])await load('js/'+f+'.js');
 const F=C.Fleet;
-assert.equal(C.CFG.GAME_VERSION,'3.8.0');assert.ok(C.CFG.RULES_REVISION>=15);
+assert.equal(C.CFG.GAME_VERSION,'3.8.1');assert.ok(C.CFG.RULES_REVISION>=15);
 assert.equal(C.MAP_ORDER.length,25);assert.equal(F.MODELS.length,134);
 assert.equal(F.MODELS.filter(m=>m.maps?.includes('mz')).length,5);
 assert.deepEqual(Array.from(C.MAPS.mz.modes), ['challenge','free']);

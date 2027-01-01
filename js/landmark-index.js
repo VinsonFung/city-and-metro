@@ -83,7 +83,7 @@ window.CM.landmarkFiles={
   ],
   "xm": [
     "js/landmarks/xm.js",
-    "3e975d9b9443787b"
+    "90e5a7f7a277cce9"
   ],
   "mz": [
     "js/landmarks/mz.js",

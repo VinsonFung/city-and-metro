@@ -4,7 +4,13 @@ import vm from 'node:vm';
 
 const root = new URL('../', import.meta.url);
 let clockOffset = 0;
+const deliveries = [];
+class TestChannel {
+  port1 = {};
+  port2 = { postMessage: data => deliveries.push(() => this.port1.onmessage({ data })) };
+}
 const sandbox = vm.createContext({
+  MessageChannel: TestChannel,
   console, performance: { now: () => performance.now() + clockOffset },
   atob, btoa, TextEncoder, TextDecoder, setTimeout, clearTimeout,
   navigator: { hardwareConcurrency: 4 }, matchMedia: () => ({ matches: false }),
@@ -18,6 +24,33 @@ for (const [, file] of (await readFile(new URL('index.html', root), 'utf8')).mat
 const C = sandbox.CM;
 C.useMap('tutorial');
 const makeGame = () => C.Game.create({ mode: 'challenge', tutorial: true, seed: 20000101 });
+// One slice lost during a WebView freeze must resume once. Its late message must not
+// run the next slice, even if that slice has already been queued.
+const resumed = makeGame();
+assert.ok(resumed.startJump(1));
+const jump = resumed.jumping;
+let slices = 0;
+jump.gen = (function* () {
+  for (let n = 0; n < 2; n++) {
+    slices++;
+    clockOffset += 1000;
+    yield;
+  }
+  [resumed.clock.y, resumed.clock.m, resumed.clock.d] = jump.target;
+})();
+resumed.stepJump();
+assert.equal(slices,1);
+const delayed = deliveries.shift();
+assert.equal(typeof delayed, 'function');
+await new Promise(resolve => setTimeout(resolve, 550));
+assert.equal(slices,2);
+assert.equal(deliveries.length,1);
+delayed();
+assert.equal(resumed.jumping,jump);
+deliveries.shift()();
+assert.equal(resumed.jumping,null);
+assert.equal(resumed.settlementError,undefined);
+console.log('PASS lost time slice resumes once, late callback cannot steal the next one');
 const clockEnd = 1440 - 0.001;
 const warming = makeGame(), trafficReady = warming.model.trafficReady.bind(warming.model);
 let ready = false, liveSteps = 0;

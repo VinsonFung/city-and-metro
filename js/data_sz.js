@@ -229,7 +229,7 @@
     bridgeYears: {}, bridgeDefaultYear: 2000,
     simRoads: [],
     landmarks: [
-      Object.assign(at(22.5445, 113.9156), { id: 'sz_nantou', name: '南头古城', w: 300, d: 300, year: 1900, kind: 'temple' }),
+      Object.assign(at(22.54626, 113.91601), { id: 'sz_nantou', name: '南头古城', w: 300, d: 300, year: 1900, kind: 'temple' }),
       Object.assign(at(22.5359, 113.9316), { id: 'sz_szu', name: '深圳大学', w: 1200, d: 1100, year: 1983, kind: 'campus' }),
       Object.assign(at(22.5432, 114.1147), { id: 'sz_guomao', name: '国贸大厦', w: 158, d: 77, year: 1985, kind: 'skyscraper', h: 160 }),
       Object.assign(at(22.5611, 114.0877), { id: 'sz_stadium', name: '深圳体育中心', w: 300, d: 260, year: 1985, kind: 'stadium' }),

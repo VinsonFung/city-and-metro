@@ -167,7 +167,7 @@
       Object.assign(at(30.26656, 120.11834), { id: 'hz_zju', name: '浙江大学（玉泉）', w: 900, d: 700, year: 1928, kind: 'campus' }),
       Object.assign(at(30.2437, 120.1826), { id: 'hz_station', name: '杭州站', w: 300, d: 160, year: 1999, kind: 'rail' }),
       // v2.3 位置校正：体育场在黄龙路以西、天目山路与曙光路之间（原坐标偏东约 1 km）
-      Object.assign(at(30.2698, 120.1288), { id: 'hz_huanglong', name: '黄龙体育中心', w: 400, d: 300, year: 2000, kind: 'stadium' }),
+      Object.assign(at(30.26836, 120.12893), { id: 'hz_huanglong', name: '黄龙体育中心', w: 400, d: 300, year: 2000, kind: 'stadium' }),
       Object.assign(at(30.23388, 120.14501), { id: 'hz_leifeng', name: '雷峰塔', w: 70, d: 70, year: 2002, kind: 'pagoda', h: 72 }),
       Object.assign(at(30.30508, 120.07534), { id: 'hz_zjg', name: '浙江大学（紫金港）', w: 1600, d: 1300, year: 2002, kind: 'campus' }),
       Object.assign(at(30.24662, 120.21099), { id: 'hz_opera', name: '杭州大剧院', w: 260, d: 160, year: 2004, kind: 'opera' }),
@@ -203,7 +203,7 @@
       { id: 'hz_leifeng', n: '雷峰塔', t: 'scenic', lm: 'hz_leifeng', w: 0.015 },
       { id: 'hz_liuhe', n: '六和塔', t: 'scenic', lm: 'hz_liuhe', w: 0.006 },
       { id: 'hz_xixi', n: '西溪国家湿地公园', t: 'park', at: ll(30.26730, 120.06326), r: 2, y0: [2005, 5], w: 0.02 },
-      { id: 'hz_songcheng', n: '宋城', t: 'scenic', at: ll(30.17050, 120.09027), w: 0.012 },
+      { id: 'hz_songcheng', n: '宋城', t: 'scenic', at: ll(30.172266, 120.093988), w: 0.012 },
       { id: 'hz_zoo', n: '杭州动物园', t: 'scenic', at: ll(30.21568, 120.13046), w: 0.01 },
       { id: 'hz_gongchen', n: '拱宸桥·大运河', t: 'scenic', at: ll(30.32046, 120.13392), w: 0.008 },
       { id: 'hz_huanglong', n: '黄龙体育中心', t: 'stadium', lm: 'hz_huanglong', w: 0.015 },

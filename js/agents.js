@@ -347,7 +347,7 @@
       let flow=0;
       for(let i=starts[platform];i<starts[platform+1];i++){
         const e=edges[i],kind=net.eType[e];
-        if(board?kind===0:kind===1||kind===6||(kind===4&&net.eLeg[e]<0))flow+=model.edgeLoadAt(e,W);
+        if(kind===7||(board?kind===0:kind===1||kind===6||(kind===4&&net.eLeg[e]<0)))flow+=model.edgeLoadAt(e,W);
       }
       const freq=model.freqAt(r,W,group.rt.loop?dir:null);
       if(!(freq>0&&flow>0))return 0;

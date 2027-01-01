@@ -5,6 +5,49 @@
   const Geo = { ready: false };
   CM.Geo = Geo;
 
+  // 普通图的大型景区已由地形表现。用景区内的陆地标注名称，保留原有需求、站址和入口坐标。
+  const displaySites={
+    fs_sfs:[22.822,113.279],
+    cq_jinyun_f:[29.839678,106.393516],
+    gz_bys:[23.1855,113.2958], // 摩星岭
+    gz_yxpark:[23.1435,113.2635],
+    su_shihu:[31.25005,120.60052],
+    hz_xianghu:[30.15300,120.22550],
+    bj_cyp:[39.9420,116.4800],
+    bj_canalpark:[39.87237,116.73737],
+    wh_expopark:[30.63026,114.21325],
+    sz_central:[22.54528,114.07432],
+    sg_westcoast:[1.29656,103.76305],
+    ld_kew:[51.4787,-0.2956],
+    ld_hamp:[51.5608,-0.1650],
+    'life-sh-q17023898':[31.41035,121.49181],
+    'life-bj-local-bj-park6237':[40.12505,116.80244],
+    'life-sz-q11153009':[22.54205,114.00501],
+    'life-nj-local-nj-park2052':[31.98228,118.67012],
+    'life-cd-local-cd-park3164':[30.84706,103.95946],
+    'life-cq-wk-q18418712':[29.55876,106.62742],
+    'life-cq-local-cq-park3119':[29.79674,106.53781],
+  };
+  // 地理投影随地图切换。只缓存当前投影的标记，不修改设施数据和旧档坐标。
+  const siteMarkers = new WeakMap();
+  const facilityMarker = CM.facilityMarker = function(f) {
+    if (!f || CM.DATA.nativeDesign || !Object.hasOwn(displaySites,f.id)) return null;
+    const proj = CM.GEO.proj;
+    let markers = siteMarkers.get(proj);
+    if (!markers) siteMarkers.set(proj, markers = new Map());
+    let point = markers.get(f.id);
+    if (!point) {
+      const [lat,lon] = displaySites[f.id];
+      point = {x:(lon-proj.lon0)*proj.kx, y:(proj.lat0-lat)*proj.ky};
+      markers.set(f.id,point);
+    }
+    return point;
+  };
+  // 客流点可能因海岸格而移至陆地。定位、分析层圆点与地标模型共用本体位置。
+  CM.facilityPoint = function(f) {
+    return facilityMarker(f) || f.sitePoint || (!CM.DATA.nativeDesign && f.lmK >= 0 && CM.DATA.landmarks[f.lmK]) || f;
+  };
+
   // 增量编码折线 → Float32Array [x0,y0,x1,y1,…]
   // 道路解码复用小型工作区。每条折线只保留精确长度的独立数组，避免持有整幅地图的缓冲区。
   const scratch = new Float32Array(4096);

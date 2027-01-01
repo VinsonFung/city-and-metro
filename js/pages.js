@@ -599,12 +599,24 @@
       el.appendChild(why);
       const noWalkReason = '车站周围没有能走进来的道路（四周是快速路、水面或没有街道的地块），乘客到不了。把车站挪到路边，或在附近另设车站。';
       let shownReason = '';
+      let accessSnapshot, hasAccess;
+      const nearbyAccess=acc=>{
+        if(accessSnapshot!==acc){
+          accessSnapshot=acc;
+          const path=CM.StationFlow?.stationAccess?.(g.city,C.stations[k]);
+          hasAccess=path?.direct||path?.indoor;
+        }
+        return hasAccess;
+      };
       const zeroWhy = function () {
         const acc = g.model.net.acc; if (!acc) return '';
         const routes = C.stationRoutes[k];
         const runs = ['wd', 'we'].some(d => g.model.resultsFor(d).per.some(p => routes.some(r => CM.Model.boardFreq(p, g.model.net, r) > 0)));
         if (!runs) return '本站所有交路均停运。恢复列车班次后才能进出站。';
+        if (!acc.trees?.[k] && acc.accessible?.[k]) return civicText('已接驳设施，当前暂无进出站客流。可检查线路是否通往主要客源地。','Facility connected. Check links to visitor origins if no passengers use this station.');
         if (!acc.accessible?.[k] && acc.feeders?.some(rows=>rows?.some(a=>a.s===k))) return '本站有接驳服务，但目前没有进出站客流。可检查能否方便到达周边乘客常去的地方。';
+        if (acc.accessible && !acc.accessible[k] && nearbyAccess(acc))
+          return civicText('可步行到设施，乘客可能选择了其他更方便的车站。','The facility is reachable. Other stations may be more convenient.');
         if (acc.accessible && !acc.accessible[k]) return noWalkReason;
         let listed = false;
         for (let z = 0; z < acc.zl.length && !listed; z++) { const L = acc.zl[z]; if (L) for (const e of L) if (e.s === k) { listed = true; break; } }
@@ -674,12 +686,10 @@
         b.appendChild(h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'btn sm ghost', onclick: function () { self.tools.startLink(id); } }, ic('link', 14), '修换乘通道')));
         return b;
       }, true));
-      // 车站附近没有可步行道路时（v3.1）单独一栏、默认展开，标题旁注明，免得玩家看不到原因
-      const noWalk = !g.model.net.acc.trees[k];
-      el.appendChild(this.sec(noWalk ? 'st-nowalk' : 'st-cover', '步行覆盖', noWalk ? '附近没有可步行道路' : '', function () { return self.coverBlock(s, k, false); }, noWalk));
       // 附近的重要设施（步行 15 分钟内可达本站的设施，v1.9）
       const mdl = g.model, accF = mdl.net.acc, facNear = [];
-      if (mdl.fn && accF.NZ === mdl.fn.NZ) mdl.fn.list.forEach(function (f, q) { const zl = accF.zl[mdl.Z + q]; const e = zl && zl.find(function (x) { return x.s === k; }); if (e) facNear.push({ f: f, w: e.w }); });
+      if (mdl.fn && accF.NZ === mdl.fn.NZ && accF.facKey === mdl.fn.key) mdl.fn.list.forEach(function (f, q) { const zl = accF.zl[mdl.Z + q]; const e = zl && zl.find(function (x) { return x.s === k; }); if (e) facNear.push({ f: f, w: e.w }); });
+      el.appendChild(this.stationCoverage(s,k,false,facNear));
       if (facNear.length) el.appendChild(this.sec('st-fac', '附近的重要设施', facNear.length + ' 处', function () {
         const b = h('div');
         facNear.sort(function (a, c) { return a.w - c.w; });
@@ -701,8 +711,7 @@
       if (s.portal || !CM.StationStudio) el.appendChild(this.decorBlock(id));
     } else if (official && k !== undefined) {
       el.appendChild(this.callout('warn', 'warn', '尚未接入运营线路：接入线路并确认建设后才提供服务。'));
-      const noWalk = !g.model.net.acc.trees[k];
-      el.appendChild(this.sec(noWalk ? 'st-nowalk' : 'st-cover', '潜在步行覆盖（接入线路后）', noWalk ? '附近没有可步行道路' : '', function () { return self.coverBlock(s, k, true); }, noWalk));
+      el.appendChild(this.stationCoverage(s,k,true));
     } else if (official) {
       el.appendChild(h('div', { class: 'note' }, '客流数据计算中…'));
     } else {
@@ -809,9 +818,27 @@
     return b;
   };
   // 步行覆盖（沿实际道路）；potential：未通车站接入线路后的潜在覆盖
+  UI.prototype.stationCoverage = function (s,k,potential,facNear) {
+    const g=this.g(), acc=g.model.net.acc, t=civicText;
+    const title=potential?'潜在步行覆盖（接入线路后）':'步行覆盖';
+    if(acc.trees[k])return this.sec('st-cover',title,'',()=>this.coverBlock(s,k,potential),false);
+    // 没有公共道路步行树也可能有场地直达客流。正式站以分配结果为准，未通车只展示潜力。
+    const served=facNear?.length || acc.accessible?.[k];
+    const path=served?null:CM.StationFlow?.stationAccess?.(g.city,g.model.net.C?.stations?.[k]||s);
+    const hit=path?.direct||path?.indoor;
+    if(!served&&!hit&&!path?.street)return this.sec('st-nowalk',title,'附近没有可步行道路',()=>this.noWalkBlock(s),true);
+    const summary=served?t('设施接驳','Facility access'):potential?t('可接驳','Potential access'):t('可达','Reachable');
+    return this.sec('st-access',title,summary,()=>{
+      let note;
+      if(served)note=t('本站可服务下方设施，周边街区的居民和岗位暂未纳入步行覆盖。','Passengers can use the facility connection. Neighbourhood homes and jobs are outside street walking coverage.');
+      else if(potential)note=t('通车后可接驳','After opening, access to ')+(hit?.name||t('附近街道','nearby streets'))+t('。','.');
+      else note=t('附近有可用入口，本站暂未分配到设施客流。可检查其他车站和线路服务。','An entrance is nearby. Check competing stations and service if no trips use this station.');
+      return h('div',{class:'note',style:{overflowWrap:'anywhere'}},note);
+    },true);
+  };
   UI.prototype.coverBlock = function (s, k, potential) {
     const g = this.g(), acc = g.model.net.acc, tree = acc.trees[k];
-    if (!tree) return this.noWalkBlock(s);
+    if (!tree) return acc.accessible?.[k] ? h('div',{class:'note'},civicText('可经设施进出站','Access via a facility')) : this.noWalkBlock(s);
     const vm = new Map(); for (let q = 0; q < tree.verts.length; q++) vm.set(tree.verts[q], tree.dist[q]);
     const city = g.city, VW = city.VW, ci = Math.floor(s.x), cj = Math.floor(s.y);
     const sums = [0, 0, 0], jobs = [0, 0, 0];
@@ -1677,7 +1704,7 @@
   // 入口选择只在详情面板内生效，选址不改变场地模型或存档。
   UI.prototype.locateFacility = function(f,entry,build=false){
     // 搜索看原地点，选门看门址，建站对准可建位置。与面板、地图使用同一批入口。
-    const g=this.g(),model=g.model,point=!build&&entry==null&&CM.facilityMarker(f);
+    const g=this.g(),model=g.model,point=!build&&entry==null&&!f.ext&&CM.facilityPoint(f);
     const k=model.facIndex(f.id),points=point?null:model.fn?.entriesBySite?.[k];
     const index=entry==null?0:typeof entry==='number'?entry:CM.Fac.entryIndex(points,entry);
     const door=points?.[index];
@@ -1705,9 +1732,9 @@
       this.locatePoint(f.x,f.y,f.name,Math.max(.8,f.r),3);return;
     }
     this.R.setHighlight({kind:'circle',x:target.x,y:target.y,r:.52,sitePoint:marker,facilityId:f.id,gate:point?-1:index,entrance:door,dur:build?15:9});
-    // 竖屏给底部详情留出空间。建站模式直接对准已有的准星，不代替玩家落站。
+    // 竖屏给底部详情留出空间。建站模式直接对准画面中心，不代替玩家落站。
     const R=this.R,m=this.mapShell,v=this.mapViewport(),b=this.right?.getBoundingClientRect();
-    const aiming=build&&m?.aim&&!m.aim.hidden;
+    const aiming=build&&m?.centerPlace;
     if(!build&&b&&b.left<R.w*.3){
       const top=Math.min(b.top,R.h-b.height-Math.max(0,R.h-v.y1));
       if(top>v.y0+64)v.y1=Math.min(v.y1,top-6);
@@ -1915,7 +1942,7 @@
       return h('div', { class: 'note' }, D.fictional ? '虚构城市的设施：位置、年份与规模均为游戏设定。' : '位置与年份为史实参考，规模为估算，到访量为模拟结果。');
     }));
     el.appendChild(h('div', { class: 'row', style: { marginTop: '8px' } },
-      h('button', { class: 'btn sm ghost', onclick: function () { self.locateFacility(f,CM.facilityMarker(f)?undefined:points?.[selected]); } }, '定位'),
+      h('button', { class: 'btn sm ghost', onclick: function () { self.locateFacility(f); } }, '定位'),
       active ? h('button', { class: 'btn sm ghost', onclick: function () { self.openPage('zone', model.fn.hostZ[model.Z + k]); } }, '所在片区') : null));
     return { title: f.name, el: el };
   };
@@ -3103,7 +3130,7 @@
     { id: 'start', icon: 'route', title: '第一条线怎么修', steps: [
       '先拖动或缩放地图，找一片住宅和一处就业中心。',
       '打开「地铁服务缺口」。颜色越深，出发量越大。对照覆盖范围选择站位。',
-      '点「建站」在住宅附近放站。手机可移动准星，点「在此建站」。',
+      '点「建站」在住宅附近放站。手机长按地图可预览站名。',
       '用「绘线」点起点站，再点空地或车站，接到就业中心后点「完成」。',
       '查看草案造价和效果预测，解决红色冲突，再确认建设。',
       '点 ▶ 启动时间。先看实际客流，再考虑延长或换乘。'],

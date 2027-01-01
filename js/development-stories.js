@@ -64,7 +64,7 @@
     ],
     sh: [
       chapter(1990, 'homes', 'huangpu jingan xuhui changning', 10, '里弄里的第一班车', '浦西的居民每天穿过横街窄巷。让更多人能从家门口步行乘车。', 'First trains in the lanes', 'Bring more Puxi homes within a short walk of a station.'),
-      chapter(1993, 'link', 'huangpu+hongkou+xuhui+yangpu lujiazui+pdriver+jinqiao', 2, '浦东的天际线', '陆家嘴、沿江厂区和金桥吸引新的工作机会。浦江两岸需要一条通勤通道。', 'Pudong’s new skyline', 'New jobs are drawing workers across the Huangpu. Give commuters a rail crossing.'),
+      chapter(1993, 'link', 'huangpu+hongkou+xuhui+yangpu lujiazui+pdriver+jinqiao', 2, '浦东的天际线', '陆家嘴和沿江厂区吸引新的工作机会。浦江两岸需要一条通勤通道。', 'Pudong’s new skyline', 'New jobs are drawing workers across the Huangpu. Give commuters a rail crossing.'),
       addition(2000, 'homes', 'dachang xinzhuang beicai', 11, '外环边的新家', '从里弄搬到大场、莘庄或北蔡后，街坊们每天上班要早起一截。让新家也能步行到站。', 'Homes by the Outer Ring', 'Families moving from the lanes to Dachang, Xinzhuang and Beicai face earlier starts. Give them a short walk to the train.'),
       chapter(2013, 'frontier', '', 1, '市界另一边', '嘉定、青浦与苏州方向的往来增多，地铁可以从你选择的市界位置接出去。', 'Across the city line', 'Extend rail towards Suzhou at a point of your choice along the shared boundary.'),
       event(2010, 10, 'sh_expo2010', '浦江世博', '沿江的旧厂房已经让位于世博园。闭幕月，看看有多少游客愿意乘地铁来。', 'Expo on the Huangpu', 'The old industrial waterfront has become an Expo site. See how many visitors arrive by rail in its closing month.'),
@@ -246,7 +246,7 @@
     for (const k of r.cells) {
       const x = k % c.W + .5, y = Math.floor(k / c.W) + .5;
       const d = (x - r.x) ** 2 + (y - r.y) ** 2;
-      if (d >= distance || !CM.Metro.checkSite(c, x, y, 'underground').ok) continue;
+      if (d >= distance || !t.goalPointOpen(c,{x,y}) || !CM.Metro.checkSite(c, x, y, 'underground').ok) continue;
       if (c.walk?.access && !c.walk.access(x, y).length) continue;
       best = { x, y, name: brief(r.name) };
       distance = d;
@@ -272,7 +272,7 @@
         for (let j = Math.floor(y) - 3; j <= y + 3; j++) for (let k = Math.floor(x) - 3; k <= x + 3; k++) {
           const sx = k + .5, sy = j + .5;
           const k0 = city.cellAt(sx, sy);
-          if (k0 < 0 || city.regions[city.region[k0]].passOnly || city.cellLocked(k0)) continue;
+          if (k0 < 0 || !t.goalPointOpen(city,{x:sx,y:sy})) continue;
           if ((sx - x) ** 2 + (sy - y) ** 2 <= 9 && CM.Metro.checkSite(city, sx, sy, 'underground').ok)
             return { x:sx, y:sy, name:'市界任意可接驳处' };
         }
@@ -297,12 +297,11 @@
     if (metric === 'visit' || metric === 'event') {
       const f = targetOf(s.area);
       if (!f || (f.close != null && g.year() >= f.close)) return null;
-      if (!s.deadline && t.facState(f,g) !== 'on') return null;
       if (s.deadline && (month(s.deadline) < Math.round(f.open * 12) ||
           (f.close != null && month(s.deadline) >= Math.round(f.close * 12)))) return null;
-      if (!t.facServable(g.city, f, g.model.fn)) return null;
+      const gate = t.goalAccess(g, f);
+      if (!gate) return null;
       card.fac = f.id;
-      const gate=CM.Fac.accessPoint?.(f,g.city)||f;
       card.points.push({x:gate.x,y:gate.y,name:f.name});
       card.basis = 'avg';
       if (s.deadline) {
@@ -317,15 +316,15 @@
     }
     const snap = CM.Development.snapshot(g);
     const byId = snap.byId || new Map(snap.rows.filter(Boolean).map(r => [r.id, r]));
-    const groups = s.area.split(' ').map(str => str.split('+'));
-    const candidates = groups.map(group => group.flatMap(key => {
+    const candidates = s.area.split(' ').map(str => str.split('+').flatMap(key => {
       const r = byId.get(key);
       if (!r || !(metric === 'homes' || metric === 'share' ? r.pop : metric === 'jobs' ? r.jobs : r.pop + r.jobs)) return [];
       const p = pointIn(g, r);
       return p ? [{ key, p }] : [];
     }));
     if (metric === 'hubs' ? candidates.filter(v => v.length).length < target : candidates.some(v => !v.length)) return null;
-    // 区域组保持完整。日后开放的可选片区也能连通，无须为新站重开任务。
+    // 提示、地图标记和结算使用同一批可用片区，解锁时再补入备选。
+    const groups = candidates.filter(v => v.length).map(v => v.map(o => o.key));
     card.groups = groups;
     card.regions = groups.flat();
     card.points = candidates.flat().map(o => o.p);
@@ -351,8 +350,25 @@
     return card;
   }
 
+  // 重建地图相关字段，保留原卡的接取时间、目标值与奖励。
+  function refresh(g, card) {
+    const s = activeBook(g).find(item => chapterId(g, item) === card.id);
+    if (!s) return card.points?.every(p => t.goalPointOpen(g.city, p)) ?? true;
+    if (g.clock.y < s.from) return false;
+    const current = makeCard(g, {...s, target:card.target ?? s.target}, card.id);
+    if (!current) return false;
+    card.points = current.points;
+    card.goal = current.goal;
+    card.desc = current.desc;
+    if (current.groups) {
+      card.groups = current.groups;
+      card.regions = current.regions;
+    }
+    return true;
+  }
+
   function list(g, state = {}) {
-    const history = new Set();
+    const history = new Set((state.deferred || []).map(item => item.id));
     for (const item of state.history || []) if (item.kind === 'story' || !item.kind) history.add(item.id);
     const issued = new Map((state.stories || []).map(x => [x.id,x]));
     const result = [];
@@ -486,5 +502,5 @@
     const rows = current.map(t => visible.find(x => x.id === t.id)).filter(Boolean);
     return rows.concat(past.reverse()).slice(0, 3);
   }
-  CM.DevelopmentStories = { list, evaluate, due, yearOf, forEra };
+  CM.DevelopmentStories = { refresh, list, evaluate, due, yearOf, forEra };
 })(window.CM);

@@ -664,7 +664,7 @@
   CM.mapDisplayName = id => MAPS[CM.mapIdOf(id)]?.name || id;
   // ---------------- 地理数据按需载入（v2.7.1 内存） ----------------
   // 主菜单与选城只使用轻量索引和预制图。进入游戏时将几何补回原对象，保留已修正的地名与投影。
-  const GEO_HEAVY = ['water', 'roads', 'streets', 'rail', 'parks', 'reserves', 'woods', 'admin'], geoLoads = {}, geoHold = {};
+  const GEO_HEAVY = ['water', 'roads', 'streets', 'initialBlocks', 'rail', 'parks', 'reserves', 'woods', 'admin'], geoLoads = {}, geoHold = {};
   const GEO_LOAD_TIMEOUT = 60000;
   const isHttp = typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
   let geoRetrySerial = 0;

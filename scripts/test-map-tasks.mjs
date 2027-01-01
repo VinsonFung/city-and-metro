@@ -181,26 +181,29 @@ for (const id of requested.length ? requested : Object.keys(C.MAPS)) {
   const g = { city, tasks, mapId: id, clock: { y: year, m: 1, d: 1 }, ym() { return U.ymIndex(this.clock.y, this.clock.m); },
     econ: new C.Economy('challenge', year, 1), model: { net: null, trafficReady: () => true },
     compiled: { stations: [], serviced: [], routes: [] } };
-  const local = T.cityMissions(g);
-  if (id === 'tutorial') { assert.equal(local.length, 0); continue; }
+  if(id==='tutorial')continue;
   cities++;
-  assert.equal(local.length, 2, id);
-  assert.equal(new Set(local.map(t => t.cityId)).size, 2);
-  for (const t of local) {
-    assert.ok(C.I18N_EN[t.title] && C.I18N_EN[t.desc], id + ' missing translation');
-    const oldLinks = [...D.histTasks, ...(D.dynTasks || []), ...C.Eras.goals()].filter(o => o.anchors?.length === 2);
-    assert.ok(!oldLinks.some(o => T.sameAnchors(t.anchors, o.anchors) === 2), id + ' duplicate mission');
-  }
-  for (const t of local) {
-    assert.ok(T.anchorsOpenBy(g, t.anchors, g.ym()), id + ': ' + t.title);
-    assert.equal(tasks.evaluate(t, g).ok, false, id);
-    if (t.type === 'connect') checkLink(g, t.anchors, null, id + ' ' + t.title);
-    else assert.ok(t.type === 'hub' && t.lines === 2 && site(city, t.anchors[0]));
-    projects++;
-  }
+  g.year=()=>g.clock.y+(g.clock.m-1)/12;
+  g.model.facIndex=id=>C.Fac.list(g.city).findIndex(f=>f.id===id && C.Fac.active(f,g.year(),g.city));
+  const local=C.DevelopmentStories.list(g);
+  const checkStories=cards=>{
+    assert.equal(new Set(cards.map(t=>t.id)).size,cards.length,id+' duplicate city story');
+    for(const card of cards){
+      assert.ok(card.title && card.desc && card.goal && card.from<=g.clock.y,id+' / '+card.id);
+      if(card.deadline)assert.ok(g.ym()<=U.ymIndex(...card.deadline));
+      for(const p of card.points)assert.ok(T.goalPointOpen(g.city,p),id+' / '+card.id+' / '+p.name);
+      if(card.fac)assert.ok(T.goalAccess(g,C.Fac.taskTarget(card.fac)),id+' / '+card.id);
+      projects++;
+    }
+  };
+  checkStories(local);
   // The game postpones locked destinations. Check each radius individually on the developed map.
   const mature = new C.City(); mature.generate(year * 10000 + 101, 2045);
   g.city = mature;
+  const opening=g.clock.y;
+  g.clock.y=2045;
+  checkStories(C.DevelopmentStories.list(g));
+  g.clock.y=opening;
   if (id === 'xm') {
     // 在站址和生活设施同时可用的年份验证命名，防止附近学校覆盖站点本身。
     const empty = M.empty(), BN = C.BgNet;

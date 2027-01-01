@@ -2,7 +2,7 @@
 // 全局参数。PRD 中标注"待确认"的数值在此给出可调整的默认值（DEFAULT），评审确认后只需修改本文件。
 (function (CM) {
   CM.CFG = {
-    GAME_VERSION: '3.8.0',
+    GAME_VERSION: '3.8.1',
     TRAFFIC_MODEL: 11,    // 设施分级、接驳、分人群选择与新站培育。仅用于存档迁移。
     RULES_REVISION: 33,    // 交通升级后保护经营及在途目标。
     SAVE_FORMAT: 'city-metro-save',

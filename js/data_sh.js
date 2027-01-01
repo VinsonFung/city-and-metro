@@ -244,7 +244,7 @@
       Object.assign(atW(31.2517, 121.4532), { id: 'sh_station', name: '上海站', w: 300, d: 120, year: 1987, kind: 'rail' }),
       Object.assign(atW(31.2981, 121.4979), { id: 'sh_fudan', name: '复旦大学', w: 900, d: 700, year: 1905, kind: 'campus' }),
       Object.assign(atW(31.2847, 121.4974), { id: 'sh_tongji', name: '同济大学', w: 900, d: 800, year: 1952, kind: 'campus' }),
-      Object.assign(at(31.2005, 121.4370), { id: 'sh_sjtu', name: '上海交通大学（徐汇）', w: 600, d: 500, year: 1896, kind: 'campus', style: 'palace' }),
+      Object.assign(atW(31.20088, 121.42798), { id: 'sh_sjtu', name: '上海交通大学（徐汇）', w: 600, d: 500, year: 1896, kind: 'campus', style: 'palace' }),
       Object.assign(atW(31.22895, 121.40245), { id: 'sh_ecnu', name: '华东师范大学', w: 800, d: 600, year: 1951, kind: 'campus' }),
       Object.assign(atW(31.2415, 121.4968), { id: 'sh_pearl', name: '东方明珠广播电视塔', w: 100, d: 100, year: 1994, kind: 'tvtower', style: 'pearl', h: 468 }),
       Object.assign(atW(31.2302, 121.4710), { id: 'sh_museum', name: '上海博物馆', w: 120, d: 120, year: 1996, kind: 'museum', style: 'ding' }),
@@ -476,7 +476,7 @@
         oldLandmarkIds: ['sh_bund', 'sh_park', 'sh_expoctr', 'sh_yuyuan', 'sh_jingan', 'sh_jade', 'sh_longhua', 'sh_xjh', 'sh_station', 'sh_fudan', 'sh_tongji', 'sh_sjtu', 'sh_ecnu', 'sh_pearl', 'sh_museum', 'sh_stadium', 'sh_gt', 'sh_jinmao', 'sh_hongkou', 'sh_sniec', 'sh_south', 'sh_swfc', 'sh_hqstation', 'sh_cnpav', 'sh_tower', 'sh_disney', 'sh_sheshan'] }], scenario: 'sh-1990',
     region: '中国内地', tagline: '浦江两岸，从零开始的超大网络', difficulty: 3, tags: ['无地铁开局', '越江', '超大城市'],
     intro: '1990 年的上海，七百多万人挤在黄浦江西岸，公交车厢里人贴着人；对岸的浦东还是农田与码头，江上一座桥也没有。4 月，浦东开发开放的消息传来。你要从第一条南北线开始，跨过黄浦江，跟上一座超大城市三十年的扩张。',
-    features: [['bridge', '高速磁悬浮', '2000 年起可在绘线中选择磁悬浮。使用高架专用导轨，长站距和缓弯更利于提速。'], ['bridge', '沪苏同城', '2013 年起可沿市界自选位置连接苏州，承接跨城通勤。'], ['building', '陆家嘴天际线', '东方明珠、金茂、环球金融中心与上海中心按年份出现']],
+    features: [['bridge', '高速磁悬浮', '2000 年起可建高速磁悬浮。默认高架，可在机场外转入地下，直达航站楼。'], ['bridge', '沪苏同城', '2013 年起可沿市界自选位置连接苏州，承接跨城通勤。'], ['building', '陆家嘴天际线', '东方明珠、金茂、环球金融中心与上海中心按年份出现']],
     highlights: [[1990, '浦东开发开放'], [1991, '南浦大桥通车'], [1994, '东方明珠落成'], [2010, '虹桥枢纽启用、世博会开幕'], [2015, '上海中心大厦落成']],
     geo: G, data: data,
     econ: { devOffset: 2, money: 1 },   // 出行选择参数：上海 1990 年约对应广州样本 1992 年的发展阶段
@@ -484,8 +484,8 @@
     cfg: {
       systems: { list: ['metro', 'maglev'], def: 'metro',
         metro: { name: '地铁', short: '地铁', tip: '高运量骨干线路，可建地下、地面和高架。' },
-        maglev: { name: '高速磁悬浮', short: '磁悬浮', tip: '2000 年起可建高架专用导轨。站距长、弯道缓才能发挥速度优势，最高 430 km/h。',
-          from: 2000, carLength: 25, types: ['elevated'], carsBySize: { S: 3, M: 5, L: 6, XL: 6 }, carCap: 110, dwell: 40, maxKmh: 430, defaultKmh: 300, track: { elevated: 1.55 }, station: { elevated: 1.45 }, stationOps: 1.4, minRK: 3,
+        maglev: { name: '高速磁悬浮', short: '磁悬浮', tip: '2000 年起可建高架或地下专用导轨。进机场前切换到地下。长站距、缓弯利于提速，最高 430 km/h。',
+          from: 2000, carLength: 25, types: ['elevated', 'underground'], carsBySize: { S: 3, M: 5, L: 6, XL: 6 }, carCap: 110, dwell: 40, maxKmh: 430, defaultKmh: 300, track: { elevated: 1.55, underground: 1.45 }, station: { elevated: 1.45, underground: 1.35 }, stationOps: 1.4, minRK: 3,
           speedGrades: [{ kmh: 160, ops: 1.32, track: 0 }, { kmh: 240, ops: 1.55, track: .14 }, { kmh: 300, ops: 1.78, track: .26 }, { kmh: 430, ops: 2.25, track: .48 }] } },
       W: 384, H: 300, ZONE: 6, START: { y: 1990, m: 1, d: 1, minute: 360 },   // v4.0 第 5 版：交通小区 6 格（1.5 km）
       // v3.5 再向西扩大到嘉定老城、安亭、青浦新城，向南扩大到松江新城、闵行南部、浦江与惠南：在第 3 版曲线上再按新增范围的份额（1990 年约 13%，2000 年约 12%，2020 年约 16%）抬高，岗位比例同样换算。

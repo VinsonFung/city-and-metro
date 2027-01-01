@@ -935,7 +935,7 @@
       if(reason)return String.fromCharCode(65+i)+' 口'+reason;
     }
     if(plan.platforms.length && city.walk && CM.StationFlow?.seedDoors &&
-       !(doors||CM.StationFlow.seedDoors(city,st,plan)).some(door=>door.connected)&&!CM.HubLinks.active(city,st,plan).length)return '请将至少一个出入口移到可步行的道路附近';
+       !(doors||CM.StationFlow.seedDoors(city,st,plan)).some(door=>door.connected)&&!CM.HubLinks.active(city,st,plan).length)return tr('请将至少一个出入口移到步行道路或已开放的设施入口附近','Move an exit near a walkable road or an open facility entrance');
     for(const p of plan.platforms)if(p.x||p.y){
       const reason=issue(p,false);
       if(reason)return '站台'+reason;
@@ -1417,7 +1417,7 @@
     const disconnected=doors?.filter(d=>!d.connected);
     const indoorOnly=p.hubs?.length&&doors?.length&&disconnected?.length===doors.length;
     const access=indoorOnly?tr('仅经枢纽通行，地面站口尚未接入道路','Hub access only. No street exits are connected.'):
-      disconnected?.length?disconnected.map(d=>d.name).join('、')+' 口未连接步行道路，建议调整位置':'';
+      disconnected?.length?disconnected.map(d=>d.name).join('、')+tr(' 口未接入道路或设施，建议调整位置',' · No road or facility access'):'';
     return result({placement,repairable:!!(access&&!indoorOnly||placement)},[placement?.error,access].filter(Boolean).join(' · '));
   };
   const stationFields=['size','type','pl','pf','ax','axAuto','lv','pd','po','xp','design','finish','decor','renov'];

@@ -21,13 +21,13 @@
     const stamp = [g.ym(),c.version,c.terrainVer,c.lockVer,+!!c.unlockAll].join('/');
     const cached = areaCache.get(c);
     if (cached && cached.stamp === stamp && cached.mask === mask) return cached;
-    const rows = c.regions.map((r,i) => !r.empty && !r.scenic && !r.passOnly && r.id != null &&
+    const rows = c.regions.map((r,i) => !r.empty && !r.scenic && !r.passOnly && r.id != null && T.goalRegionOpen(c,i) &&
       {i,id:String(r.id),name:r.name || String(r.id),pop:0,jobs:0,cells:[],x:0,y:0});
     for (let k=0; k<c.N; k++) {
       const r=rows[c.region[k]];
       if (!r || mask[k] || c.landFrac[k]<.5) continue;
       const n=c.pop[k]+c.jobs[k];
-      if (!(n>0)) continue;
+      if (!(n>0) || c.waterAt(k%c.W+.5, Math.floor(k/c.W)+.5)>60000) continue;
       r.cells.push(k); r.pop+=c.pop[k]; r.jobs+=c.jobs[k];
       r.x+=(k%c.W+.5)*n; r.y+=(Math.floor(k/c.W)+.5)*n;
     }
@@ -38,8 +38,9 @@
       const x=r.x/(r.pop+r.jobs), y=r.y/(r.pop+r.jobs);
       for (const k of r.cells) {
         const a=k%c.W+.5,b=Math.floor(k/c.W)+.5,d=(x-a)**2+(y-b)**2;
-        if(d<dist){r.x=a;r.y=b;dist=d;}
+        if(d<dist && !c.waterAt(a,b)){r.x=a;r.y=b;dist=d;}
       }
+      if(!Number.isFinite(dist)){rows[r.i]=false;continue;}
       areas.push({id:r.id,name:r.name,x:r.x,y:r.y});
     }
     const data = {stamp,mask,rows,areas};
@@ -93,7 +94,7 @@
       if (partial ? partial.covered[k] : acc.cellWalk[k]<=limit) { r.homes+=c.pop[k]; r.work+=c.jobs[k]; }
     }
     C.stations.forEach((s,i)=>{
-      if (!comp.serviced[i]) return;
+      if (!comp.serviced[i] || !T.goalPointOpen(c,s)) return;
       const a=rows[c.region[c.cellAt(s.x,s.y)]];
       if(a) a.sites.push(i);
     });
@@ -145,10 +146,13 @@
       (f.close==null || f.close>g.year()+2) &&
       (!ids.length || ids.includes(String(g.city.regionAt(f.x,f.y)?.id))) &&
       !g.city.cellLocked(g.city.cellAt(f.x,f.y)));
-    return hubs.map(f=>({f,stat:T.facShareOf(m,f,'avg')}))
+    const ranked=hubs.map(f=>({f,stat:T.facShareOf(m,f,'avg')}))
       .filter(a=>a.stat?.vol>0 && a.stat.share<.8)
-      .sort((a,b)=>b.stat.vol*(1-b.stat.share)-a.stat.vol*(1-a.stat.share))
-      .find(a=>T.facServable(g.city,a.f,m.fn));
+      .sort((a,b)=>b.stat.vol*(1-b.stat.share)-a.stat.vol*(1-a.stat.share));
+    for(const a of ranked){
+      const gate=T.goalAccess(g,a.f);
+      if(gate)return {...a,gate};
+    }
   }
   function reward(g,t) {
     if (g.econ.mode!=='challenge') return 0;
@@ -205,7 +209,7 @@
     if (ready(g)) {
       const hub=facilities(g,ids,s);
       if(hub) add('hub','综合枢纽',hub.f.name+'到发客流的地铁占比',hub.stat.share*100,3,'%',85,
-        {points:[point(hub.f)],type:'facShare',hub:hub.f.id,basis:'avg',fare0:T.fareLevel(g.econ.fare)});
+        {points:[point({...hub.gate,name:hub.f.name})],type:'facShare',hub:hub.f.id,basis:'avg',fare0:T.fareLevel(g.econ.fare)});
       if(!ids.length) {
         const d=g.model.daily, wd=g.model.dailyWk;
         if (d?.trips>0) add('green','绿色出行','全市地铁出行分担率',d.metroShare*100,d.metroShare < .05 ? .5 : 1,'%',75,{basis:'avg'});
@@ -235,7 +239,11 @@
     }
     else if(t.metric==='hub') {
       const f=g.model.fn.list.find(f=>f.id===t.hub);
-      if(!f || !T.facServable(g.city,f,g.model.fn))return invalid;
+      if(!f){
+        const hub=CM.Fac.taskTarget(t.hub);
+        if(!hub || hub.close!=null && g.year()>=hub.close)return invalid;
+      }
+      if(!T.goalAccess(g,f))return {...wait,detail:'等待枢纽和周边用地开放'};
       const stat=T.facShareOf(g.model,f,t.basis);
       if(!stat?.vol)return wait;
       v=stat.share*100;
@@ -338,7 +346,49 @@
     g.econ.mods=g.econ.mods.filter(m=>!/^(任务|可选挑战)未完成[：:]/.test(m.reason||''));
     return s;
   }
+  // 只在读档、地形或开放状态变化时检查已发目标。候补目标按月复查，不进入结算队列。
+  const availability = new WeakMap();
+  function reconcile(g,s) {
+    if(!s.stories.length && !s.needs.length && !s.deferred?.length)return;
+    const c=g.city, stamp=[c.lockVer,c.terrainVer,+!!c.unlockAll].join('/');
+    const changed=availability.get(s)!==stamp;
+    if(!changed && !s.deferred?.length)return;
+    const now=g.ym(), pending=[];
+    const available=card=>{
+      if(card.source) return T.anchorsOpenBy(g,card.source.anchors,now) && T.areaReady(g,card.source,now) &&
+        !card.points?.some(p=>!T.goalPointOpen(c,p));
+      if(card.kind==='story')return CM.DevelopmentStories.refresh(g,card);
+      if(card.fac){
+        const gate=T.goalAccess(g,CM.Fac.taskTarget(card.fac));
+        if(!gate)return false;
+        card.points=[{x:gate.x,y:gate.y,name:card.points?.[0]?.name}];
+        return true;
+      }
+      return !card.points?.some(p=>!T.goalPointOpen(c,p));
+    };
+    if(changed){
+      availability.set(s,stamp);
+      const keep=card=>{
+        if((card.deadline && now>U.ymIndex(...card.deadline)) || available(card))return true;
+        if(card.kind==='story'||card.source)pending.push(card);
+        else s.nextNeed=0;
+        s.tracked=s.tracked.filter(id=>id!==card.id);
+        return false;
+      };
+      s.stories=s.stories.filter(keep);
+      s.needs=s.needs.filter(keep);
+    }
+    for(const card of s.deferred||[]){
+      if(card.deadline && now>U.ymIndex(...card.deadline))continue;
+      if(!available(card)){pending.push(card);continue;}
+      (card.kind==='story'?s.stories:s.needs).push(card);
+    }
+    if(pending.length)s.deferred=pending;
+    else delete s.deferred;
+    hudCache.delete(g);
+  }
   function populate(g,s) {
+    reconcile(g,s);
     const now=g.ym();
     for(const t of CM.DevelopmentStories?.list(g,s)||[]) {
       if(s.stories.some(x=>x.id===t.id))continue;
@@ -351,7 +401,7 @@
       const sp=it.taskSpec;
       const end=U.ymIndex(...sp.deadline);
       if(now>end || (now===end && sp.type==='connect')){CM.SimPlan.taskSkipped(g,it);continue;}
-      if(!T.anchorsOpenBy(g,sp.anchors,now))continue;
+      if(!T.anchorsOpenBy(g,sp.anchors,now) || !T.areaReady(g,sp,now))continue;
       const t={...sp,id:'project-'+it.id,kind:'dyn',status:'active',issuedAt:date(g),fare0:T.fareLevel(g.econ.fare)};
       t.points=t.anchors;
       t.reward=reward(g,t);
@@ -598,6 +648,20 @@
     for(const k of ['needs','stories','history','tracked'])if(!Array.isArray(s[k]))s[k]=[];
     for(const k of ['stages','best','ignored'])if(!s[k]||typeof s[k]!=='object'||Array.isArray(s[k]))s[k]={};
     migrateTraffic(g,s,upgrade);
+    availability.delete(s);
+    if(Array.isArray(s.deferred)){
+      const seen=new Set([...cards(s),...s.history].map(t=>t.id));
+      s.deferred=s.deferred.filter(t=>{
+        if(!t?.id || seen.has(t.id))return false;
+        seen.add(t.id);
+        return true;
+      });
+    }else delete s.deferred;
+    if(g.tasks.offers?.length)g.tasks.offers=g.tasks.offers.filter(o=>{
+      if(!o.scenario || (T.anchorsOpenBy(g,o.anchors,g.ym()) && T.areaReady(g,o,g.ym())))return true;
+      if(g.tasks.issued)delete g.tasks.issued['sc:'+o.scenario];
+      return false;
+    });
     // 迁移只建立建议，加载流程不入账。失效的追踪项不占用名额。
     together(g,()=>populate(g,s));
     const ids=new Set(cards(s).map(t=>t.id));

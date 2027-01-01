@@ -27,7 +27,7 @@
   function land(city,c){
     const r=city.regions[city.region[c]],T=CM.LU,L=city.lu[c]===T.RURAL?city.plan[c]:city.lu[c];
     return !!(r && !r.passOnly&&!r.lockNote&&!r.scenic&&!r.park&&!r.hub&&city.regionOpen[city.region[c]]
-      && !(r.empty&&r.open==null)&&!city.cellLocked(c)&&!city.protectedId?.[c]
+      && !(r.empty&&r.open==null)&&!(r.growK?.[0]===0 && (r.growK[1]??0)===0)&&!city.cellLocked(c)&&!city.protectedId?.[c]
       && L!==T.WATER&&L!==T.PARK&&L!==T.HILL&&L!==T.AIRPORT&&L!==T.LANDMARK
       && city.landFrac[c]>=.5 && city.landFrac[c]*(1-city.taken[c])>.2);
   }

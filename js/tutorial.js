@@ -291,7 +291,7 @@
     if(marked.closest('.mc-content,.mc-rail,.vx-rail,#layerPanel,.mc-tabs,.mc-table,.vx-tl'))marked.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
   }
   const visible=b=>!!b&&b.isConnected&&b.getClientRects().length&&!b.closest('.hidden,[hidden]');
-  const isAim=()=>ui.tools.tool==='station'&&ui.mapShell?.aim&&!ui.mapShell.aim.hidden;
+  const isAim=()=>ui.tools.tool==='station'&&ui.mapShell?.centerPlace;
   const idle=()=>!ui.tools.ptr&&!ui.tools.drag&&!ui.tools.platDrag&&!g.draft?.liveSnap&&!ui.tools.touches?.size;
   function position(){
     if(!el||el.hidden||idx<0)return;
@@ -304,7 +304,7 @@
     const portrait=innerHeight>=innerWidth&&document.documentElement.classList.contains('map-compact');
     const dx=portrait?v.left+59:visible(ui.dock)?ui.dock.getBoundingClientRect().right+6:v.left+8;
     const x=(wide||dx<v.left+88)?dx:v.left+6;
-    // 短横屏的建站准星固定在屏幕中轴，保留整圈手指操作空间。
+    // 短横屏给画面中心的建站位置留出操作空间。
     const aimLimit=isAim()&&ui.mapShell.y<lo+118?ui.mapShell.x-x-28:Infinity;
     const short=small()&&innerWidth>innerHeight&&innerHeight<470;
     const width=Math.min(mini?155:small()?(wide?250:short?232:326):330,side-x-7,Math.max(167,aimLimit));
@@ -534,8 +534,8 @@
         const w=T.world(ui.mapShell.x,ui.mapShell.y,T.buildH()),check=T.siteCheck(w);
         if(!ctx.aimed&&!ui.R.cam.fly&&idle()){ctx.aimed=true;frame(next,34,true);}
         if(!check.ok)return act(check.msg+t('，点定位换到岸边',' · locate a safe site'),null,locate);
-        if(!south(w)&&!ui.R.cam.fly)return act(t('准星还没到南岸，点定位','Move the crosshair to South Bank'),null,locate);
-        return act(t('准星对准南岸，点「在此建站」','Aim at South Bank and tap Place here'),ui.mapShell.place,()=>plan('station'));
+        if(!south(w)&&!ui.R.cam.fly)return act(t('南岸不在画面中心，点定位','Center the map on South Bank'),null,locate);
+        return act(t('点「中心建站」在南岸建站','Tap Build at center on South Bank'),ui.mapShell.place,()=>plan('station'));
       }
       return act(t('点南岸光圈，在住宅附近建站','Click the South Bank marker'),null,()=>plan('station'));
     }
@@ -1161,7 +1161,7 @@
     const s=active(),a=ctx.task;
     const how=h('div',{class:'qw-list'},h('div',{class:'qw-call'},ic(s.icon),h('b',null,review?s.title():a.text)),
       h('p',null,s.note()));
-    if(idx===2||idx===3)how.append(h('p',null,small()?t('拖地图移动准星。绘线时直接点车站或空地，画错可点撤销。','Move the map under the crosshair. When drawing, tap a stop or open land. Undo mistakes.'):
+    if(idx===2||idx===3)how.append(h('p',null,small()?t('长按地图预览站名。绘线时直接点车站或空地，画错可点撤销。','Hold to preview a station name. When drawing, tap a stop or open land. Undo mistakes.'):
       t('点击放站，按住拖动可调朝向。右键结束绘线，撤销可退回上次修改。','Click to place a stop or drag for orientation. Right-click to finish. Undo reverses the last edit.')));
     if(idx===4||idx===5)how.append(h('p',null,t('施工前可查看草案预测。实际分担率和通勤时间要等交通数据更新。','Inspect the forecast before building. Actual numbers appear when traffic updates.')));
     if(controller)how.append(h('p',null,t('左摇杆移动，扳机缩放。A 演示或继续，X 定位，Y 提示，B 返回。','Stick to move, triggers to zoom. A assists or continues. X locates, Y helps, B goes back.')));

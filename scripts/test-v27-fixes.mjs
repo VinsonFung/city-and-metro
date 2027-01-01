@@ -5,7 +5,7 @@ const load=async f=>vm.runInContext(await fs.readFile(new URL(f,root),'utf8'),c,
 for(const[,f]of(await fs.readFile(new URL('index.html',root),'utf8')).matchAll(/<script src="([^"]+)"/g)){await load(f);if(f==='js/save.js')break;}
 const C=c.CM,M=C.Metro,copy=x=>JSON.parse(JSON.stringify(x)),sum=a=>a.reduce((s,n)=>s+n,0);C.UI=function(){};
 for(const f of ['settings','icons','pages','corp','fleet','opsapp','native-mesh','native-parcels','native-estates','native-sites','site-walks','sites','render-core','render','scenery'])await load('js/'+f+'.js');
-assert.equal(C.CFG.GAME_VERSION,'3.8.0');assert.ok(C.CFG.RULES_REVISION>=15);assert.equal(C.MAP_ORDER.length,25);assert.equal(C.Fleet.MODELS.length,134);assert.ok(C.MAPS.sg&&C.MAPS.ny&&!C.Achievements&&!C.Desktop);
+assert.equal(C.CFG.GAME_VERSION,'3.8.1');assert.ok(C.CFG.RULES_REVISION>=15);assert.equal(C.MAP_ORDER.length,25);assert.equal(C.Fleet.MODELS.length,134);assert.ok(C.MAPS.sg&&C.MAPS.ny&&!C.Achievements&&!C.Desktop);
 C.useMap('tutorial');const g=C.Game.create({mode:'free',tutorial:true,seed:20000101}),F=C.Fleet;F.ensure(g);let fixture;
 for(let y=5;y<g.city.H-5&&!fixture;y++)for(let x=5;x<g.city.W-22&&!fixture;x++){
  if([0,4,8,12,16].some(d=>!M.checkSite(g.city,x+d,y,'underground').ok))continue;
@@ -90,7 +90,16 @@ try{
  assert.equal(g.econ.sat,sat);assert.deepEqual(copy(g.econ.mods),mods);
  assert.ok(q.fareWhy);const saved=copy(T.serialize());assert.ok(C.Tasks.restore(saved).adjusted[0].fareWhy);
  g.clock.m=5;const q2={...q,id:'recover',status:'active',fareWait:0,deadline:[2000,5]};delete q2.evaluatedYM;T.active=[q2];T.monthly(g);assert.equal(q2.fareWait,1);g.econ.fare={mode:'flat',flat:10};g.clock.m=6;T.monthly(g);assert.equal(q2.status,'done');const n=T.done.length;T.monthly(g);assert.equal(T.done.length,n);
- const mock={city:{W:1,H:1,landMax:[1],lockState:()=>({mask:[1],year:[2006]})}};assert.equal(C.Tasks.anchorsOpenBy(mock,[{x:.5,y:.5,r:.2}],2004*12),false);mock.city.lockState=()=>({mask:[1],year:[2003]});assert.equal(C.Tasks.anchorsOpenBy(mock,[{x:.5,y:.5,r:.2}],2004*12),true);
+ const mock={city:{W:1,H:1,landMax:[1],lockState:()=>({mask:[1],year:[2006]})}};
+ const canIssue=()=>C.Tasks.anchorsOpenBy(mock,[{x:.5,y:.5,r:.2}],2004*12);
+ assert.equal(canIssue(),false);
+ mock.city.lockState=()=>({mask:[1],year:[2003]});
+ assert.equal(canIssue(),false,'参考开放年不能替代实际解锁');
+ mock.city.lockState=()=>({mask:[0],year:[0]});
+ mock.city.landFrac=[0];
+ assert.equal(canIssue(),false,'未填海的土地不能按现代岸线发放');
+ mock.city.landFrac=[1];
+ assert.equal(canIssue(),true);
 }finally{C.Fac.byId=byId;g.model.facIndex=facIndex;g.model.facStats=facStats;g.model.trafficReady=ready;g.model.trafficVerified=verified;g.clock=clock;g.econ.fare=fare;}
 console.log('PASS facility deadlines and waiting, three fare deferrals, recovery, no expiry penalties, saved reasons and buildable anchors');
 

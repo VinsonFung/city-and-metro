@@ -19,42 +19,42 @@
     ],
     sh_sjuc:[
       ['sh_sues_sj','上海工程技术大学（松江校区）',31.0593,121.1980,18,'Shanghai University of Engineering Science (Songjiang)'],
-      ['sh_dhu_sj','东华大学（松江校区）',31.0543,121.2096,23,'Donghua University (Songjiang)'],
+      ['sh_dhu_sj','东华大学（松江校区）',31.057013,121.211007,23,'Donghua University (Songjiang)'],
       ['sh_sisu_sj','上海外国语大学（松江校区）',31.0521,121.2178,14,'Shanghai International Studies University (Songjiang)'],
-      ['sh_suibe_sj','上海对外经贸大学（松江校区）',31.0541,121.2042,15,'Shanghai University of International Business and Economics (Songjiang)'],
+      ['sh_suibe_sj','上海对外经贸大学（松江校区）',31.048167,121.212918,15,'Shanghai University of International Business and Economics (Songjiang)'],
       ['sh_ecupl_sj','华东政法大学（松江校区）',31.0561,121.1877,19,'East China University of Political Science and Law (Songjiang)'],
-      ['sh_sit_sj','上海立信会计金融学院（松江校区）',31.0517,121.1939,11,'Shanghai Lixin University (Songjiang)']
+      ['sh_sit_sj','上海立信会计金融学院（松江校区）',31.04847,121.193445,11,'Shanghai Lixin University (Songjiang)']
     ],
     hz_xiasha:[
       ['hz_hdu','杭州电子科技大学（下沙校区）',30.3173,120.3353,21,'Hangzhou Dianzi University (Xiasha)'],
       ['hz_zstu','浙江理工大学（下沙校区）',30.3157,120.3448,18,'Zhejiang Sci-Tech University (Xiasha)'],
       ['hz_cuz','浙江传媒学院（钱塘校区）',30.3230,120.3352,11,'Communication University of Zhejiang (Qiantang)'],
-      ['hz_cjlu','中国计量大学（下沙校区）',30.3190,120.3548,16,'China Jiliang University (Xiasha)'],
+      ['hz_cjlu','中国计量大学（下沙校区）',30.322288,120.358277,16,'China Jiliang University (Xiasha)'],
       ['hz_zjsu','浙江工商大学（下沙校区）',30.3105,120.3781,18,'Zhejiang Gongshang University (Xiasha)'],
-      ['hz_zufe','浙江财经大学（下沙校区）',30.3222,120.3803,16,'Zhejiang University of Finance and Economics (Xiasha)']
+      ['hz_zufe','浙江财经大学（下沙校区）',30.323141,120.391072,16,'Zhejiang University of Finance and Economics (Xiasha)']
     ],
     hz_binjiang:[
       ['hz_zcmu_bj','浙江中医药大学（滨文校区）',30.1777,120.1435,44,'Zhejiang Chinese Medical University (Binwen)'],
-      ['hz_zjpc_bj','浙江警察学院（滨江校区）',30.1770,120.1561,24,'Zhejiang Police College (Binjiang)'],
-      ['hz_zjtu_bj','浙江机电职业技术大学（滨江校区）',30.1739,120.1496,32,'Zhejiang Mechanical and Electrical University (Binjiang)']
+      ['hz_zjpc_bj','浙江警察学院（滨江校区）',30.173442,120.14618,24,'Zhejiang Police College (Binjiang)'],
+      ['hz_zjtu_bj','浙江机电职业技术大学（滨江校区）',30.177861,120.14797,32,'Zhejiang Mechanical and Electrical University (Binjiang)']
     ],
     cq_dxc:[
       ['cq_cqu_hx','重庆大学（虎溪校区）',29.5968,106.2986,33,'Chongqing University (Huxi)'],
-      ['cq_scfa_hx','四川美术学院（虎溪校区）',29.6041,106.2876,14,'Sichuan Fine Arts Institute (Huxi)'],
+      ['cq_scfa_hx','四川美术学院（虎溪校区）',29.605703,106.293538,14,'Sichuan Fine Arts Institute (Huxi)'],
       ['cq_cqnu_dxc','重庆师范大学（大学城校区）',29.6147,106.3007,25,'Chongqing Normal University (University Town)'],
-      ['cq_cqmu_jy','重庆医科大学（缙云校区）',29.5973,106.3084,19,'Chongqing Medical University (Jinyun)'],
-      ['cq_cqps_dxc','重庆警察学院（大学城校区）',29.6161,106.3128,9,'Chongqing Police College (University Town)']
+      ['cq_cqmu_jy','重庆医科大学（缙云校区）',29.625734,106.298776,19,'Chongqing Medical University (Jinyun)'],
+      ['cq_cqps_dxc','重庆警察学院（大学城校区）',29.628094,106.315488,9,'Chongqing Police College (University Town)']
     ],
     bj_shahe_u:[
       ['bj_buaa_sh','北京航空航天大学（沙河校区）',40.1556,116.2620,35,'Beihang University (Shahe)'],
-      ['bj_bupt_sh','北京邮电大学（沙河校区）',40.1591,116.2813,26,'Beijing University of Posts and Telecommunications (Shahe)'],
-      ['bj_cufe_sh','中央财经大学（沙河校区）',40.1618,116.2901,27,'Central University of Finance and Economics (Shahe)'],
-      ['bj_cfau_sh','外交学院（沙河校区）',40.1704,116.2735,12,'China Foreign Affairs University (Shahe)']
+      ['bj_bupt_sh','北京邮电大学（沙河校区）',40.156078,116.283333,26,'Beijing University of Posts and Telecommunications (Shahe)'],
+      ['bj_cufe_sh','中央财经大学（沙河校区）',40.170429,116.277394,27,'Central University of Finance and Economics (Shahe)'],
+      ['bj_cfau_sh','外交学院（沙河校区）',40.152617,116.27469,12,'China Foreign Affairs University (Shahe)']
     ],
     sz_unicity:[
       ['sz_hit_sz','哈尔滨工业大学（深圳）',22.5913,113.9655,40,'Harbin Institute of Technology, Shenzhen'],
-      ['sz_thu_sz','清华大学深圳国际研究生院',22.5942,113.9720,31,'Tsinghua Shenzhen International Graduate School'],
-      ['sz_pku_sz','北京大学深圳研究生院',22.5954,113.9768,29,'Peking University Shenzhen Graduate School']
+      ['sz_thu_sz','清华大学深圳国际研究生院',22.593866,113.965334,31,'Tsinghua Shenzhen International Graduate School'],
+      ['sz_pku_sz','北京大学深圳研究生院',22.595346,113.97216,29,'Peking University Shenzhen Graduate School']
     ],
     tj_hhjy:[
       ['tj_nku_jn','南开大学（津南校区）',38.9880,117.3380,50,'Nankai University (Jinnan)'],
@@ -62,8 +62,8 @@
     ],
     su_dushu:[
       ['su_suda_ds','苏州大学（独墅湖）',31.27181,120.72757,60,'Soochow University (Dushu Lake)'],
-      ['su_ruc_sz','中国人民大学（苏州校区）',31.2790,120.7355,21,'Renmin University of China (Suzhou)'],
-      ['su_ustc_sz','中国科学技术大学苏州研究院',31.2655,120.7261,19,'USTC Suzhou Institute']
+      ['su_ruc_sz','中国人民大学（苏州校区）',31.279197,120.728694,21,'Renmin University of China (Suzhou)'],
+      ['su_ustc_sz','中国科学技术大学苏州研究院',31.27884,120.723805,19,'USTC Suzhou Institute']
     ]
   };
   // WGS84 纬度、经度、名称。公开地图上的门址、缆车站或渡口，不随路网吸附。
@@ -189,10 +189,15 @@
   };
   // 固定入口仅作接驳，模型、用地和目的地不跟随入口移动。普通图用道路端点，原生地图保留原有步行网络。
   const cache=new WeakMap();
-  function dry(city,x,y,allowScenic=false){
+  // 普通地图的地标保护格可能覆盖相邻街块。场内步行与建站一致，按实际建筑轮廓判定。
+  function protectedAt(city,c,x,y,local){
+    if(!CM.Metro.protectedLm(city,c,x,y))return false;
+    return !local||city.nativePhase!=null||!city.inLandmarkSite||city.inLandmarkSite(city.protectedId[c]-1,x,y);
+  }
+  function dry(city,x,y,allowScenic=false,local=false){
     const c=city.cellAt(x,y);
-    return c>=0&&!city.waterAt(x,y)&&city.waterDistAt(x,y)>=.05&&!city.cellLocked(c)&&(allowScenic||!city.regions[city.region[c]].scenic)
-      &&!city.regions[city.region[c]].passOnly&&!CM.Metro.protectedLm(city,c,x,y)&&!city.borderAt?.(x,y);
+    return c>=0&&!city.waterAt(x,y)&&(city.waterDistAt(x,y)>=.05||local&&city.narrowWaterAt?.(x,y))&&!city.cellLocked(c)&&(allowScenic||!city.regions[city.region[c]].scenic)
+      &&!city.regions[city.region[c]].passOnly&&!protectedAt(city,c,x,y,local)&&!city.borderAt?.(x,y);
   }
   function sameSide(city,f,x,y){
     return !CM.Juris?.sideRules?.(city.terrainYear)||CM.Juris.at(city,x,y)===CM.Juris.at(city,f.x,f.y);
@@ -213,7 +218,8 @@
         const scenic=!!city.regions[city.region[city.cellAt(x,y)]].scenic;
         // 从站址到门址的距离也记入步行，禁止把移到山脚的站址算成已经抵达大门。
         const walk=Math.round(55+1.35*scale*Math.hypot(gate.x-x,gate.y-y));
-        if(walk<=CM.CFG.walk.maxAccessM)return {v:-1,x,y,gate,name,scenic,walk};
+        if(walk<=CM.CFG.walk.maxAccessM)return {v:-1,x,y,gate,name,scenic,walk,
+          scenicEntry:scenic||f.t==='scenic'||f.t==='park'};
       }
     }
     return null;
@@ -285,6 +291,10 @@
     if(saved&&saved.year!==year){saved.list=null;saved.year=year;}
   };
   Fac.entries=function(f,city){
+    if(f?.venueSite&&city){
+      const host=D._facIndex?.get(f.venueSite);
+      if(host&&host!==f&&!host.members&&Fac.active(host,city.clockY??city.terrainYear,city))return Fac.entries(host,city);
+    }
     if(!f||f.ext||f.gen||f.members||!city?.walk?.deg||!city.vx||city.walk.samples||city.nativePhase!=null||(D.fictional&&!f.trainingEntry))return null;
     const saved=cache.get(f);
     if(saved&&saved.roads===city.roadVersion&&saved.geo===city.geoVer&&saved.graph===city.walk&&saved.lock===city.lockVer&&saved.all===city.unlockAll&&saved.terrain===city.terrainVer)return saved.list;
@@ -365,13 +375,32 @@
     return map;
   };
   // 为门前步行和缺少道路的接驳点建立稀疏索引。每个站口只检查附近的候选点。
+  // 单独索引场内步行，不移动大门、不增加目的地，也不把场地当成公共道路。
+  // 机场、口岸、封闭场地和景区保护区继续使用原有的专用入口。
   const bucket=4,stride=65536;
-  Fac.shortIndex=function(pointsBySite){
-    const bins=new Map(),range=550/CM.CFG.CELL_M;
+  const rangeM=p=>p.local||p.scenic?200:p.v<0?550:180;
+  Fac.shortEntries=function(city,f,points,year){
+    if(f.ext||f.intercity||f.t==='event'||city.nativePhase!=null||city.walk?.samples)return points;
+    if(f.t==='air'){
+      const doors=Fac.terminals(f,year,true).map(({x,y,t})=>({x,y,name:t.name,v:-1,walk:55}));
+      return doors.length?doors.concat(points||[]):points;
+    }
+    if((!points?.length&&!f.gen)||!city.walk?.deg||!city.vx||D.tutorial)return points;
+    const {x,y}=CM.facilityPoint(f);
+    if(!dry(city,x,y,false,true)||!sameSide(city,f,x,y))return points;
+    // 不覆盖已有短途接驳，固定门即使在远处也依然可用。优先从正式入口进站。
+    if(points?.some(p=>p.v<0&&!p.scenic&&Math.hypot(p.x-x,p.y-y)*CM.CFG.CELL_M<=300&&p.walk<=300&&
+       oneWalk(city,p,x,y)>=0))return points;
+    const local={x,y,v:-1,local:true,walk:120,name:''};
+    return points?[...points,local]:[local];
+  };
+  Fac.shortIndex=function(pointsBySite,hosts){
+    const bins=new Map();
     for(let k=0;k<pointsBySite.length;k++){
       const points=pointsBySite[k];
-      if(!points)continue;
-      for(const p of points)if(p.v<0){
+      if(!points||hosts?.has(k))continue;
+      for(const p of points){
+        const range=rangeM(p)/CM.CFG.CELL_M;
         for(let y=Math.floor((p.y-range)/bucket);y<=Math.floor((p.y+range)/bucket);y++)
           for(let x=Math.floor((p.x-range)/bucket);x<=Math.floor((p.x+range)/bucket);x++){
             const key=y*stride+x;
@@ -384,25 +413,103 @@
     return bins;
   };
   Fac.shortSites=(index,x,y)=>index.get(Math.floor(y/bucket)*stride+Math.floor(x/bucket));
+  // 只允许短途进出设施，不把门口连成可供其他人穿越的步行道路。
+  function clearPath(city,x,y,tx,ty,scenic,local=false){
+    if(city.crossesRiver(x,y,tx,ty))return false;
+    const borders=CM.Juris?.sideRules?.(city.clockY??city.terrainYear);
+    const side=borders?CM.Juris.at(city,x,y):-1;
+    for(let i=0;i<=6;i++){
+      const u=x+(tx-x)*i/6,v=y+(ty-y)*i/6,c=city.cellAt(u,v);
+      if(c<0||city.cellLocked(c)||city.regions[city.region[c]].passOnly||
+         (!scenic&&city.regions[city.region[c]].scenic)||protectedAt(city,c,u,v,local)||
+         city.borderAt?.(u,v)||city.waterAt(u,v)||(borders&&CM.Juris.at(city,u,v)!==side))return false;
+    }
+    return true;
+  }
+  function oneWalk(city,p,x,y){
+    const scale=CM.CFG.CELL_M,dx=x-p.x,dy=y-p.y;
+    if(Math.abs(dx)>550/scale||Math.abs(dy)>550/scale)return -1;
+    const d=Math.sqrt(dx*dx+dy*dy)*scale,walk=p.walk+1.35*d;
+    if(d>rangeM(p)+1e-6||walk>CM.CFG.walk.maxAccessM)return -1;
+    if(p.local && d>0 && city.railCross?.([[x,y],[p.x,p.y]])?.surf.length)return -1;
+    // 200 米只放宽穿过景区边缘的门前短途，普通街道和外围接驳沿用原范围。
+    return clearPath(city,x,y,p.x,p.y,(p.scenicEntry||p.scenic)&&d<=200.000001,p.local)?walk:-1;
+  }
   Fac.entryWalk=function(city,points,x,y,unlinkedOnly){
     let best=Infinity;
-    const scale=CM.CFG.CELL_M;
-    for(let j=0;j<points.length;j++){
-      const p=points[j];
+    for(const p of points){
       if(unlinkedOnly&&p.v>=0)continue;
-      const dx=x-p.x,dy=y-p.y;
-      if(Math.abs(dx)>550/scale||Math.abs(dy)>550/scale)continue;
-      const d=Math.sqrt(dx*dx+dy*dy)*scale;
-      if(d>(p.v<0?550:180)||d*1.35+p.walk>CM.CFG.walk.maxAccessM||city.crossesRiver(x,y,p.x,p.y))continue;
-      let ok=true;
-      for(let i=0;i<=6;i++){
-        const c=city.cellAt(x+(p.x-x)*i/6,y+(p.y-y)*i/6);
-        // 合法景区站只接纳门前短距离进出，不能把景区当成普通步行捷径。
-        if(c<0||CM.Metro.protectedLm(city,c)||(p.gate&&city.cellLocked(c))||
-           (city.regions[city.region[c]].scenic&&!(p.scenic&&d<=75))){ok=false;break;}
-      }
-      if(ok)best=Math.min(best,p.walk+1.35*d);
+      const walk=oneWalk(city,p,x,y);
+      if(walk>=0&&walk<best)best=walk;
     }
-    return best<Infinity?best:-1;
+    return best===Infinity?-1:best;
+  };
+
+  // 正式运营、建设预览与站口校验共用设施索引。加载旧档时，线网可能先于需求编译。
+  const published=new WeakMap(),scenicCache=new WeakMap();
+  Fac.publishEntries=function(city,fn,year){
+    if(!city||!fn)return;
+    published.set(city,{list:fn.list,points:fn.shortEntries,index:fn.shortIndex,year,walk:city.walk,
+      lock:city.lockVer,all:city.unlockAll,terrain:city.terrainVer,geo:city.geoVer,road:city.roadVersion,plan:city.planFacVer});
+  };
+  Fac.doorTable=function(city){
+    if(!city?.walk?.deg?.length||!city.vx||city.nativePhase!=null||city.walk.samples||
+       city.mapId&&city.mapId!==CM.mapId||!city.waterAt||!city.crossesRiver)return null;
+    const prior=published.get(city),year=city.clockY??city.terrainYear??CM.CFG.START.y;
+    if(prior&&prior.walk===city.walk&&prior.lock===city.lockVer&&prior.all===city.unlockAll&&
+       prior.terrain===city.terrainVer&&prior.geo===city.geoVer&&prior.road===city.roadVersion&&
+       prior.plan===city.planFacVer&&prior.year===year)return prior;
+    const list=Fac.list(city).filter(f=>!f.ext&&f.t!=='event'&&Fac.active(f,year,city));
+    const points=list.map(f=>{
+      Fac.walkGates(f,city,year);
+      return Fac.shortEntries(city,f,Fac.entries(f,city),year);
+    });
+    Fac.publishEntries(city,{list,shortEntries:points,shortIndex:Fac.shortIndex(points)},year);
+    return published.get(city);
+  };
+  Fac.scenicHost=function(city,st,table){
+    if(st.type!=='underground'||city.nativePhase!=null)return null;
+    const c=city.cellAt(st.x,st.y);
+    if(c<0||!city.regions?.[city.region?.[c]]?.scenic||city.cellLocked(c))return null;
+    table??=published.get(city);
+    const prev=scenicCache.get(st);
+    if(prev&&prev.city===city&&prev.x===st.x&&prev.y===st.y&&prev.table===table&&prev.year===city.clockY)return prev.host;
+    const gate=CM.Metro.scenicGate(city,st.x,st.y);
+    const host=gate&&Fac.byId(gate.id);
+    scenicCache.set(st,{city,table,x:st.x,y:st.y,year:city.clockY,host});
+    return host;
+  };
+  Fac.scenicWalk=function(city,f,x,y){
+    const d=Math.hypot(x-f.x,y-f.y);
+    return d<=2.4&&clearPath(city,x,y,f.x,f.y,true,true)?Math.max(55,d*CM.CFG.CELL_M*1.35):-1;
+  };
+  Fac.doorAccess=function(city,st,x,y,includeStreet=false){
+    const t=Fac.doorTable(city);
+    if(!t)return null;
+    const nearby=Fac.shortSites(t.index,x,y),scale=CM.CFG.CELL_M;
+    let best=null;
+    if(nearby)for(const k of nearby){
+      const f=t.list[k];
+      if(f.ext||f.intercity||f.t==='event'||!sameSide(city,f,x,y))continue;
+      for(const p of t.points[k]){
+        if(p.v>=0&&!includeStreet)continue;
+        const walk=oneWalk(city,p,x,y);
+        if(walk<0||best&&best.walk<=walk)continue;
+        const gate=p.gate||p;
+        best={id:f.id,name:f.name,entry:p.name||'',walk,meters:Math.round(scale*Math.hypot(gate.x-x,gate.y-y))};
+      }
+    }
+    if(best)return best;
+    const f=Fac.scenicHost(city,st,t);
+    if(!f||!Fac.entries(f,city)?.length)return null;
+    const walk=Fac.scenicWalk(city,f,x,y);
+    return walk<0?null:{id:f.id,name:f.name,entry:'',walk,meters:Math.round(scale*Math.hypot(f.x-x,f.y-y))};
+  };
+  Fac.accessLabel=function(hit,compact=false){
+    const en=CM.I18n?.get?.()==='en',text=v=>CM.I18n?.text?.(v)||v;
+    let name=text(hit.name),entry=hit.entry&&text(hit.entry);
+    if(entry&&!['接驳点','外围接驳点','校区入口'].includes(hit.entry))name+=' · '+entry;
+    if(compact&&name.length>(en?20:12))name=name.slice(0,en?19:11)+'…';
+    return name+' '+hit.meters+' m';
   };
 })(window.CM);

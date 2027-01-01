@@ -560,9 +560,9 @@
     lineColorsNice: ['#e32017', '#ffd300', '#00782a', '#f3a9bb', '#a0a5a9', '#751056', '#000000', '#003688', '#0098d4', '#95cdba', '#b36305', '#00a4a7', '#ee7c0e', '#6950a1'],
     places: (G.places || []).map(function (p) { return [p[0], p[1], p[2], p[3]]; }),
   };
-  // 位置校正：与 OSM 车站同名的设施与任务锚点，改用车站位置（相距 3 km 以内时）
+  // 商圈与任务可借用同名站作锚点。公园、场馆、学校等保留本体坐标。
   const nearSt = function (name, x, y) { const p = ST[name.replace(/（.*?）/g, '')]; return p && Math.hypot(p[1] - x, p[2] - y) < 12 ? p : null; };
-  for (const f of data.facilities) if (f.at && !f.ext) { const p = nearSt(f.n, f.at[0], f.at[1]); if (p) f.at = [p[1], p[2]]; }
+  for (const f of data.facilities) if (f.at && !f.ext && (f.t === 'cbd' || f.t === 'shop')) { const p = nearSt(f.n, f.at[0], f.at[1]); if (p) f.at = [p[1], p[2]]; }
   for (const t of data.histTasks.concat(data.dynTasks, data.scenarios)) for (const a of t.anchors || []) { if (Array.isArray(a)) continue; const p = nearSt(a.name, a.x, a.y); if (p) { a.x = p[1]; a.y = p[2]; } }
   for (const er of data.eras) for (const gl of er.goals || []) for (const a of gl.anchors || []) { const p = nearSt(a.name, a.x, a.y); if (p) { a.x = p[1]; a.y = p[2]; } }
   for (const lm of data.landmarks) lm.real = true;

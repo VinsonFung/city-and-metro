@@ -241,7 +241,7 @@
         for(const a of ly.inner&&!reserve?[ly.inner,ly.tk]:[ly.tk]){
           const off=sd*a;
           if(system?.id==='brt'||system?.id==='maglev'){
-            const bus=system.id==='brt', w=bus?1.76:1.38;
+            const bus=system.id==='brt', w=bus?1.76:CM.Metro.maglevHalfBeam();
             box(q,0,off,z-1.12,railLen,w,.95,bus?'#526072':'#aebbc4',obj,layer+1);
             for(const d of [-1,1])box(q,0,off+d*(w-.09),z-.17,railLen,.08,.05,'#e1e9ec',obj,layer+2);
             continue;

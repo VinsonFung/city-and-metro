@@ -141,9 +141,19 @@
     };
     for (const e of res.edges) {
       const ty = net.eType[e], t = tAct[e];
-      if (ty === 0) {
+      if (ty === 0 || ty === 7) {
         const r = net.eRoute[e], rt = C.routes[r], st = net.eSt[e];
-        legs.push({ k: 'wait', min: t + pre, st: name(st), route: r, color: rt.color, label: rt.label });
+        const link=ty===7?net.relays[net.eAux[e]]:null;
+        let wait=t+pre;
+        if(link){
+          const queue=(res.P.dP?.[st]||0)+(link.split?res.P.dX?.[st]||0:0);
+          lastSt=st;
+          legs.push(ride,{k:'xfer',inSt:true,relay:true,fast:rt.skipped>0,passing:link.passing,
+            split:link.split,st:name(st),min:link.walk,queue,total:link.walk+queue});
+          delay(queue,st);
+          wait=Math.max(0,t-link.walk-queue);
+        }
+        legs.push({ k: 'wait', min: wait, st: name(st), route: r, color: rt.color, label: rt.label, relay:!!link });
         pre = 0;
         ride = { k: 'ride', min: 0, route: r, line: rt.lineId, color: rt.color, label: rt.label, from: name(st), to: name(st), stops: 0, km: 0, pts: [], crowd: 1 };
       } else if (ty === 2 && ride) {
@@ -192,6 +202,46 @@
     legs.push(approach(g.model, res, res.d, to, true));
     return legs;
   };
+  // 只对同线同方向、可全程站站停的行程作比较。沿原有区间累加，不再跑全网搜索。
+  function localSaving(net,res) {
+    const {edges,tAct}=res;
+    let base=-1,dir=-1,actual=0;
+    for(const e of edges){
+      const type=net.eType[e];
+      if(type===3 || type===6 || type===4 && net.eLeg[e]<0)return 0;
+      if(type===2){
+        const r=net.C.routes[net.eRoute[e]], id=r.svc?r.baseId:r.id;
+        if(dir>=0 && (dir!==net.eDir[e]||base!==id))return 0;
+        dir=net.eDir[e];base=id;
+      }
+      actual+=tAct[e];
+    }
+    if(dir<0 || !(CM.Model.dirFreq(res.P,net,base,dir)>0))return 0;
+    const rt=net.C.routes[base],st=rt.stIdx,n=st.length;
+    let k=st.indexOf(res.o.s),end=st.indexOf(res.d.s);
+    if(k<0||end<0||k===end)return 0;
+    const link=(node,type,to)=>{
+      for(let j=net.outStart[node];j<net.outStart[node+1];j++){
+        const e=net.outEdge[j];
+        if(net.eType[e]===type && net.eRoute[e]===base && net.eTo[e]===to)return e;
+      }
+      return -1;
+    };
+    const first=net.rideEdge[base][(2*k-dir+2*n)%(2*n)],plat=net.eFrom[first];
+    const board=net.boardEdge[base].find(e=>net.eTo[e]===plat);
+    if(board==null)return 0;
+    const q=net.eFrom[board],entry=q===res.o.s?-1:link(res.o.s,4,q);
+    if(q!==res.o.s && entry<0)return 0;
+    let sum=tAct[board]+(entry>=0?tAct[entry]:0),arrival=-1;
+    for(let count=0;count<n && k!==end;count++){
+      const e=net.rideEdge[base][(2*k-dir+2*n)%(2*n)];
+      if(e==null)return 0;
+      sum+=tAct[e];arrival=net.eTo[e];k=(k+(dir?-1:1)+n)%n;
+    }
+    if(arrival<0 || k!==end)return 0;
+    const exit=link(arrival,1,net.exits[res.d.s]);
+    return exit<0 ? 0 : Math.max(0,sum+tAct[exit]-actual);
+  }
   // 汽车行程表（与 Model.carSkim 同一张表，另取里程）
   const skimOf = function (P, a, b) {
     const L = P.skimLay, T = P.skimT, K = P.skimK;
@@ -348,6 +398,7 @@
         const fare = CM.Model.fareAt(fareRule, res.km), walkMin = sum('walk'), xferMin = sum('xfer');
         out.metro = { legs: legs, walk: walkMin, feed: sum('feed'), wait: sum('wait'), delay: sum('delay'), ride: sum('ride'), xfer: xferMin, fare: fare, km: res.km,
           xfers: legs.filter(function (l) { return l.k === 'ride'; }).length - 1, min: legs.reduce(function (a, l) { return a + l.min; }, 0), from: net.C.stations[res.o.s].name, to: net.C.stations[res.d.s].name };
+        if(net.relays && legs.some(l=>l.relay))out.metro.localSaving=localSaving(net,res);
         out.share = zo === zd ? 0 : metroShare(m, res, road.gtCar, ck, per, fareRule, people, out.metro);
       }
     }

@@ -93,7 +93,7 @@ const opening = Object.assign(Object.create(C.City.prototype), {
 const eventPoint = {x:0.5,y:0.5,r:0.25};
 assert.equal(opening.lockState().ym[0],U.ymIndex(2005,8));
 assert.equal(C.Tasks.anchorsOpenBy({city:opening},[eventPoint],U.ymIndex(2006,7)),false);
-assert.equal(C.Tasks.anchorsOpenBy({city:opening},[eventPoint],U.ymIndex(2006,8)),true);
+assert.equal(C.Tasks.anchorsOpenBy({city:opening},[eventPoint],U.ymIndex(2006,8)),false,'截止前有一年建设时间也须等到实际开放');
 
 // 新版仍要验证真实的目标半径和开放月份，但地图史实不再触发强制连通任务。
 opening.regionOpen[1] = 1;
